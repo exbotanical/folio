@@ -1,0 +1,363 @@
+//! The archive's filename standard: `<creator> - <title> (<year>)[ - v. NN] [<item id>].<ext>`,
+//! restricted to names that exFAT and FAT32 accept.
+
+use crate::core::model::item::ItemId;
+
+/// The longest filename, in bytes of UTF-8, that exFAT, FAT32, and ext4 all accept.
+pub const MAX_FILENAME_BYTES: usize = 255;
+
+/// The characters of an item ID: digits and lowercase letters without `i`, `l`, `o`, and `u`.
+const ITEM_ID_ALPHABET: &[u8; 32] = b"0123456789abcdefghjkmnpqrstvwxyz";
+const ITEM_ID_LENGTH: usize = 6;
+
+const SEPARATOR: &str = " - ";
+
+/// Articles, coordinating conjunctions, and prepositions of four or fewer letters, which Chicago
+/// title case lowercases unless they start or end the title or a subtitle.
+const MINOR_WORDS: [&str; 30] = [
+    "a", "amid", "an", "and", "as", "at", "atop", "but", "by", "for", "from", "in", "into", "like",
+    "near", "nor", "of", "on", "onto", "or", "over", "per", "than", "the", "till", "to", "unto",
+    "upon", "via", "with",
+];
+
+/// The values a filename is built from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileName<'a> {
+    /// The sort form without dates of the first author; a work without one passes `None`.
+    pub creator: Option<&'a str>,
+    /// The work's preferred title, which takes the creator's place when there is none.
+    pub work_title: &'a str,
+    /// The edition's title proper as stored.
+    pub title: &'a str,
+    /// The edition's language as an ISO 639 code.
+    pub language: Option<&'a str>,
+    pub year: Option<i32>,
+    pub volume: Option<u32>,
+    pub item_id: Option<&'a ItemId>,
+    pub extension: &'a str,
+}
+
+/// The `[naming]` options that shape a filename.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NamingOptions {
+    /// English titles get Chicago title case.
+    pub title_case: bool,
+    /// The name ends with the item ID in brackets.
+    pub item_id: bool,
+}
+
+/// Builds the filename within [`MAX_FILENAME_BYTES`]. When the creator and the title do not fit
+/// beside the suffix, the creator is cut to the larger of half the room and what the whole
+/// title leaves, and the title to the rest.
+#[must_use]
+pub fn filename(name: &FileName, options: NamingOptions) -> String {
+    let english = matches!(name.language, Some("en" | "eng"));
+    let title = if options.title_case && english {
+        title_case(name.title)
+    } else {
+        name.title.to_owned()
+    };
+    let creator = sanitize(name.creator.unwrap_or(name.work_title));
+    let title = sanitize(&title);
+    let suffix = suffix(name, options);
+    let budget = MAX_FILENAME_BYTES.saturating_sub(suffix.len());
+    let room = budget.saturating_sub(SEPARATOR.len());
+    let creator = truncate(&creator, room.saturating_sub(title.len()).max(room / 2));
+    let title = truncate(&title, room.saturating_sub(creator.len()));
+    let stem = [creator, title]
+        .into_iter()
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(SEPARATOR);
+    format!("{stem}{suffix}")
+}
+
+/// Replaces `:` with ` - `, deletes `" * / < > ? \ |` and control characters, collapses runs
+/// of whitespace to one space, and removes leading spaces and trailing spaces and periods.
+#[must_use]
+pub fn sanitize(text: &str) -> String {
+    let replaced: String = text
+        .chars()
+        .filter(|c| !matches!(c, '"' | '*' | '/' | '<' | '>' | '?' | '\\' | '|') && !c.is_control())
+        .map(|c| {
+            if c == ':' {
+                " - ".to_owned()
+            } else {
+                c.to_string()
+            }
+        })
+        .collect();
+    let collapsed = replaced.split_whitespace().collect::<Vec<_>>().join(" ");
+    collapsed.trim_end_matches([' ', '.']).to_owned()
+}
+
+/// Applies Chicago title case: every word is capitalized except articles, coordinating
+/// conjunctions, and prepositions of four or fewer letters, which are lowercased unless they
+/// start or end the title or follow a colon. A word with a capital letter after its first
+/// character, such as `iPhone` or `USSR`, is kept as written.
+#[must_use]
+pub fn title_case(title: &str) -> String {
+    let words: Vec<&str> = title.split(' ').collect();
+    let last = words.iter().rposition(|word| !word.is_empty());
+    let mut starts_phrase = true;
+    let mut cased = Vec::with_capacity(words.len());
+    for (index, word) in words.iter().enumerate() {
+        let edge = starts_phrase || Some(index) == last;
+        let parts: Vec<String> = word
+            .split('-')
+            .enumerate()
+            .map(|(part_index, part)| case_word(part, edge && part_index == 0))
+            .collect();
+        cased.push(parts.join("-"));
+        if !word.is_empty() {
+            starts_phrase = word.ends_with(':');
+        }
+    }
+    cased.join(" ")
+}
+
+/// Derives a six-character item ID from 30 bits of `random`.
+#[must_use]
+pub fn item_id(random: u128) -> ItemId {
+    let id = (0..ITEM_ID_LENGTH)
+        .map(|index| {
+            let bits = (random >> (5 * index)) & 0b1_1111;
+            char::from(ITEM_ID_ALPHABET[usize::try_from(bits).unwrap_or_default()])
+        })
+        .collect();
+    ItemId(id)
+}
+
+fn suffix(name: &FileName, options: NamingOptions) -> String {
+    let extension = sanitize(name.extension);
+    [
+        name.year.map(|year| format!(" ({year})")),
+        name.volume.map(|volume| format!(" - v. {volume:02}")),
+        name.item_id
+            .filter(|_| options.item_id)
+            .map(|id| format!(" [{}]", id.0)),
+        (!extension.is_empty()).then(|| format!(".{extension}")),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
+}
+
+/// Cuts `text` to at most `max` bytes at a character boundary, then removes trailing spaces
+/// and periods.
+fn truncate(text: &str, max: usize) -> String {
+    let mut end = text.len().min(max);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    text[..end].trim_end_matches([' ', '.']).to_owned()
+}
+
+fn case_word(word: &str, edge: bool) -> String {
+    let Some(first) = word.find(char::is_alphanumeric) else {
+        return word.to_owned();
+    };
+    let (lead, rest) = word.split_at(first);
+    let core: String = rest
+        .chars()
+        .take_while(|c| c.is_alphanumeric() || *c == '\'')
+        .collect();
+    let has_inner_capital = rest.chars().skip(1).any(char::is_uppercase);
+    if has_inner_capital {
+        return word.to_owned();
+    }
+    let lower = core.to_lowercase();
+    if !edge && MINOR_WORDS.contains(&lower.as_str()) {
+        return format!("{lead}{}", rest.to_lowercase());
+    }
+    let mut chars = rest.chars();
+    let capital: String = chars
+        .next()
+        .into_iter()
+        .flat_map(char::to_uppercase)
+        .collect();
+    format!("{lead}{capital}{}", chars.as_str())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const OPTIONS: NamingOptions = NamingOptions {
+        title_case: true,
+        item_id: true,
+    };
+
+    fn name<'a>(creator: Option<&'a str>, title: &'a str, id: &'a ItemId) -> FileName<'a> {
+        FileName {
+            creator,
+            work_title: "Untergang des Abendlandes",
+            title,
+            language: Some("eng"),
+            year: Some(1926),
+            volume: None,
+            item_id: Some(id),
+            extension: "pdf",
+        }
+    }
+
+    #[test]
+    fn filenames_follow_the_standard() {
+        let id = ItemId("k3f9q2".into());
+        let spengler = name(Some("Spengler, Oswald"), "The decline of the West", &id);
+        let cases = [
+            (
+                FileName {
+                    volume: Some(1),
+                    ..spengler.clone()
+                },
+                OPTIONS,
+                "Spengler, Oswald - The Decline of the West (1926) - v. 01 [k3f9q2].pdf",
+            ),
+            (
+                spengler.clone(),
+                NamingOptions {
+                    title_case: false,
+                    item_id: false,
+                },
+                "Spengler, Oswald - The decline of the West (1926).pdf",
+            ),
+            (
+                FileName {
+                    creator: None,
+                    work_title: "Edda Snorra Sturlusonar",
+                    title: "The prose Edda",
+                    year: Some(2005),
+                    extension: "epub",
+                    ..spengler.clone()
+                },
+                OPTIONS,
+                "Edda Snorra Sturlusonar - The Prose Edda (2005) [k3f9q2].epub",
+            ),
+            (
+                FileName {
+                    title: "Der Untergang des Abendlandes",
+                    language: Some("ger"),
+                    year: None,
+                    volume: Some(12),
+                    ..spengler.clone()
+                },
+                OPTIONS,
+                "Spengler, Oswald - Der Untergang des Abendlandes - v. 12 [k3f9q2].pdf",
+            ),
+            (
+                FileName {
+                    title: "Brat'ia Karamazovy: roman",
+                    language: None,
+                    item_id: None,
+                    ..spengler.clone()
+                },
+                OPTIONS,
+                "Spengler, Oswald - Brat'ia Karamazovy - roman (1926).pdf",
+            ),
+            (
+                FileName {
+                    creator: Some("Adams, Jason"),
+                    title: "Non-western anarchisms: rethinking the global context?",
+                    ..spengler
+                },
+                OPTIONS,
+                "Adams, Jason - Non-Western Anarchisms - Rethinking the Global Context \
+                 (1926) [k3f9q2].pdf",
+            ),
+        ];
+        for (name, options, expected) in cases {
+            assert_eq!(filename(&name, options), expected);
+        }
+    }
+
+    #[test]
+    fn long_filenames_are_truncated_to_the_byte_limit_at_a_character_boundary() {
+        let id = ItemId("x7m2p1".into());
+        let long_title = "é".repeat(300);
+        let long_creator = "ø".repeat(300);
+        let cases = [
+            (Some("Spengler, Oswald"), long_title.as_str()),
+            (Some(long_creator.as_str()), "Title"),
+            (Some(long_creator.as_str()), long_title.as_str()),
+        ];
+        for (creator, title) in cases {
+            let built = filename(
+                &FileName {
+                    language: None,
+                    ..name(creator, title, &id)
+                },
+                OPTIONS,
+            );
+            assert!(built.len() <= MAX_FILENAME_BYTES, "{}", built.len());
+            assert!(built.len() > MAX_FILENAME_BYTES - 2, "{}", built.len());
+            assert!(built.ends_with(" (1926) [x7m2p1].pdf"), "{built}");
+        }
+    }
+
+    #[test]
+    fn sanitize_keeps_only_characters_that_fat_and_exfat_accept() {
+        let cases = [
+            ("Title: subtitle", "Title - subtitle"),
+            ("a\"b*c/d<e>f?g\\h|i", "abcdefghi"),
+            ("tab\there\u{0}\u{1f}", "tabhere"),
+            ("  spaced   out  ", "spaced out"),
+            ("Ends with dots...", "Ends with dots"),
+            ("Ends. . .", "Ends"),
+            ("Ūnicode ✓ kept", "Ūnicode ✓ kept"),
+            ("", ""),
+        ];
+        for (input, expected) in cases {
+            assert_eq!(sanitize(input), expected, "{input:?}");
+        }
+    }
+
+    #[test]
+    fn title_case_follows_chicago() {
+        let cases = [
+            ("The decline of the West", "The Decline of the West"),
+            ("the brothers karamazov", "The Brothers Karamazov"),
+            ("a tale of two cities", "A Tale of Two Cities"),
+            ("war and peace", "War and Peace"),
+            ("what the world is made of", "What the World Is Made Of"),
+            (
+                "history: a very short introduction",
+                "History: A Very Short Introduction",
+            ),
+            ("the state and revolution", "The State and Revolution"),
+            ("travels through america", "Travels Through America"),
+            ("writing about the USSR", "Writing About the USSR"),
+            ("my iPhone and me", "My iPhone and Me"),
+            ("THE DECLINE OF THE WEST", "THE DECLINE OF THE WEST"),
+            ("reflections on violence", "Reflections on Violence"),
+            ("the Poetic Edda", "The Poetic Edda"),
+            (
+                "self-reliance and other essays",
+                "Self-Reliance and Other Essays",
+            ),
+            (
+                "\"on liberty\" and other writings",
+                "\"On Liberty\" and Other Writings",
+            ),
+            ("(notes) from underground", "(Notes) from Underground"),
+            ("l'étranger", "L'étranger"),
+            ("", ""),
+        ];
+        for (input, expected) in cases {
+            assert_eq!(title_case(input), expected, "{input:?}");
+        }
+    }
+
+    #[test]
+    fn item_ids_are_six_characters_of_the_alphabet() {
+        let cases = [
+            (0, "000000"),
+            (u128::MAX, "zzzzzz"),
+            (1 | (31 << 25), "10000z"),
+            (0b00010_00001 | (1 << 30), "120000"),
+        ];
+        for (random, expected) in cases {
+            assert_eq!(item_id(random), ItemId(expected.into()), "{random:#x}");
+        }
+    }
+}

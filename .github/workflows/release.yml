@@ -1,0 +1,55 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+env:
+  TARGET: x86_64-unknown-linux-musl
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check that the tag names the crate version
+        run: |
+          version=$(cargo metadata --locked --no-deps --format-version 1 | jq -r '.packages[0].version')
+          test "$GITHUB_REF_NAME" = "v$version"
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: web/.nvmrc
+
+      - name: Build the web apps
+        run: |
+          npm --prefix web ci
+          npm --prefix web run build
+
+      # The bundled SQLite is C, which the musl target compiles with musl-gcc.
+      - name: Install the musl toolchain
+        run: sudo apt-get update && sudo apt-get install --yes musl-tools
+
+      # The musl target links a static binary, which runs on any x86_64 Linux whatever its glibc.
+      - name: Build
+        run: |
+          rustup target add "$TARGET"
+          cargo build --locked --release --target "$TARGET"
+
+      - name: Package
+        run: |
+          name="folio-$GITHUB_REF_NAME-$TARGET"
+          mkdir "$name"
+          cp "target/$TARGET/release/folio" LICENSE README.md "$name"
+          tar -czf "$name.tar.gz" "$name"
+          sha256sum "$name.tar.gz" > "$name.tar.gz.sha256"
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --generate-notes folio-*.tar.gz*

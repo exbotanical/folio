@@ -1,0 +1,50 @@
+use time::OffsetDateTime;
+
+use super::edition::{EditionId, PartId};
+use super::location::LocationId;
+use crate::core::fields::FieldValues;
+
+/// The short stable key of an item, which its filename carries.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, sqlx::Type)]
+#[sqlx(transparent)]
+pub struct ItemId(pub String);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, sqlx::Type)]
+#[sqlx(rename_all = "snake_case")]
+pub enum ItemKind {
+    File,
+    Physical,
+}
+
+/// One copy of an edition, or of one part of it: a file in the archive or a physical copy.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Item {
+    pub edition: EditionId,
+    pub part: Option<PartId>,
+    pub kind: ItemKind,
+    pub fields: FieldValues,
+    pub notes: Option<String>,
+}
+
+/// The file of a file item.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ItemFile {
+    /// The path relative to the archive root.
+    pub path: String,
+    pub format: String,
+    pub byte_size: u64,
+    pub sha256: String,
+    /// The MD5 digest of the sampled blocks that `KOReader` identifies a document by.
+    pub partial_md5: String,
+}
+
+/// A stored item with its file, its location, and the times it was created and last changed.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StoredItem {
+    pub id: ItemId,
+    pub item: Item,
+    pub file: Option<ItemFile>,
+    pub location: Option<LocationId>,
+    pub created_at: OffsetDateTime,
+    pub updated_at: OffsetDateTime,
+}

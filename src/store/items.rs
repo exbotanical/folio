@@ -1,0 +1,716 @@
+use sqlx::types::Json;
+use sqlx::{FromRow, SqlitePool};
+use time::{Date, OffsetDateTime};
+
+use super::{Error, integer};
+use crate::core::fields::{FieldDefinitions, FieldOwner, FieldValues};
+use crate::core::model::edition::{EditionId, PartId};
+use crate::core::model::item::{Item, ItemFile, ItemId, ItemKind, StoredItem};
+use crate::core::model::loan::{Loan, LoanId};
+use crate::core::model::location::{Location, LocationId};
+use crate::core::naming;
+
+const ENTITY: &str = "item";
+
+/// The IDs tried before a new item gives up, each of which collides with a stored ID with a
+/// probability of the item count over 2^30.
+const ID_ATTEMPTS: usize = 4;
+
+#[derive(FromRow)]
+struct ItemRow {
+    id: ItemId,
+    edition_id: EditionId,
+    part_id: Option<PartId>,
+    kind: ItemKind,
+    fields: Json<FieldValues>,
+    notes: Option<String>,
+    created_at: OffsetDateTime,
+    updated_at: OffsetDateTime,
+}
+
+#[derive(FromRow)]
+struct FileRow {
+    path: String,
+    format: String,
+    byte_size: u64,
+    sha256: String,
+    partial_md5: String,
+}
+
+#[derive(FromRow)]
+struct LocationRow {
+    id: LocationId,
+    parent_id: Option<LocationId>,
+    name: String,
+}
+
+#[derive(FromRow)]
+struct LoanRow {
+    id: LoanId,
+    item_id: ItemId,
+    borrower: String,
+    loaned_at: Date,
+    due_at: Option<Date>,
+    returned_at: Option<Date>,
+}
+
+/// Stores a new item under a random short ID.
+///
+/// # Errors
+///
+/// Returns [`Error::Fields`] when a user field value is invalid for the item's kind,
+/// [`Error::BrokenReference`] when the edition does not exist or the part belongs to another
+/// edition, [`Error::Conflict`] when every ID tried is taken, and [`Error::Database`] when a query
+/// fails.
+pub async fn create(
+    pool: &SqlitePool,
+    definitions: &FieldDefinitions,
+    item: &Item,
+) -> Result<ItemId, Error> {
+    create_with_ids(pool, definitions, item, || {
+        naming::item_id(uuid::Uuid::new_v4().as_u128())
+    })
+    .await
+}
+
+/// # Errors
+///
+/// Returns [`Error::Database`] when a query fails.
+pub async fn get(pool: &SqlitePool, id: &ItemId) -> Result<Option<StoredItem>, Error> {
+    let Some(row) = sqlx::query_as::<_, ItemRow>(
+        "SELECT id, edition_id, part_id, kind, fields, notes, created_at, updated_at \
+         FROM items WHERE id = ?",
+    )
+    .bind(id)
+    .fetch_optional(pool)
+    .await?
+    else {
+        return Ok(None);
+    };
+    let file = sqlx::query_as::<_, FileRow>(
+        "SELECT path, format, byte_size, sha256, partial_md5 FROM item_files WHERE item_id = ?",
+    )
+    .bind(id)
+    .fetch_optional(pool)
+    .await?;
+    let location = sqlx::query_scalar("SELECT location_id FROM item_location WHERE item_id = ?")
+        .bind(id)
+        .fetch_optional(pool)
+        .await?;
+    Ok(Some(StoredItem {
+        id: row.id,
+        item: Item {
+            edition: row.edition_id,
+            part: row.part_id,
+            kind: row.kind,
+            fields: row.fields.0,
+            notes: row.notes,
+        },
+        file: file.map(|row| ItemFile {
+            path: row.path,
+            format: row.format,
+            byte_size: row.byte_size,
+            sha256: row.sha256,
+            partial_md5: row.partial_md5,
+        }),
+        location,
+        created_at: row.created_at,
+        updated_at: row.updated_at,
+    }))
+}
+
+/// Replaces the item's values and records the time of the change.
+///
+/// # Errors
+///
+/// Returns [`Error::NotFound`] when no item has the ID, and the errors of [`create`].
+pub async fn update(
+    pool: &SqlitePool,
+    definitions: &FieldDefinitions,
+    id: &ItemId,
+    item: &Item,
+) -> Result<(), Error> {
+    definitions.validate(owner(item.kind), &item.fields)?;
+    let updated = sqlx::query(
+        "UPDATE items SET edition_id = ?, part_id = ?, kind = ?, fields = ?, notes = ?, \
+         updated_at = ? WHERE id = ?",
+    )
+    .bind(item.edition)
+    .bind(item.part)
+    .bind(item.kind)
+    .bind(Json(&item.fields))
+    .bind(&item.notes)
+    .bind(OffsetDateTime::now_utc())
+    .bind(id)
+    .execute(pool)
+    .await
+    .map_err(Error::constraint("edition or part"))?;
+    if updated.rows_affected() == 0 {
+        return Err(Error::not_found(ENTITY, &id.0));
+    }
+    Ok(())
+}
+
+/// Deletes the item with its file record, location, and loans. The file itself is left alone.
+///
+/// # Errors
+///
+/// Returns [`Error::NotFound`] when no item has the ID, and [`Error::Database`] when a query fails.
+pub async fn delete(pool: &SqlitePool, id: &ItemId) -> Result<(), Error> {
+    let deleted = sqlx::query("DELETE FROM items WHERE id = ?")
+        .bind(id)
+        .execute(pool)
+        .await?;
+    if deleted.rows_affected() == 0 {
+        return Err(Error::not_found(ENTITY, &id.0));
+    }
+    Ok(())
+}
+
+/// Records or replaces the file of a file item.
+///
+/// # Errors
+///
+/// Returns [`Error::Conflict`] when another item records the path, [`Error::BrokenReference`] when
+/// the item does not exist, and [`Error::Database`] when a query fails.
+pub async fn set_file(pool: &SqlitePool, id: &ItemId, file: &ItemFile) -> Result<(), Error> {
+    sqlx::query(
+        "INSERT INTO item_files (item_id, path, format, byte_size, sha256, partial_md5) \
+         VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (item_id) DO UPDATE SET path = excluded.path, \
+         format = excluded.format, byte_size = excluded.byte_size, sha256 = excluded.sha256, \
+         partial_md5 = excluded.partial_md5",
+    )
+    .bind(id)
+    .bind(&file.path)
+    .bind(&file.format)
+    .bind(integer(file.byte_size))
+    .bind(&file.sha256)
+    .bind(&file.partial_md5)
+    .execute(pool)
+    .await
+    .map_err(Error::constraint("file"))?;
+    Ok(())
+}
+
+/// Shelves the item at `location`, or takes it off every shelf.
+///
+/// # Errors
+///
+/// Returns [`Error::BrokenReference`] when the item or the location does not exist, and
+/// [`Error::Database`] when a query fails.
+pub async fn set_location(
+    pool: &SqlitePool,
+    id: &ItemId,
+    location: Option<LocationId>,
+) -> Result<(), Error> {
+    let statement = match location {
+        Some(location) => sqlx::query(
+            "INSERT INTO item_location (item_id, location_id) VALUES (?, ?) \
+             ON CONFLICT (item_id) DO UPDATE SET location_id = excluded.location_id",
+        )
+        .bind(id)
+        .bind(location),
+        None => sqlx::query("DELETE FROM item_location WHERE item_id = ?").bind(id),
+    };
+    statement
+        .execute(pool)
+        .await
+        .map_err(Error::constraint("item or location"))?;
+    Ok(())
+}
+
+/// # Errors
+///
+/// Returns [`Error::Conflict`] when the parent has a location of that name,
+/// [`Error::BrokenReference`] when the parent does not exist, and [`Error::Database`] when a query
+/// fails.
+pub async fn create_location(pool: &SqlitePool, location: &Location) -> Result<LocationId, Error> {
+    sqlx::query_scalar("INSERT INTO locations (parent_id, name) VALUES (?, ?) RETURNING id")
+        .bind(location.parent)
+        .bind(&location.name)
+        .fetch_one(pool)
+        .await
+        .map_err(Error::constraint("location"))
+}
+
+/// Every location, in order of id, which puts each parent before its children.
+///
+/// # Errors
+///
+/// Returns [`Error::Database`] when a query fails.
+pub async fn locations(pool: &SqlitePool) -> Result<Vec<(LocationId, Location)>, Error> {
+    let rows =
+        sqlx::query_as::<_, LocationRow>("SELECT id, parent_id, name FROM locations ORDER BY id")
+            .fetch_all(pool)
+            .await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| {
+            let location = Location {
+                parent: row.parent_id,
+                name: row.name,
+            };
+            (row.id, location)
+        })
+        .collect())
+}
+
+/// Deletes a location that holds no items and no other locations.
+///
+/// # Errors
+///
+/// Returns [`Error::NotFound`] when no location has the id, [`Error::BrokenReference`] when it
+/// holds items or locations, and [`Error::Database`] when a query fails.
+pub async fn delete_location(pool: &SqlitePool, id: LocationId) -> Result<(), Error> {
+    let deleted = sqlx::query("DELETE FROM locations WHERE id = ?")
+        .bind(id)
+        .execute(pool)
+        .await
+        .map_err(Error::constraint("location"))?;
+    if deleted.rows_affected() == 0 {
+        return Err(Error::not_found("location", &id.0));
+    }
+    Ok(())
+}
+
+/// Records a loan; an item has at most one loan without a return date.
+///
+/// # Errors
+///
+/// Returns [`Error::Conflict`] when the item has an open loan, [`Error::BrokenReference`] when the
+/// item does not exist, and [`Error::Database`] when the return date precedes the loan date or a
+/// query fails.
+pub async fn lend(pool: &SqlitePool, loan: &Loan) -> Result<LoanId, Error> {
+    sqlx::query_scalar(
+        "INSERT INTO loans (item_id, borrower, loaned_at, due_at, returned_at) \
+         VALUES (?, ?, ?, ?, ?) RETURNING id",
+    )
+    .bind(&loan.item)
+    .bind(&loan.borrower)
+    .bind(loan.loaned_at)
+    .bind(loan.due_at)
+    .bind(loan.returned_at)
+    .fetch_one(pool)
+    .await
+    .map_err(Error::constraint("loan"))
+}
+
+/// Closes an open loan on `returned_at`.
+///
+/// # Errors
+///
+/// Returns [`Error::NotFound`] when no open loan has the id, and [`Error::Database`] when the
+/// return date precedes the loan date or a query fails.
+pub async fn return_loan(pool: &SqlitePool, id: LoanId, returned_at: Date) -> Result<(), Error> {
+    let updated =
+        sqlx::query("UPDATE loans SET returned_at = ? WHERE id = ? AND returned_at IS NULL")
+            .bind(returned_at)
+            .bind(id)
+            .execute(pool)
+            .await?;
+    if updated.rows_affected() == 0 {
+        return Err(Error::not_found("open loan", &id.0));
+    }
+    Ok(())
+}
+
+/// The item's loans, oldest first.
+///
+/// # Errors
+///
+/// Returns [`Error::Database`] when a query fails.
+pub async fn loans(pool: &SqlitePool, item: &ItemId) -> Result<Vec<(LoanId, Loan)>, Error> {
+    let rows = sqlx::query_as::<_, LoanRow>(
+        "SELECT id, item_id, borrower, loaned_at, due_at, returned_at FROM loans \
+         WHERE item_id = ? ORDER BY loaned_at, id",
+    )
+    .bind(item)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| {
+            let loan = Loan {
+                item: row.item_id,
+                borrower: row.borrower,
+                loaned_at: row.loaned_at,
+                due_at: row.due_at,
+                returned_at: row.returned_at,
+            };
+            (row.id, loan)
+        })
+        .collect())
+}
+
+async fn create_with_ids(
+    pool: &SqlitePool,
+    definitions: &FieldDefinitions,
+    item: &Item,
+    mut next_id: impl FnMut() -> ItemId,
+) -> Result<ItemId, Error> {
+    definitions.validate(owner(item.kind), &item.fields)?;
+    let now = OffsetDateTime::now_utc();
+    for _ in 0..ID_ATTEMPTS {
+        let id = next_id();
+        let inserted = sqlx::query(
+            "INSERT INTO items (id, edition_id, part_id, kind, fields, notes, created_at, \
+             updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(&id)
+        .bind(item.edition)
+        .bind(item.part)
+        .bind(item.kind)
+        .bind(Json(&item.fields))
+        .bind(&item.notes)
+        .bind(now)
+        .bind(now)
+        .execute(pool)
+        .await
+        .map_err(Error::constraint(ENTITY));
+        match inserted {
+            Ok(_) => return Ok(id),
+            Err(Error::Conflict { .. }) => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Err(Error::Conflict { entity: ENTITY })
+}
+
+fn owner(kind: ItemKind) -> FieldOwner {
+    FieldOwner::Item {
+        physical: kind == ItemKind::Physical,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+    use time::macros::date;
+
+    use super::*;
+    use crate::core::config::defaults;
+    use crate::core::model::edition::{Edition, Part};
+    use crate::core::model::work::{Work, WorkType};
+    use crate::store::{editions, memory, works};
+
+    fn definitions() -> FieldDefinitions {
+        FieldDefinitions::from_entries(defaults::fields()).unwrap()
+    }
+
+    async fn edition(pool: &SqlitePool) -> EditionId {
+        let work = works::create(
+            pool,
+            &definitions(),
+            &Work::new("Untergang des Abendlandes", WorkType::Monograph),
+        )
+        .await
+        .unwrap();
+        editions::create(
+            pool,
+            &definitions(),
+            &Edition::new(work, "The decline of the West"),
+        )
+        .await
+        .unwrap()
+    }
+
+    fn physical(edition: EditionId) -> Item {
+        Item {
+            edition,
+            part: None,
+            kind: ItemKind::Physical,
+            fields: json!({"condition": "very_good", "signed": false})
+                .as_object()
+                .unwrap()
+                .clone(),
+            notes: Some("Foxing on the endpapers".into()),
+        }
+    }
+
+    fn file(path: &str) -> ItemFile {
+        ItemFile {
+            path: path.into(),
+            format: "pdf".into(),
+            byte_size: 1_048_576,
+            sha256: "ab".repeat(32),
+            partial_md5: "cd".repeat(16),
+        }
+    }
+
+    #[tokio::test]
+    async fn items_round_trip_with_their_file_and_location() {
+        let pool = memory().await;
+        let edition = edition(&pool).await;
+        let part = editions::add_part(
+            &pool,
+            edition,
+            &Part {
+                designation: "v. 1".into(),
+                title: None,
+            },
+        )
+        .await
+        .unwrap();
+        let shelf = create_location(
+            &pool,
+            &Location {
+                parent: None,
+                name: "Study".into(),
+            },
+        )
+        .await
+        .unwrap();
+
+        let id = create(&pool, &definitions(), &physical(edition))
+            .await
+            .unwrap();
+        set_location(&pool, &id, Some(shelf)).await.unwrap();
+        let stored = get(&pool, &id).await.unwrap().unwrap();
+        assert_eq!(
+            (
+                &stored.id,
+                &stored.item,
+                stored.location,
+                stored.file.as_ref()
+            ),
+            (&id, &physical(edition), Some(shelf), None)
+        );
+        assert_eq!(stored.created_at, stored.updated_at);
+
+        let digital = Item {
+            part: Some(part),
+            kind: ItemKind::File,
+            fields: FieldValues::new(),
+            notes: None,
+            ..physical(edition)
+        };
+        update(&pool, &definitions(), &id, &digital).await.unwrap();
+        set_file(&pool, &id, &file("a.pdf")).await.unwrap();
+        set_file(&pool, &id, &file("b.pdf")).await.unwrap();
+        set_location(&pool, &id, None).await.unwrap();
+        let stored = get(&pool, &id).await.unwrap().unwrap();
+        assert_eq!(
+            (&stored.item, stored.location, stored.file),
+            (&digital, None, Some(file("b.pdf")))
+        );
+        assert!(stored.updated_at >= stored.created_at);
+
+        delete(&pool, &id).await.unwrap();
+        assert_eq!(get(&pool, &id).await.unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn a_colliding_id_is_replaced_by_the_next() {
+        let pool = memory().await;
+        let edition = edition(&pool).await;
+        let fixed = || ItemId("aaaaaa".into());
+        let first = create_with_ids(&pool, &definitions(), &physical(edition), fixed)
+            .await
+            .unwrap();
+        let mut ids = ["aaaaaa", "aaaaaa", "bbbbbb"].into_iter();
+        let second = create_with_ids(&pool, &definitions(), &physical(edition), || {
+            ItemId(ids.next().unwrap().into())
+        })
+        .await
+        .unwrap();
+        assert_eq!((first.0.as_str(), second.0.as_str()), ("aaaaaa", "bbbbbb"));
+        assert!(matches!(
+            create_with_ids(&pool, &definitions(), &physical(edition), fixed).await,
+            Err(Error::Conflict { .. })
+        ));
+    }
+
+    #[tokio::test]
+    async fn invalid_item_writes_are_errors() {
+        let pool = memory().await;
+        let edition = edition(&pool).await;
+        let other_edition = edition_of_other_work(&pool).await;
+        let foreign_part = editions::add_part(
+            &pool,
+            other_edition,
+            &Part {
+                designation: "v. 1".into(),
+                title: None,
+            },
+        )
+        .await
+        .unwrap();
+        let definitions = definitions();
+        let file_with_copy_fields = Item {
+            kind: ItemKind::File,
+            ..physical(edition)
+        };
+        let part_of_another_edition = Item {
+            part: Some(foreign_part),
+            ..physical(edition)
+        };
+        let missing = ItemId("zzzzzz".into());
+        assert!(matches!(
+            create(&pool, &definitions, &file_with_copy_fields).await,
+            Err(Error::Fields(_))
+        ));
+        assert!(matches!(
+            create(&pool, &definitions, &part_of_another_edition).await,
+            Err(Error::BrokenReference { .. })
+        ));
+        assert!(matches!(
+            update(&pool, &definitions, &missing, &physical(edition)).await,
+            Err(Error::NotFound { .. })
+        ));
+        assert!(matches!(
+            delete(&pool, &missing).await,
+            Err(Error::NotFound { .. })
+        ));
+        assert!(matches!(
+            set_location(&pool, &missing, Some(LocationId(9))).await,
+            Err(Error::BrokenReference { .. })
+        ));
+
+        let first = create(&pool, &definitions, &physical(edition))
+            .await
+            .unwrap();
+        let second = create(&pool, &definitions, &physical(edition))
+            .await
+            .unwrap();
+        set_file(&pool, &first, &file("a.pdf")).await.unwrap();
+        assert!(matches!(
+            set_file(&pool, &second, &file("a.pdf")).await,
+            Err(Error::Conflict { .. })
+        ));
+        assert!(matches!(
+            editions::delete(&pool, edition).await,
+            Err(Error::BrokenReference { .. })
+        ));
+        assert!(matches!(
+            update(&pool, &definitions, &first, &file_with_copy_fields).await,
+            Err(Error::Fields(_))
+        ));
+    }
+
+    async fn edition_of_other_work(pool: &SqlitePool) -> EditionId {
+        let work = works::create(
+            pool,
+            &definitions(),
+            &Work::new("Iliad", WorkType::Monograph),
+        )
+        .await
+        .unwrap();
+        editions::create(pool, &definitions(), &Edition::new(work, "The Iliad"))
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn locations_nest_and_keep_their_items() {
+        let pool = memory().await;
+        let room = create_location(
+            &pool,
+            &Location {
+                parent: None,
+                name: "Study".into(),
+            },
+        )
+        .await
+        .unwrap();
+        let shelf = Location {
+            parent: Some(room),
+            name: "Shelf 1".into(),
+        };
+        let shelf_id = create_location(&pool, &shelf).await.unwrap();
+        assert_eq!(
+            locations(&pool).await.unwrap(),
+            [
+                (
+                    room,
+                    Location {
+                        parent: None,
+                        name: "Study".into()
+                    }
+                ),
+                (shelf_id, shelf.clone())
+            ]
+        );
+        assert!(matches!(
+            create_location(&pool, &shelf).await,
+            Err(Error::Conflict { .. })
+        ));
+        assert!(matches!(
+            delete_location(&pool, room).await,
+            Err(Error::BrokenReference { .. })
+        ));
+
+        let edition = edition(&pool).await;
+        let item = create(&pool, &definitions(), &physical(edition))
+            .await
+            .unwrap();
+        set_location(&pool, &item, Some(shelf_id)).await.unwrap();
+        assert!(matches!(
+            delete_location(&pool, shelf_id).await,
+            Err(Error::BrokenReference { .. })
+        ));
+        set_location(&pool, &item, None).await.unwrap();
+        delete_location(&pool, shelf_id).await.unwrap();
+        delete_location(&pool, room).await.unwrap();
+        assert!(matches!(
+            delete_location(&pool, room).await,
+            Err(Error::NotFound { .. })
+        ));
+    }
+
+    #[tokio::test]
+    async fn an_item_has_at_most_one_open_loan() {
+        let pool = memory().await;
+        let edition = edition(&pool).await;
+        let item = create(&pool, &definitions(), &physical(edition))
+            .await
+            .unwrap();
+        let loan = |loaned_at, returned_at| Loan {
+            item: item.clone(),
+            borrower: "A. Reader".into(),
+            loaned_at,
+            due_at: Some(date!(2026 - 02 - 01)),
+            returned_at,
+        };
+        let earlier = lend(
+            &pool,
+            &loan(date!(2025 - 06 - 01), Some(date!(2025 - 06 - 20))),
+        )
+        .await
+        .unwrap();
+        let open = lend(&pool, &loan(date!(2026 - 01 - 01), None))
+            .await
+            .unwrap();
+        assert!(matches!(
+            lend(&pool, &loan(date!(2026 - 01 - 02), None)).await,
+            Err(Error::Conflict { .. })
+        ));
+        return_loan(&pool, open, date!(2026 - 01 - 15))
+            .await
+            .unwrap();
+        assert!(matches!(
+            return_loan(&pool, open, date!(2026 - 01 - 16)).await,
+            Err(Error::NotFound { .. })
+        ));
+        assert_eq!(
+            loans(&pool, &item).await.unwrap(),
+            [
+                (
+                    earlier,
+                    loan(date!(2025 - 06 - 01), Some(date!(2025 - 06 - 20)))
+                ),
+                (
+                    open,
+                    loan(date!(2026 - 01 - 01), Some(date!(2026 - 01 - 15)))
+                ),
+            ]
+        );
+        assert!(
+            lend(
+                &pool,
+                &loan(date!(2026 - 01 - 02), Some(date!(2026 - 01 - 01)))
+            )
+            .await
+            .is_err()
+        );
+    }
+}

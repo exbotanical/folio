@@ -1,0 +1,581 @@
+use sqlx::types::Json;
+use sqlx::{FromRow, SqlitePool};
+
+use super::{ContributionRow, Error, Transaction, integer};
+use crate::core::fields::{FieldDefinitions, FieldOwner, FieldValues};
+use crate::core::model::edition::{
+    Classification, ClassificationScheme, Edition, EditionId, Identifier, IdentifierScheme, Part,
+    PartId,
+};
+use crate::core::model::work::WorkId;
+
+const ENTITY: &str = "edition";
+
+#[derive(FromRow)]
+struct EditionRow {
+    work_id: WorkId,
+    title_proper: String,
+    subtitle: Option<String>,
+    non_filing: u32,
+    language: Option<String>,
+    translated_from: Option<String>,
+    publisher: Option<String>,
+    place: Option<String>,
+    year: Option<i32>,
+    edition_statement: Option<String>,
+    series_title: Option<String>,
+    series_number: Option<String>,
+    notes: Option<String>,
+    fields: Json<FieldValues>,
+}
+
+#[derive(FromRow)]
+struct IdentifierRow {
+    scheme: IdentifierScheme,
+    value: String,
+}
+
+#[derive(FromRow)]
+struct ClassificationRow {
+    scheme: ClassificationScheme,
+    value: String,
+    source: Option<String>,
+}
+
+impl From<ClassificationRow> for Classification {
+    fn from(row: ClassificationRow) -> Self {
+        Self {
+            scheme: row.scheme,
+            value: row.value,
+            source: row.source,
+        }
+    }
+}
+
+#[derive(FromRow)]
+struct PartRow {
+    id: PartId,
+    designation: String,
+    title: Option<String>,
+}
+
+/// # Errors
+///
+/// Returns [`Error::Fields`] when a user field value is invalid, [`Error::BrokenReference`] when
+/// the work or a contributor does not exist, [`Error::Conflict`] when an identifier repeats, and
+/// [`Error::Database`] when a query fails.
+pub async fn create(
+    pool: &SqlitePool,
+    definitions: &FieldDefinitions,
+    edition: &Edition,
+) -> Result<EditionId, Error> {
+    definitions.validate(FieldOwner::Edition, &edition.fields)?;
+    let mut tx = pool.begin().await?;
+    let id = sqlx::query_scalar(
+        "INSERT INTO editions (work_id, title_proper, subtitle, non_filing, language, \
+         translated_from, publisher, place, year, edition_statement, series_title, series_number, \
+         notes, fields) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+    )
+    .bind(edition.work)
+    .bind(&edition.title_proper)
+    .bind(&edition.subtitle)
+    .bind(edition.non_filing)
+    .bind(&edition.language)
+    .bind(&edition.translated_from)
+    .bind(&edition.publisher)
+    .bind(&edition.place)
+    .bind(edition.year)
+    .bind(&edition.edition_statement)
+    .bind(&edition.series_title)
+    .bind(&edition.series_number)
+    .bind(&edition.notes)
+    .bind(Json(&edition.fields))
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(Error::constraint("work"))?;
+    insert_children(&mut tx, id, edition).await?;
+    tx.commit().await?;
+    Ok(id)
+}
+
+/// # Errors
+///
+/// Returns [`Error::Database`] when a query fails.
+pub async fn get(pool: &SqlitePool, id: EditionId) -> Result<Option<Edition>, Error> {
+    let Some(row) = sqlx::query_as::<_, EditionRow>(
+        "SELECT work_id, title_proper, subtitle, non_filing, language, translated_from, publisher, \
+         place, year, edition_statement, series_title, series_number, notes, fields \
+         FROM editions WHERE id = ?",
+    )
+    .bind(id)
+    .fetch_optional(pool)
+    .await?
+    else {
+        return Ok(None);
+    };
+    let identifiers = sqlx::query_as::<_, IdentifierRow>(
+        "SELECT scheme, value FROM edition_identifiers WHERE edition_id = ? ORDER BY rowid",
+    )
+    .bind(id)
+    .fetch_all(pool)
+    .await?;
+    let contributions = sqlx::query_as::<_, ContributionRow>(
+        "SELECT agent_id, role FROM edition_contributions WHERE edition_id = ? ORDER BY position",
+    )
+    .bind(id)
+    .fetch_all(pool)
+    .await?;
+    let classifications = sqlx::query_as::<_, ClassificationRow>(
+        "SELECT scheme, value, source FROM edition_classifications WHERE edition_id = ? \
+         ORDER BY position",
+    )
+    .bind(id)
+    .fetch_all(pool)
+    .await?;
+    Ok(Some(Edition {
+        work: row.work_id,
+        title_proper: row.title_proper,
+        subtitle: row.subtitle,
+        non_filing: row.non_filing,
+        language: row.language,
+        translated_from: row.translated_from,
+        publisher: row.publisher,
+        place: row.place,
+        year: row.year,
+        edition_statement: row.edition_statement,
+        series_title: row.series_title,
+        series_number: row.series_number,
+        notes: row.notes,
+        fields: row.fields.0,
+        identifiers: identifiers
+            .into_iter()
+            .map(|row| Identifier {
+                scheme: row.scheme,
+                value: row.value,
+            })
+            .collect(),
+        contributions: contributions.into_iter().map(Into::into).collect(),
+        classifications: classifications.into_iter().map(Into::into).collect(),
+    }))
+}
+
+/// Replaces the edition's values, identifiers, contributions, and classifications. Its parts
+/// are kept, because items refer to them.
+///
+/// # Errors
+///
+/// Returns [`Error::NotFound`] when no edition has the id, and the errors of [`create`].
+pub async fn update(
+    pool: &SqlitePool,
+    definitions: &FieldDefinitions,
+    id: EditionId,
+    edition: &Edition,
+) -> Result<(), Error> {
+    definitions.validate(FieldOwner::Edition, &edition.fields)?;
+    let mut tx = pool.begin().await?;
+    let updated = sqlx::query(
+        "UPDATE editions SET work_id = ?, title_proper = ?, subtitle = ?, non_filing = ?, \
+         language = ?, translated_from = ?, publisher = ?, place = ?, year = ?, \
+         edition_statement = ?, series_title = ?, series_number = ?, notes = ?, fields = ? \
+         WHERE id = ?",
+    )
+    .bind(edition.work)
+    .bind(&edition.title_proper)
+    .bind(&edition.subtitle)
+    .bind(edition.non_filing)
+    .bind(&edition.language)
+    .bind(&edition.translated_from)
+    .bind(&edition.publisher)
+    .bind(&edition.place)
+    .bind(edition.year)
+    .bind(&edition.edition_statement)
+    .bind(&edition.series_title)
+    .bind(&edition.series_number)
+    .bind(&edition.notes)
+    .bind(Json(&edition.fields))
+    .bind(id)
+    .execute(&mut *tx)
+    .await
+    .map_err(Error::constraint("work"))?;
+    if updated.rows_affected() == 0 {
+        return Err(Error::not_found(ENTITY, &id.0));
+    }
+    for statement in [
+        "DELETE FROM edition_identifiers WHERE edition_id = ?",
+        "DELETE FROM edition_contributions WHERE edition_id = ?",
+        "DELETE FROM edition_classifications WHERE edition_id = ?",
+    ] {
+        sqlx::query(statement).bind(id).execute(&mut *tx).await?;
+    }
+    insert_children(&mut tx, id, edition).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Deletes an edition that no item carries, with its parts.
+///
+/// # Errors
+///
+/// Returns [`Error::NotFound`] when no edition has the id, [`Error::BrokenReference`] when an item
+/// carries the edition, and [`Error::Database`] when a query fails.
+pub async fn delete(pool: &SqlitePool, id: EditionId) -> Result<(), Error> {
+    let deleted = sqlx::query("DELETE FROM editions WHERE id = ?")
+        .bind(id)
+        .execute(pool)
+        .await
+        .map_err(Error::constraint(ENTITY))?;
+    if deleted.rows_affected() == 0 {
+        return Err(Error::not_found(ENTITY, &id.0));
+    }
+    Ok(())
+}
+
+/// Appends a volume or issue to the edition.
+///
+/// # Errors
+///
+/// Returns [`Error::BrokenReference`] when the edition does not exist, and [`Error::Database`] when
+/// a query fails.
+pub async fn add_part(pool: &SqlitePool, edition: EditionId, part: &Part) -> Result<PartId, Error> {
+    sqlx::query_scalar(
+        "INSERT INTO edition_parts (edition_id, position, designation, title) \
+         SELECT ?1, coalesce(max(position) + 1, 0), ?2, ?3 FROM edition_parts \
+         WHERE edition_id = ?1 \
+         RETURNING id",
+    )
+    .bind(edition)
+    .bind(&part.designation)
+    .bind(&part.title)
+    .fetch_one(pool)
+    .await
+    .map_err(Error::constraint(ENTITY))
+}
+
+/// The edition's parts in order.
+///
+/// # Errors
+///
+/// Returns [`Error::Database`] when a query fails.
+pub async fn parts(pool: &SqlitePool, edition: EditionId) -> Result<Vec<(PartId, Part)>, Error> {
+    let rows = sqlx::query_as::<_, PartRow>(
+        "SELECT id, designation, title FROM edition_parts WHERE edition_id = ? ORDER BY position",
+    )
+    .bind(edition)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| {
+            let part = Part {
+                designation: row.designation,
+                title: row.title,
+            };
+            (row.id, part)
+        })
+        .collect())
+}
+
+/// Deletes a part that no item carries.
+///
+/// # Errors
+///
+/// Returns [`Error::NotFound`] when no part has the id, [`Error::BrokenReference`] when an item
+/// carries the part, and [`Error::Database`] when a query fails.
+pub async fn remove_part(pool: &SqlitePool, part: PartId) -> Result<(), Error> {
+    let deleted = sqlx::query("DELETE FROM edition_parts WHERE id = ?")
+        .bind(part)
+        .execute(pool)
+        .await
+        .map_err(Error::constraint("part"))?;
+    if deleted.rows_affected() == 0 {
+        return Err(Error::not_found("part", &part.0));
+    }
+    Ok(())
+}
+
+/// The classifications of every edition of the work, by edition and then in source order.
+///
+/// # Errors
+///
+/// Returns [`Error::Database`] when a query fails.
+pub async fn classifications_of_work(
+    pool: &SqlitePool,
+    work: WorkId,
+) -> Result<Vec<Classification>, Error> {
+    let rows = sqlx::query_as::<_, ClassificationRow>(
+        "SELECT scheme, value, source FROM edition_classifications \
+         JOIN editions ON editions.id = edition_classifications.edition_id \
+         WHERE editions.work_id = ? ORDER BY editions.id, edition_classifications.position",
+    )
+    .bind(work)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows.into_iter().map(Into::into).collect())
+}
+
+async fn insert_children(
+    tx: &mut Transaction<'_>,
+    id: EditionId,
+    edition: &Edition,
+) -> Result<(), Error> {
+    for identifier in &edition.identifiers {
+        sqlx::query("INSERT INTO edition_identifiers (edition_id, scheme, value) VALUES (?, ?, ?)")
+            .bind(id)
+            .bind(identifier.scheme)
+            .bind(&identifier.value)
+            .execute(&mut **tx)
+            .await
+            .map_err(Error::constraint("identifier"))?;
+    }
+    for (position, contribution) in edition.contributions.iter().enumerate() {
+        sqlx::query(
+            "INSERT INTO edition_contributions (edition_id, position, agent_id, role) \
+             VALUES (?, ?, ?, ?)",
+        )
+        .bind(id)
+        .bind(integer(position))
+        .bind(contribution.agent)
+        .bind(contribution.role)
+        .execute(&mut **tx)
+        .await
+        .map_err(Error::constraint("agent"))?;
+    }
+    for (position, classification) in edition.classifications.iter().enumerate() {
+        sqlx::query(
+            "INSERT INTO edition_classifications (edition_id, position, scheme, value, source) \
+             VALUES (?, ?, ?, ?, ?)",
+        )
+        .bind(id)
+        .bind(integer(position))
+        .bind(classification.scheme)
+        .bind(&classification.value)
+        .bind(&classification.source)
+        .execute(&mut **tx)
+        .await?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::core::fields::{AppliesTo, FieldEntry, FieldTypeName};
+    use crate::core::model::agent::AgentId;
+    use crate::core::model::contribution::Contribution;
+    use crate::core::model::role::Role;
+    use crate::core::model::work::{Work, WorkType};
+    use crate::store::{agents, memory, testing, works};
+
+    fn definitions() -> FieldDefinitions {
+        FieldDefinitions::from_entries(vec![FieldEntry {
+            name: "printing".into(),
+            applies_to: AppliesTo::Edition,
+            type_name: FieldTypeName::Integer,
+            values: None,
+            label: None,
+            enabled: true,
+        }])
+        .unwrap()
+    }
+
+    async fn work(pool: &SqlitePool, title: &str) -> WorkId {
+        works::create(pool, &definitions(), &Work::new(title, WorkType::Monograph))
+            .await
+            .unwrap()
+    }
+
+    fn classification(scheme: ClassificationScheme, value: &str) -> Classification {
+        Classification {
+            scheme,
+            value: value.into(),
+            source: Some("loc".into()),
+        }
+    }
+
+    #[tokio::test]
+    async fn editions_round_trip_through_create_update_and_delete() {
+        let pool = memory().await;
+        let work = work(&pool, "Untergang des Abendlandes").await;
+        let translator = agents::create(&pool, &testing::agent("Atkinson, Charles Francis"))
+            .await
+            .unwrap();
+        let mut edition = Edition {
+            subtitle: Some("Form and actuality".into()),
+            non_filing: 4,
+            language: Some("eng".into()),
+            translated_from: Some("ger".into()),
+            publisher: Some("A. A. Knopf".into()),
+            place: Some("New York".into()),
+            year: Some(1926),
+            edition_statement: Some("1st ed.".into()),
+            series_title: Some("Borzoi books".into()),
+            series_number: Some("12".into()),
+            notes: Some("2 v.".into()),
+            fields: json!({"printing": 2}).as_object().unwrap().clone(),
+            identifiers: vec![Identifier {
+                scheme: IdentifierScheme::Lccn,
+                value: "26009486".into(),
+            }],
+            contributions: vec![Contribution {
+                agent: translator,
+                role: Role::Translator,
+            }],
+            classifications: vec![
+                classification(ClassificationScheme::Lcc, "CB83 .S63"),
+                classification(ClassificationScheme::Lcsh, "Civilization--History"),
+            ],
+            ..Edition::new(work, "The decline of the West")
+        };
+        let id = create(&pool, &definitions(), &edition).await.unwrap();
+        assert_eq!(get(&pool, id).await.unwrap().as_ref(), Some(&edition));
+
+        edition.subtitle = None;
+        edition.identifiers = vec![Identifier {
+            scheme: IdentifierScheme::Isbn13,
+            value: "9780199675340".into(),
+        }];
+        edition.contributions.clear();
+        edition.classifications.reverse();
+        update(&pool, &definitions(), id, &edition).await.unwrap();
+        assert_eq!(get(&pool, id).await.unwrap().as_ref(), Some(&edition));
+
+        delete(&pool, id).await.unwrap();
+        assert_eq!(get(&pool, id).await.unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn parts_are_appended_in_order_and_removed() {
+        let pool = memory().await;
+        let work = work(&pool, "Untergang des Abendlandes").await;
+        let id = create(
+            &pool,
+            &definitions(),
+            &Edition::new(work, "The decline of the West"),
+        )
+        .await
+        .unwrap();
+        let first = Part {
+            designation: "v. 1".into(),
+            title: Some("Form and actuality".into()),
+        };
+        let second = Part {
+            designation: "v. 2".into(),
+            title: None,
+        };
+        let first_id = add_part(&pool, id, &first).await.unwrap();
+        let second_id = add_part(&pool, id, &second).await.unwrap();
+        assert_eq!(
+            parts(&pool, id).await.unwrap(),
+            [(first_id, first), (second_id, second.clone())]
+        );
+        remove_part(&pool, first_id).await.unwrap();
+        assert_eq!(parts(&pool, id).await.unwrap(), [(second_id, second)]);
+        assert!(matches!(
+            remove_part(&pool, first_id).await,
+            Err(Error::NotFound { .. })
+        ));
+        assert!(matches!(
+            add_part(
+                &pool,
+                EditionId(99),
+                &Part {
+                    designation: "v. 1".into(),
+                    title: None
+                }
+            )
+            .await,
+            Err(Error::BrokenReference { .. })
+        ));
+    }
+
+    #[tokio::test]
+    async fn classifications_of_work_span_its_editions_in_order() {
+        let pool = memory().await;
+        let karamazov = work(&pool, "Brat'ia Karamazovy").await;
+        let other = work(&pool, "Iliad").await;
+        let edition = |work, value: &str| Edition {
+            classifications: vec![classification(ClassificationScheme::Lcc, value)],
+            ..Edition::new(work, "Title")
+        };
+        for (work, value) in [
+            (karamazov, "PG3326 .B7 1992"),
+            (other, "PA4025"),
+            (karamazov, "PZ3.D742"),
+        ] {
+            create(&pool, &definitions(), &edition(work, value))
+                .await
+                .unwrap();
+        }
+        let values: Vec<String> = classifications_of_work(&pool, karamazov)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|classification| classification.value)
+            .collect();
+        assert_eq!(values, ["PG3326 .B7 1992", "PZ3.D742"]);
+    }
+
+    #[tokio::test]
+    async fn invalid_writes_are_errors() {
+        let pool = memory().await;
+        let work = work(&pool, "Iliad").await;
+        let edition = Edition::new(work, "The Iliad");
+        let repeated_identifier = Edition {
+            identifiers: vec![
+                Identifier {
+                    scheme: IdentifierScheme::Isbn13,
+                    value: "9780199675340".into(),
+                };
+                2
+            ],
+            ..edition.clone()
+        };
+        let invalid_fields = Edition {
+            fields: json!({"printing": "2nd"}).as_object().unwrap().clone(),
+            ..edition.clone()
+        };
+        let missing_agent = Edition {
+            contributions: vec![Contribution {
+                agent: AgentId(99),
+                role: Role::Editor,
+            }],
+            ..edition.clone()
+        };
+        let definitions = definitions();
+        assert!(matches!(
+            create(&pool, &definitions, &Edition::new(WorkId(99), "x")).await,
+            Err(Error::BrokenReference { .. })
+        ));
+        assert!(matches!(
+            create(&pool, &definitions, &repeated_identifier).await,
+            Err(Error::Conflict { .. })
+        ));
+        assert!(matches!(
+            create(&pool, &definitions, &invalid_fields).await,
+            Err(Error::Fields(_))
+        ));
+        assert!(matches!(
+            create(&pool, &definitions, &missing_agent).await,
+            Err(Error::BrokenReference { .. })
+        ));
+        assert!(matches!(
+            update(&pool, &definitions, EditionId(99), &edition).await,
+            Err(Error::NotFound { .. })
+        ));
+        assert!(matches!(
+            delete(&pool, EditionId(99)).await,
+            Err(Error::NotFound { .. })
+        ));
+        let id = create(&pool, &definitions, &edition).await.unwrap();
+        assert!(matches!(
+            works::delete(&pool, work).await,
+            Err(Error::BrokenReference { .. })
+        ));
+        assert!(matches!(
+            update(&pool, &definitions, id, &invalid_fields).await,
+            Err(Error::Fields(_))
+        ));
+    }
+}

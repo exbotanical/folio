@@ -1,0 +1,420 @@
+use sqlx::types::Json;
+use sqlx::{FromRow, SqlitePool};
+
+use super::{ContributionRow, Error, Transaction, integer};
+use crate::core::fields::{FieldDefinitions, FieldOwner, FieldValues};
+use crate::core::model::subject::AssignmentSource;
+use crate::core::model::work::{
+    Form, RelationKind, Work, WorkId, WorkRelation, WorkTitle, WorkType,
+};
+
+const ENTITY: &str = "work";
+
+#[derive(FromRow)]
+struct WorkRow {
+    preferred_title: String,
+    original_language: Option<String>,
+    first_published: Option<String>,
+    work_type: WorkType,
+    form: Option<String>,
+    form_source: Option<AssignmentSource>,
+    notes: Option<String>,
+    fields: Json<FieldValues>,
+}
+
+#[derive(FromRow)]
+struct TitleRow {
+    title: String,
+    language: Option<String>,
+}
+
+#[derive(FromRow)]
+struct RelationRow {
+    kind: RelationKind,
+    target_work_id: WorkId,
+}
+
+/// # Errors
+///
+/// Returns [`Error::Fields`] when a user field value is invalid, [`Error::BrokenReference`] when a
+/// contributor or related work does not exist, and [`Error::Database`] when a query fails.
+pub async fn create(
+    pool: &SqlitePool,
+    definitions: &FieldDefinitions,
+    work: &Work,
+) -> Result<WorkId, Error> {
+    definitions.validate(FieldOwner::Work, &work.fields)?;
+    let mut tx = pool.begin().await?;
+    let (form, form_source) = form_columns(work.form.as_ref());
+    let id = sqlx::query_scalar(
+        "INSERT INTO works (preferred_title, original_language, first_published, work_type, form, \
+         form_source, notes, fields) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+    )
+    .bind(&work.preferred_title)
+    .bind(&work.original_language)
+    .bind(&work.first_published)
+    .bind(work.work_type)
+    .bind(form)
+    .bind(form_source)
+    .bind(&work.notes)
+    .bind(Json(&work.fields))
+    .fetch_one(&mut *tx)
+    .await?;
+    insert_children(&mut tx, id, work).await?;
+    tx.commit().await?;
+    Ok(id)
+}
+
+/// # Errors
+///
+/// Returns [`Error::Database`] when a query fails.
+pub async fn get(pool: &SqlitePool, id: WorkId) -> Result<Option<Work>, Error> {
+    let Some(row) = sqlx::query_as::<_, WorkRow>(
+        "SELECT preferred_title, original_language, first_published, work_type, form, form_source, \
+         notes, fields FROM works WHERE id = ?",
+    )
+    .bind(id)
+    .fetch_optional(pool)
+    .await?
+    else {
+        return Ok(None);
+    };
+    let titles = sqlx::query_as::<_, TitleRow>(
+        "SELECT title, language FROM work_titles WHERE work_id = ? ORDER BY id",
+    )
+    .bind(id)
+    .fetch_all(pool)
+    .await?;
+    let contributions = sqlx::query_as::<_, ContributionRow>(
+        "SELECT agent_id, role FROM work_contributions WHERE work_id = ? ORDER BY position",
+    )
+    .bind(id)
+    .fetch_all(pool)
+    .await?;
+    let relations = sqlx::query_as::<_, RelationRow>(
+        "SELECT kind, target_work_id FROM work_relations WHERE work_id = ? ORDER BY position",
+    )
+    .bind(id)
+    .fetch_all(pool)
+    .await?;
+    let form = row
+        .form
+        .zip(row.form_source)
+        .map(|(key, source)| Form { key, source });
+    Ok(Some(Work {
+        preferred_title: row.preferred_title,
+        original_language: row.original_language,
+        first_published: row.first_published,
+        work_type: row.work_type,
+        form,
+        notes: row.notes,
+        fields: row.fields.0,
+        titles: titles
+            .into_iter()
+            .map(|row| WorkTitle {
+                title: row.title,
+                language: row.language,
+            })
+            .collect(),
+        contributions: contributions.into_iter().map(Into::into).collect(),
+        relations: relations
+            .into_iter()
+            .map(|row| WorkRelation {
+                kind: row.kind,
+                target: row.target_work_id,
+            })
+            .collect(),
+    }))
+}
+
+/// The ids of every work, in order.
+///
+/// # Errors
+///
+/// Returns [`Error::Database`] when a query fails.
+pub async fn ids(pool: &SqlitePool) -> Result<Vec<WorkId>, Error> {
+    Ok(sqlx::query_scalar("SELECT id FROM works ORDER BY id")
+        .fetch_all(pool)
+        .await?)
+}
+
+/// Replaces the work's values, titles, contributions, and relations.
+///
+/// # Errors
+///
+/// Returns [`Error::NotFound`] when no work has the id, and the errors of [`create`].
+pub async fn update(
+    pool: &SqlitePool,
+    definitions: &FieldDefinitions,
+    id: WorkId,
+    work: &Work,
+) -> Result<(), Error> {
+    definitions.validate(FieldOwner::Work, &work.fields)?;
+    let mut tx = pool.begin().await?;
+    let (form, form_source) = form_columns(work.form.as_ref());
+    let updated = sqlx::query(
+        "UPDATE works SET preferred_title = ?, original_language = ?, first_published = ?, \
+         work_type = ?, form = ?, form_source = ?, notes = ?, fields = ? WHERE id = ?",
+    )
+    .bind(&work.preferred_title)
+    .bind(&work.original_language)
+    .bind(&work.first_published)
+    .bind(work.work_type)
+    .bind(form)
+    .bind(form_source)
+    .bind(&work.notes)
+    .bind(Json(&work.fields))
+    .bind(id)
+    .execute(&mut *tx)
+    .await?;
+    if updated.rows_affected() == 0 {
+        return Err(Error::not_found(ENTITY, &id.0));
+    }
+    for statement in [
+        "DELETE FROM work_titles WHERE work_id = ?",
+        "DELETE FROM work_contributions WHERE work_id = ?",
+        "DELETE FROM work_relations WHERE work_id = ?",
+    ] {
+        sqlx::query(statement).bind(id).execute(&mut *tx).await?;
+    }
+    insert_children(&mut tx, id, work).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Sets the work's form, leaving its other values unchanged.
+///
+/// # Errors
+///
+/// Returns [`Error::NotFound`] when no work has the id, and [`Error::Database`] when a query fails.
+pub async fn set_form(pool: &SqlitePool, id: WorkId, form: Option<&Form>) -> Result<(), Error> {
+    let (form, form_source) = form_columns(form);
+    let updated = sqlx::query("UPDATE works SET form = ?, form_source = ? WHERE id = ?")
+        .bind(form)
+        .bind(form_source)
+        .bind(id)
+        .execute(pool)
+        .await?;
+    if updated.rows_affected() == 0 {
+        return Err(Error::not_found(ENTITY, &id.0));
+    }
+    Ok(())
+}
+
+/// Deletes a work that has no editions and that no other work relates to.
+///
+/// # Errors
+///
+/// Returns [`Error::NotFound`] when no work has the id, [`Error::BrokenReference`] when the work
+/// has editions or another work relates to it, and [`Error::Database`] when a query fails.
+pub async fn delete(pool: &SqlitePool, id: WorkId) -> Result<(), Error> {
+    let deleted = sqlx::query("DELETE FROM works WHERE id = ?")
+        .bind(id)
+        .execute(pool)
+        .await
+        .map_err(Error::constraint(ENTITY))?;
+    if deleted.rows_affected() == 0 {
+        return Err(Error::not_found(ENTITY, &id.0));
+    }
+    Ok(())
+}
+
+fn form_columns(form: Option<&Form>) -> (Option<&str>, Option<AssignmentSource>) {
+    form.map_or((None, None), |form| {
+        (Some(form.key.as_str()), Some(form.source))
+    })
+}
+
+async fn insert_children(tx: &mut Transaction<'_>, id: WorkId, work: &Work) -> Result<(), Error> {
+    for title in &work.titles {
+        sqlx::query("INSERT INTO work_titles (work_id, title, language) VALUES (?, ?, ?)")
+            .bind(id)
+            .bind(&title.title)
+            .bind(&title.language)
+            .execute(&mut **tx)
+            .await?;
+    }
+    for (position, contribution) in work.contributions.iter().enumerate() {
+        sqlx::query(
+            "INSERT INTO work_contributions (work_id, position, agent_id, role) \
+             VALUES (?, ?, ?, ?)",
+        )
+        .bind(id)
+        .bind(integer(position))
+        .bind(contribution.agent)
+        .bind(contribution.role)
+        .execute(&mut **tx)
+        .await
+        .map_err(Error::constraint("agent"))?;
+    }
+    for (position, relation) in work.relations.iter().enumerate() {
+        sqlx::query(
+            "INSERT INTO work_relations (work_id, position, kind, target_work_id) \
+             VALUES (?, ?, ?, ?)",
+        )
+        .bind(id)
+        .bind(integer(position))
+        .bind(relation.kind)
+        .bind(relation.target)
+        .execute(&mut **tx)
+        .await
+        .map_err(Error::constraint(ENTITY))?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::core::fields::{AppliesTo, FieldEntry, FieldTypeName};
+    use crate::core::model::agent::AgentId;
+    use crate::core::model::contribution::Contribution;
+    use crate::core::model::role::Role;
+    use crate::store::{agents, memory, testing};
+
+    fn definitions() -> FieldDefinitions {
+        FieldDefinitions::from_entries(vec![FieldEntry {
+            name: "read".into(),
+            applies_to: AppliesTo::Work,
+            type_name: FieldTypeName::Boolean,
+            values: None,
+            label: None,
+            enabled: true,
+        }])
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn works_round_trip_through_create_update_and_delete() {
+        let pool = memory().await;
+        let author = agents::create(&pool, &testing::agent("Spengler, Oswald"))
+            .await
+            .unwrap();
+        let translator = agents::create(&pool, &testing::agent("Atkinson, Charles Francis"))
+            .await
+            .unwrap();
+        let mut work = Work {
+            original_language: Some("ger".into()),
+            first_published: Some("1918-1922".into()),
+            form: Some(Form {
+                key: "treatise".into(),
+                source: AssignmentSource::Manual,
+            }),
+            notes: Some("Two volumes".into()),
+            fields: json!({"read": true}).as_object().unwrap().clone(),
+            titles: vec![WorkTitle {
+                title: "Decline of the West".into(),
+                language: Some("eng".into()),
+            }],
+            contributions: vec![
+                Contribution {
+                    agent: author,
+                    role: Role::Author,
+                },
+                Contribution {
+                    agent: translator,
+                    role: Role::AttributedName,
+                },
+            ],
+            ..Work::new("Untergang des Abendlandes", WorkType::Monograph)
+        };
+        let id = create(&pool, &definitions(), &work).await.unwrap();
+        assert_eq!(get(&pool, id).await.unwrap().as_ref(), Some(&work));
+
+        let abridgement = create(
+            &pool,
+            &definitions(),
+            &Work {
+                relations: vec![WorkRelation {
+                    kind: RelationKind::AdaptationOf,
+                    target: id,
+                }],
+                ..Work::new("Decline of the West (abridged)", WorkType::Monograph)
+            },
+        )
+        .await
+        .unwrap();
+
+        work.form = None;
+        work.titles.clear();
+        work.contributions.truncate(1);
+        work.relations = vec![WorkRelation {
+            kind: RelationKind::Contains,
+            target: abridgement,
+        }];
+        update(&pool, &definitions(), id, &work).await.unwrap();
+        assert_eq!(get(&pool, id).await.unwrap().as_ref(), Some(&work));
+        assert_eq!(ids(&pool).await.unwrap(), [id, abridgement]);
+
+        assert!(matches!(
+            delete(&pool, abridgement).await,
+            Err(Error::BrokenReference { .. })
+        ));
+        assert!(matches!(
+            delete(&pool, id).await,
+            Err(Error::BrokenReference { .. })
+        ));
+        work.relations.clear();
+        update(&pool, &definitions(), id, &work).await.unwrap();
+        delete(&pool, abridgement).await.unwrap();
+        delete(&pool, id).await.unwrap();
+        assert_eq!(ids(&pool).await.unwrap(), []);
+    }
+
+    #[tokio::test]
+    async fn set_form_replaces_only_the_form() {
+        let pool = memory().await;
+        let work = Work::new("Edda Sæmundar", WorkType::Monograph);
+        let id = create(&pool, &definitions(), &work).await.unwrap();
+        let poetry = Form {
+            key: "poetry".into(),
+            source: AssignmentSource::Rule,
+        };
+        set_form(&pool, id, Some(&poetry)).await.unwrap();
+        assert_eq!(get(&pool, id).await.unwrap().unwrap().form, Some(poetry));
+        set_form(&pool, id, None).await.unwrap();
+        assert_eq!(get(&pool, id).await.unwrap(), Some(work));
+    }
+
+    #[tokio::test]
+    async fn invalid_writes_are_errors() {
+        let pool = memory().await;
+        let definitions = definitions();
+        let work = Work::new("Iliad", WorkType::Monograph);
+        let missing = WorkId(1);
+        let invalid_fields = Work {
+            fields: json!({"read": "yes"}).as_object().unwrap().clone(),
+            ..work.clone()
+        };
+        let missing_agent = Work {
+            contributions: vec![Contribution {
+                agent: AgentId(99),
+                role: Role::Author,
+            }],
+            ..work.clone()
+        };
+        assert!(matches!(
+            create(&pool, &definitions, &invalid_fields).await,
+            Err(Error::Fields(_))
+        ));
+        assert!(matches!(
+            create(&pool, &definitions, &missing_agent).await,
+            Err(Error::BrokenReference { .. })
+        ));
+        assert!(matches!(
+            update(&pool, &definitions, missing, &work).await,
+            Err(Error::NotFound { .. })
+        ));
+        assert!(matches!(
+            set_form(&pool, missing, None).await,
+            Err(Error::NotFound { .. })
+        ));
+        assert!(matches!(
+            delete(&pool, missing).await,
+            Err(Error::NotFound { .. })
+        ));
+        assert_eq!(ids(&pool).await.unwrap(), []);
+    }
+}

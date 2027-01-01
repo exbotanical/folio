@@ -1,0 +1,109 @@
+use super::contribution::Contribution;
+use super::work::WorkId;
+use crate::core::fields::FieldValues;
+
+/// The key of a stored edition.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, sqlx::Type)]
+#[sqlx(transparent)]
+pub struct EditionId(pub i64);
+
+/// The key of a stored volume or issue of an edition.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, sqlx::Type)]
+#[sqlx(transparent)]
+pub struct PartId(pub i64);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, sqlx::Type)]
+#[sqlx(rename_all = "snake_case")]
+pub enum IdentifierScheme {
+    Isbn13,
+    Isbn10,
+    Lccn,
+    Oclc,
+    Olid,
+    Doi,
+    Issn,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Identifier {
+    pub scheme: IdentifierScheme,
+    pub value: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, sqlx::Type)]
+#[sqlx(rename_all = "snake_case")]
+pub enum ClassificationScheme {
+    Lcc,
+    Lcsh,
+    Lcgft,
+    Ddc,
+    WikidataGenre,
+}
+
+/// A classification value that a source assigned, which the genre rules read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Classification {
+    pub scheme: ClassificationScheme,
+    pub value: String,
+    /// The source the value came from, such as `loc` or `openlibrary`.
+    pub source: Option<String>,
+}
+
+/// A volume or issue of an edition, such as `v. 1`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Part {
+    pub designation: String,
+    pub title: Option<String>,
+}
+
+/// A published expression of a work: its title as printed, its publication, and its
+/// contributors.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Edition {
+    pub work: WorkId,
+    pub title_proper: String,
+    pub subtitle: Option<String>,
+    /// The count of leading characters that sorting skips, such as 4 for `The `.
+    pub non_filing: u32,
+    pub language: Option<String>,
+    pub translated_from: Option<String>,
+    pub publisher: Option<String>,
+    pub place: Option<String>,
+    pub year: Option<i32>,
+    pub edition_statement: Option<String>,
+    pub series_title: Option<String>,
+    pub series_number: Option<String>,
+    pub notes: Option<String>,
+    pub fields: FieldValues,
+    pub identifiers: Vec<Identifier>,
+    /// The contributions in order of position.
+    pub contributions: Vec<Contribution>,
+    /// The classifications in the order the source gave them.
+    pub classifications: Vec<Classification>,
+}
+
+impl Edition {
+    /// An edition of `work` with the title and every other value empty.
+    #[must_use]
+    pub fn new(work: WorkId, title_proper: &str) -> Self {
+        Self {
+            work,
+            title_proper: title_proper.to_owned(),
+            subtitle: None,
+            non_filing: 0,
+            language: None,
+            translated_from: None,
+            publisher: None,
+            place: None,
+            year: None,
+            edition_statement: None,
+            series_title: None,
+            series_number: None,
+            notes: None,
+            fields: FieldValues::new(),
+            identifiers: Vec::new(),
+            contributions: Vec::new(),
+            classifications: Vec::new(),
+        }
+    }
+}

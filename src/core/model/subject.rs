@@ -1,0 +1,23 @@
+/// Whether the genre rules or a person assigned a subject or a form. Re-evaluating the rules
+/// replaces only rule assignments.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, sqlx::Type)]
+#[sqlx(rename_all = "snake_case")]
+pub enum AssignmentSource {
+    Rule,
+    Manual,
+}
+
+/// A node of the configured subject tree assigned to a work.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorkSubject {
+    pub key: String,
+    pub source: AssignmentSource,
+}
+
+/// A node of the subject tree as stored.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Subject {
+    pub key: String,
+    pub label: String,
+    pub parent: Option<String>,
+}

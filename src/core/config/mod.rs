@@ -1,0 +1,522 @@
+//! The configuration file, `folio/config.toml` in the configuration directory, and its
+//! defaults.
+
+pub mod defaults;
+
+use std::fs;
+use std::io;
+use std::net::{Ipv4Addr, SocketAddr};
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use crate::core::fields::{DefinitionError, FieldDefinitions, FieldEntry};
+use crate::core::genre::{Forms, FormsEntry, GenreError, Genres, GenresEntry};
+use crate::core::naming::NamingOptions;
+use crate::core::paths::Dirs;
+
+const DEFAULT_UI_PORT: u16 = 8350;
+const DEFAULT_CAPTURE_PORT: u16 = 8351;
+const DEFAULT_ROOT: &str = "folio/books";
+const DEFAULT_CAPTURES: &str = "folio/captures";
+const DATABASE_NAME: &str = "catalog.db";
+
+/// The resolved configuration, with every path absolute.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Config {
+    pub archive: Archive,
+    pub intake: Intake,
+    pub server: Server,
+    pub sources: Sources,
+    pub naming: NamingOptions,
+    pub fields: FieldDefinitions,
+    pub genres: Genres,
+    pub forms: Forms,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Archive {
+    /// The flat folder that holds every file item.
+    pub root: PathBuf,
+    pub database: PathBuf,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Intake {
+    /// The folders that an intake scan reads.
+    pub inbox: Vec<PathBuf>,
+    /// The folder that stores the photos of captures.
+    pub captures: PathBuf,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Server {
+    /// The listener of the manager app, the API, OPDS, and `KOReader` sync.
+    pub ui: SocketAddr,
+    /// The listener that a TLS reverse proxy forwards the phone capture app to.
+    pub capture: SocketAddr,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Sources {
+    /// The email address that the Open Library and Wikidata user-agent policies ask for.
+    pub user_agent_contact: Option<String>,
+    pub openlibrary: Source,
+    pub loc: Source,
+    pub locnames: Source,
+    pub wikidata: Source,
+}
+
+/// The options of one metadata source.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Source {
+    pub enabled: bool,
+}
+
+impl Default for Source {
+    fn default() -> Self {
+        Self { enabled: true }
+    }
+}
+
+/// A configuration file that cannot be read or does not define a configuration.
+#[derive(Debug, thiserror::Error)]
+pub enum ConfigError {
+    #[error("reading {path}")]
+    Read { path: PathBuf, source: io::Error },
+
+    #[error("parsing {path}")]
+    Parse {
+        path: PathBuf,
+        source: toml::de::Error,
+    },
+
+    #[error("{key} is the relative path {path}; paths must be absolute or start with ~/")]
+    RelativePath { key: &'static str, path: PathBuf },
+
+    #[error("the path {path} is not valid UTF-8")]
+    NonUtf8Path { path: PathBuf },
+
+    #[error("in [[fields]]")]
+    Fields(#[from] DefinitionError),
+
+    #[error("in [genres] or [forms]")]
+    Genres(#[from] GenreError),
+
+    #[error("serializing the configuration")]
+    Serialize(#[from] toml::ser::Error),
+}
+
+impl Config {
+    /// Reads and resolves the configuration file at `path`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ConfigError::Read`] when the file cannot be read, [`ConfigError::Parse`] when it
+    /// is not a configuration file, and the other variants when a value is invalid.
+    pub fn load(path: &Path, dirs: &Dirs) -> Result<Self, ConfigError> {
+        let text = fs::read_to_string(path).map_err(|source| ConfigError::Read {
+            path: path.to_owned(),
+            source,
+        })?;
+        let file = toml::from_str(&text).map_err(|source| ConfigError::Parse {
+            path: path.to_owned(),
+            source,
+        })?;
+        resolve(file, dirs)
+    }
+
+    /// The text of a configuration file that sets every key to its default.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ConfigError::NonUtf8Path`] when a default path is not UTF-8.
+    pub fn default_file(dirs: &Dirs) -> Result<String, ConfigError> {
+        let file = resolve(ConfigFile::default(), dirs)?.to_file()?;
+        Ok(toml::to_string_pretty(&file)?)
+    }
+
+    fn to_file(&self) -> Result<ConfigFile, ConfigError> {
+        Ok(ConfigFile {
+            archive: ArchiveFile {
+                root: Some(path_text(&self.archive.root)?),
+                database: Some(path_text(&self.archive.database)?),
+            },
+            intake: IntakeFile {
+                inbox: self
+                    .intake
+                    .inbox
+                    .iter()
+                    .map(|path| path_text(path))
+                    .collect::<Result<_, _>>()?,
+                captures: Some(path_text(&self.intake.captures)?),
+            },
+            server: ServerFile {
+                ui: Some(self.server.ui),
+                capture: Some(self.server.capture),
+            },
+            sources: SourcesFile {
+                user_agent_contact: self.sources.user_agent_contact.clone(),
+                openlibrary: self.sources.openlibrary,
+                loc: self.sources.loc,
+                locnames: self.sources.locnames,
+                wikidata: self.sources.wikidata,
+            },
+            naming: NamingFile {
+                title_case: Some(self.naming.title_case),
+                item_id: Some(self.naming.item_id),
+            },
+            fields: Some(self.fields.to_entries()),
+            genres: Some(self.genres.to_entry()),
+            forms: Some(self.forms.to_entry()),
+        })
+    }
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct ConfigFile {
+    archive: ArchiveFile,
+    intake: IntakeFile,
+    server: ServerFile,
+    sources: SourcesFile,
+    naming: NamingFile,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    fields: Option<Vec<FieldEntry>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    genres: Option<GenresEntry>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    forms: Option<FormsEntry>,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct ArchiveFile {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    root: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    database: Option<String>,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct IntakeFile {
+    inbox: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    captures: Option<String>,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct ServerFile {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ui: Option<SocketAddr>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    capture: Option<SocketAddr>,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct SourcesFile {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    user_agent_contact: Option<String>,
+    openlibrary: Source,
+    loc: Source,
+    locnames: Source,
+    wikidata: Source,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct NamingFile {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    title_case: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    item_id: Option<bool>,
+}
+
+fn resolve(file: ConfigFile, dirs: &Dirs) -> Result<Config, ConfigError> {
+    let root = match file.archive.root {
+        Some(root) => absolute("archive.root", dirs, &root)?,
+        None => dirs.data.join(DEFAULT_ROOT),
+    };
+    let database = match file.archive.database {
+        Some(database) => absolute("archive.database", dirs, &database)?,
+        None => root.join(DATABASE_NAME),
+    };
+    let captures = match file.intake.captures {
+        Some(captures) => absolute("intake.captures", dirs, &captures)?,
+        None => dirs.data.join(DEFAULT_CAPTURES),
+    };
+    let inbox = file
+        .intake
+        .inbox
+        .iter()
+        .map(|path| absolute("intake.inbox", dirs, path))
+        .collect::<Result<_, _>>()?;
+    let loopback = |port| SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+    Ok(Config {
+        archive: Archive { root, database },
+        intake: Intake { inbox, captures },
+        server: Server {
+            ui: file.server.ui.unwrap_or(loopback(DEFAULT_UI_PORT)),
+            capture: file
+                .server
+                .capture
+                .unwrap_or(loopback(DEFAULT_CAPTURE_PORT)),
+        },
+        sources: Sources {
+            user_agent_contact: file.sources.user_agent_contact,
+            openlibrary: file.sources.openlibrary,
+            loc: file.sources.loc,
+            locnames: file.sources.locnames,
+            wikidata: file.sources.wikidata,
+        },
+        naming: NamingOptions {
+            title_case: file.naming.title_case.unwrap_or(true),
+            item_id: file.naming.item_id.unwrap_or(true),
+        },
+        fields: FieldDefinitions::from_entries(file.fields.unwrap_or_else(defaults::fields))?,
+        genres: Genres::from_entry(file.genres.unwrap_or_else(defaults::genres))?,
+        forms: Forms::from_entry(file.forms.unwrap_or_else(defaults::forms))?,
+    })
+}
+
+/// The configuration of an empty file under the test directories.
+#[cfg(test)]
+pub(crate) fn test_config() -> Config {
+    resolve(ConfigFile::default(), &crate::core::paths::test_dirs()).unwrap()
+}
+
+fn absolute(key: &'static str, dirs: &Dirs, path: &str) -> Result<PathBuf, ConfigError> {
+    let expanded = dirs.expand(path);
+    if expanded.is_absolute() {
+        Ok(expanded)
+    } else {
+        Err(ConfigError::RelativePath {
+            key,
+            path: expanded,
+        })
+    }
+}
+
+fn path_text(path: &Path) -> Result<String, ConfigError> {
+    path.to_str()
+        .map(ToOwned::to_owned)
+        .ok_or_else(|| ConfigError::NonUtf8Path {
+            path: path.to_owned(),
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::fields::FieldOwner;
+    use crate::core::paths::test_dirs;
+
+    fn parse(text: &str) -> Result<Config, ConfigError> {
+        let file = toml::from_str(text).map_err(|source| ConfigError::Parse {
+            path: PathBuf::new(),
+            source,
+        })?;
+        resolve(file, &test_dirs())
+    }
+
+    #[test]
+    fn an_empty_file_has_the_defaults() {
+        let config = parse("").unwrap();
+        assert_eq!(
+            (
+                config.archive,
+                config.intake,
+                config.server,
+                config.sources,
+                config.naming
+            ),
+            (
+                Archive {
+                    root: "/home/u/.local/share/folio/books".into(),
+                    database: "/home/u/.local/share/folio/books/catalog.db".into(),
+                },
+                Intake {
+                    inbox: vec![],
+                    captures: "/home/u/.local/share/folio/captures".into(),
+                },
+                Server {
+                    ui: "127.0.0.1:8350".parse().unwrap(),
+                    capture: "127.0.0.1:8351".parse().unwrap(),
+                },
+                Sources {
+                    user_agent_contact: None,
+                    openlibrary: Source { enabled: true },
+                    loc: Source { enabled: true },
+                    locnames: Source { enabled: true },
+                    wikidata: Source { enabled: true },
+                },
+                NamingOptions {
+                    title_case: true,
+                    item_id: true,
+                },
+            )
+        );
+        assert_eq!(config.fields.iter().count(), 10);
+        assert_eq!(config.genres.iter().count(), 21);
+        assert_eq!(config.forms.iter().count(), 10);
+        assert_eq!(config.forms.monograph_fallback, "treatise");
+    }
+
+    #[test]
+    fn every_key_replaces_its_default() {
+        let config = parse(
+            r#"
+            [archive]
+            root = "~/books"
+            database = "/var/lib/folio/catalog.db"
+
+            [intake]
+            inbox = ["~/Downloads", "/srv/inbox"]
+            captures = "/srv/captures"
+
+            [server]
+            ui = "0.0.0.0:9000"
+            capture = "[::1]:9001"
+
+            [sources]
+            user_agent_contact = "someone@example.org"
+            openlibrary.enabled = false
+            wikidata.enabled = false
+
+            [naming]
+            title_case = false
+            item_id = false
+
+            [[fields]]
+            name = "shelfmark"
+            applies_to = "item"
+            type = "text"
+
+            [genres]
+            subjects = [{ key = "poetry", label = "Poetry", lcc = ["PN1010-1525"] }]
+
+            [forms]
+            monograph_fallback = "book"
+            vocabulary = [{ key = "book", label = "Book" }]
+            "#,
+        )
+        .unwrap();
+        assert_eq!(
+            (
+                config.archive,
+                config.intake.inbox,
+                config.intake.captures,
+                config.server.ui,
+                config.server.capture,
+            ),
+            (
+                Archive {
+                    root: "/home/u/books".into(),
+                    database: "/var/lib/folio/catalog.db".into(),
+                },
+                vec!["/home/u/Downloads".into(), "/srv/inbox".into()],
+                "/srv/captures".into(),
+                "0.0.0.0:9000".parse().unwrap(),
+                "[::1]:9001".parse().unwrap(),
+            )
+        );
+        assert_eq!(
+            config.sources,
+            Sources {
+                user_agent_contact: Some("someone@example.org".into()),
+                openlibrary: Source { enabled: false },
+                loc: Source { enabled: true },
+                locnames: Source { enabled: true },
+                wikidata: Source { enabled: false },
+            }
+        );
+        assert_eq!(
+            config.naming,
+            NamingOptions {
+                title_case: false,
+                item_id: false
+            }
+        );
+        let shelfmark = serde_json::json!({"shelfmark": "A1"});
+        let owner = FieldOwner::Item { physical: false };
+        assert_eq!(
+            config
+                .fields
+                .validate(owner, shelfmark.as_object().unwrap()),
+            Ok(())
+        );
+        assert_eq!(
+            config
+                .genres
+                .iter()
+                .map(|rule| rule.key.as_str())
+                .collect::<Vec<_>>(),
+            ["poetry"]
+        );
+        assert_eq!(config.forms.monograph_fallback, "book");
+    }
+
+    #[test]
+    fn invalid_files_are_typed_errors() {
+        let cases = [
+            ("port = 1", "parse"),
+            ("[archive]\nroot = 1", "parse"),
+            ("[server]\nui = \"localhost\"", "parse"),
+            ("[sources.openlibrary]\nenable = true", "parse"),
+            ("[archive]\nroot = \"books\"", "relative"),
+            ("[archive]\ndatabase = \"catalog.db\"", "relative"),
+            ("[intake]\ninbox = [\"/ok\", \"inbox\"]", "relative"),
+            ("[intake]\ncaptures = \"~user/x\"", "relative"),
+            (
+                "[[fields]]\nname = \"binding\"\napplies_to = \"item\"\ntype = \"enum\"",
+                "fields",
+            ),
+            (
+                "[[fields]]\nname = \"x\"\napplies_to = \"shelf\"\ntype = \"text\"",
+                "parse",
+            ),
+            (
+                "[genres]\nsubjects = [{ key = \"a\", label = \"A\", lcc = [\"1-2\"] }]",
+                "genres",
+            ),
+            (
+                "[forms]\nmonograph_fallback = \"x\"\nvocabulary = []",
+                "genres",
+            ),
+        ];
+        for (text, expected) in cases {
+            let kind = match parse(text) {
+                Err(ConfigError::Parse { .. }) => "parse",
+                Err(ConfigError::RelativePath { .. }) => "relative",
+                Err(ConfigError::Fields(_)) => "fields",
+                Err(ConfigError::Genres(_)) => "genres",
+                other => panic!("{text}: {other:?}"),
+            };
+            assert_eq!(kind, expected, "{text}");
+        }
+    }
+
+    #[test]
+    fn the_default_file_loads_as_the_defaults() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        fs::write(&path, Config::default_file(&test_dirs()).unwrap()).unwrap();
+        assert_eq!(
+            Config::load(&path, &test_dirs()).unwrap(),
+            parse("").unwrap()
+        );
+    }
+
+    #[test]
+    fn load_reports_a_missing_file() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(matches!(
+            Config::load(&dir.path().join("missing.toml"), &test_dirs()),
+            Err(ConfigError::Read { .. })
+        ));
+    }
+}
