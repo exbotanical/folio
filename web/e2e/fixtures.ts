@@ -47,6 +47,8 @@ export class ManagerApi {
   ]
   readonly sent: Sent[] = []
   readonly library = new LibraryApi()
+  /** The path prefix that a reverse proxy serves the app under, which the API's paths carry. */
+  prefix = ''
 
   async install(page: Page): Promise<void> {
     await page.route('**/api/**', async route => this.answer(route))
@@ -55,10 +57,13 @@ export class ManagerApi {
   private async answer(route: Route): Promise<void> {
     const request = route.request()
     const url = new URL(request.url())
-    const { pathname } = url
     const method = request.method()
     const body = method === 'GET' ? null : bodyOf(request)
-    this.sent.push({ method, path: pathname, body })
+    this.sent.push({ method, path: url.pathname, body })
+    if (this.prefix !== '' && url.pathname.startsWith(`${this.prefix}/`)) {
+      url.pathname = url.pathname.slice(this.prefix.length)
+    }
+    const { pathname } = url
     if (await this.library.answer(route, method, url, body)) {
       return
     }

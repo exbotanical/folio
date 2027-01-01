@@ -1,6 +1,7 @@
 //! The OPDS 2.0 catalogue at `/opds`: a navigation feed of the recently added publications, the
 //! subject tree, the authors, and the forms; publication feeds with acquisition links to
-//! `/files/{item}`, in pages; and a search template backed by the full-text search.
+//! `/files/{item}`, in pages; and a search template backed by the full-text search. Every link
+//! is an absolute path under the forwarded path prefix.
 
 mod feed;
 
@@ -16,6 +17,7 @@ use serde::Deserialize;
 use self::feed::{FEED_TYPE, Feed, FeedMetadata, Link, PublicationEntry};
 use super::AppState;
 use super::error::ApiError;
+use super::prefix::Prefix;
 use crate::core::model::agent::AgentId;
 use crate::store::publications::{self, Filter};
 use crate::store::{self, Page, agents, subjects};
@@ -47,28 +49,29 @@ pub fn router() -> Router<AppState> {
         .route("/forms/{key}", get(form))
 }
 
-async fn root() -> Response {
+async fn root(prefix: Prefix) -> Response {
+    let root = root_of(&prefix);
     let navigation = vec![
         Link::feed(
-            format!("{ROOT}/recent"),
+            format!("{root}/recent"),
             Some("http://opds-spec.org/sort/new"),
             Some("Recently added"),
         ),
         Link::feed(
-            format!("{ROOT}/subjects"),
+            format!("{root}/subjects"),
             Some("subsection"),
             Some("By subject"),
         ),
         Link::feed(
-            format!("{ROOT}/authors"),
+            format!("{root}/authors"),
             Some("subsection"),
             Some("By author"),
         ),
-        Link::feed(format!("{ROOT}/forms"), Some("subsection"), Some("By form")),
+        Link::feed(format!("{root}/forms"), Some("subsection"), Some("By form")),
     ];
     respond(&Feed {
         metadata: titled("folio"),
-        links: common_links(ROOT.to_owned()),
+        links: common_links(root.clone(), &root),
         navigation: Some(navigation),
         publications: None,
     })
@@ -76,12 +79,14 @@ async fn root() -> Response {
 
 async fn recent(
     State(state): State<AppState>,
+    prefix: Prefix,
     Query(query): Query<PageQuery>,
 ) -> Result<Response, ApiError> {
     publications_feed(
         &state,
+        &prefix,
         "Recently added",
-        &format!("{ROOT}/recent"),
+        "/recent",
         Filter::Recent,
         query.page,
         None,
@@ -91,12 +96,14 @@ async fn recent(
 
 async fn search(
     State(state): State<AppState>,
+    prefix: Prefix,
     Query(query): Query<SearchQuery>,
 ) -> Result<Response, ApiError> {
     let text = query.query.unwrap_or_default();
-    let base = format!("{ROOT}/search?query={}", percent_encode(&text));
+    let base = format!("/search?query={}", percent_encode(&text));
     publications_feed(
         &state,
+        &prefix,
         &format!("Search: {text}"),
         &base,
         Filter::Search(&text),
@@ -106,16 +113,17 @@ async fn search(
     .await
 }
 
-async fn subject_tree(State(state): State<AppState>) -> Result<Response, ApiError> {
+async fn subject_tree(State(state): State<AppState>, prefix: Prefix) -> Result<Response, ApiError> {
+    let root = root_of(&prefix);
     let stored = subjects::list(&state.intake.pool).await?;
     let navigation = stored
         .iter()
         .filter(|subject| subject.parent.is_none())
-        .map(|subject| subject_link(&subject.key, &subject.label))
+        .map(|subject| subject_link(&root, &subject.key, &subject.label))
         .collect();
     Ok(respond(&Feed {
         metadata: titled("By subject"),
-        links: common_links(format!("{ROOT}/subjects")),
+        links: common_links(format!("{root}/subjects"), &root),
         navigation: Some(navigation),
         publications: None,
     }))
@@ -123,9 +131,11 @@ async fn subject_tree(State(state): State<AppState>) -> Result<Response, ApiErro
 
 async fn subject(
     State(state): State<AppState>,
+    prefix: Prefix,
     Path(key): Path<String>,
     Query(query): Query<PageQuery>,
 ) -> Result<Response, ApiError> {
+    let root = root_of(&prefix);
     let stored = subjects::list(&state.intake.pool).await?;
     let node = stored
         .iter()
@@ -134,12 +144,13 @@ async fn subject(
     let children = stored
         .iter()
         .filter(|subject| subject.parent.as_deref() == Some(key.as_str()))
-        .map(|subject| subject_link(&subject.key, &subject.label))
+        .map(|subject| subject_link(&root, &subject.key, &subject.label))
         .collect();
     publications_feed(
         &state,
+        &prefix,
         &node.label,
-        &format!("{ROOT}/subjects/{key}"),
+        &format!("/subjects/{key}"),
         Filter::Subject(&key),
         query.page,
         Some(children),
@@ -149,11 +160,13 @@ async fn subject(
 
 async fn authors(
     State(state): State<AppState>,
+    prefix: Prefix,
     Query(query): Query<PageQuery>,
 ) -> Result<Response, ApiError> {
+    let root = root_of(&prefix);
     let page = query.page.unwrap_or(1).max(1);
     let listed = publications::agents(&state.intake.pool, offset(page), PAGE_SIZE).await?;
-    let base = format!("{ROOT}/authors");
+    let base = format!("{root}/authors");
     let navigation = listed
         .entries
         .iter()
@@ -161,7 +174,7 @@ async fn authors(
         .collect();
     Ok(respond(&Feed {
         metadata: paged("By author", page, listed.total),
-        links: paged_links(&base, page, listed.total),
+        links: paged_links(&base, page, listed.total, &root),
         navigation: Some(navigation),
         publications: None,
     }))
@@ -169,6 +182,7 @@ async fn authors(
 
 async fn author(
     State(state): State<AppState>,
+    prefix: Prefix,
     Path(id): Path<i64>,
     Query(query): Query<PageQuery>,
 ) -> Result<Response, ApiError> {
@@ -178,8 +192,9 @@ async fn author(
         .ok_or_else(|| ApiError::not_found("the author"))?;
     publications_feed(
         &state,
+        &prefix,
         &agent.display_name,
-        &format!("{ROOT}/authors/{id}"),
+        &format!("/authors/{id}"),
         Filter::Agent(AgentId(id)),
         query.page,
         None,
@@ -187,7 +202,8 @@ async fn author(
     .await
 }
 
-async fn forms(State(state): State<AppState>) -> Result<Response, ApiError> {
+async fn forms(State(state): State<AppState>, prefix: Prefix) -> Result<Response, ApiError> {
+    let root = root_of(&prefix);
     let present = publications::forms(&state.intake.pool).await?;
     let navigation = state
         .intake
@@ -197,7 +213,7 @@ async fn forms(State(state): State<AppState>) -> Result<Response, ApiError> {
         .filter(|rule| present.contains(&rule.key))
         .map(|rule| {
             Link::feed(
-                format!("{ROOT}/forms/{}", rule.key),
+                format!("{root}/forms/{}", rule.key),
                 None,
                 Some(&rule.label),
             )
@@ -205,7 +221,7 @@ async fn forms(State(state): State<AppState>) -> Result<Response, ApiError> {
         .collect();
     Ok(respond(&Feed {
         metadata: titled("By form"),
-        links: common_links(format!("{ROOT}/forms")),
+        links: common_links(format!("{root}/forms"), &root),
         navigation: Some(navigation),
         publications: None,
     }))
@@ -213,6 +229,7 @@ async fn forms(State(state): State<AppState>) -> Result<Response, ApiError> {
 
 async fn form(
     State(state): State<AppState>,
+    prefix: Prefix,
     Path(key): Path<String>,
     Query(query): Query<PageQuery>,
 ) -> Result<Response, ApiError> {
@@ -225,8 +242,9 @@ async fn form(
         .ok_or_else(|| ApiError::not_found("the form"))?;
     publications_feed(
         &state,
+        &prefix,
         &rule.label,
-        &format!("{ROOT}/forms/{key}"),
+        &format!("/forms/{key}"),
         Filter::Form(&key),
         query.page,
         None,
@@ -234,23 +252,32 @@ async fn form(
     .await
 }
 
-/// A feed of one page of the publications that `filter` selects, with `navigation` beside them.
+/// A feed of one page of the publications that `filter` selects, at `path` below the catalogue's
+/// root, with `navigation` beside them.
 async fn publications_feed(
     state: &AppState,
+    prefix: &Prefix,
     title: &str,
-    base: &str,
+    path: &str,
     filter: Filter<'_>,
     page: Option<u32>,
     navigation: Option<Vec<Link>>,
 ) -> Result<Response, ApiError> {
+    let root = root_of(prefix);
     let page = page.unwrap_or(1).max(1);
     let Page { total, entries } =
         publications::page(&state.intake.pool, filter, offset(page), PAGE_SIZE).await?;
+    let files = format!("{}/files", prefix.as_str());
     Ok(respond(&Feed {
         metadata: paged(title, page, total),
-        links: paged_links(base, page, total),
+        links: paged_links(&format!("{root}{path}"), page, total, &root),
         navigation,
-        publications: Some(entries.iter().map(PublicationEntry::from).collect()),
+        publications: Some(
+            entries
+                .iter()
+                .map(|publication| PublicationEntry::new(publication, &files))
+                .collect(),
+        ),
     }))
 }
 
@@ -279,13 +306,19 @@ fn paged(title: &str, page: u32, total: u32) -> FeedMetadata {
     }
 }
 
-/// The self, start, and search links that every feed carries.
-fn common_links(href: String) -> Vec<Link> {
+/// The catalogue's root below `prefix`.
+fn root_of(prefix: &Prefix) -> String {
+    format!("{}{ROOT}", prefix.as_str())
+}
+
+/// The self link, and the start and search links of the catalogue at `root`, that every feed
+/// carries.
+fn common_links(href: String, root: &str) -> Vec<Link> {
     vec![
         Link::feed(href, Some("self"), None),
-        Link::feed(ROOT.to_owned(), Some("start"), None),
+        Link::feed(root.to_owned(), Some("start"), None),
         Link {
-            href: format!("{ROOT}/search{{?query}}"),
+            href: format!("{root}/search{{?query}}"),
             rel: Some("search".to_owned()),
             media_type: Some(FEED_TYPE.to_owned()),
             title: None,
@@ -295,11 +328,11 @@ fn common_links(href: String) -> Vec<Link> {
 }
 
 /// The common links of page `page` of `base`, with the first, previous, next, and last pages.
-fn paged_links(base: &str, page: u32, total: u32) -> Vec<Link> {
+fn paged_links(base: &str, page: u32, total: u32, root: &str) -> Vec<Link> {
     let last = total.div_ceil(PAGE_SIZE).max(1);
     let separator = if base.contains('?') { '&' } else { '?' };
     let href = |number: u32| format!("{base}{separator}page={number}");
-    let mut links = common_links(href(page));
+    let mut links = common_links(href(page), root);
     links.push(Link::feed(href(1), Some("first"), None));
     if page > 1 {
         links.push(Link::feed(
@@ -315,8 +348,8 @@ fn paged_links(base: &str, page: u32, total: u32) -> Vec<Link> {
     links
 }
 
-fn subject_link(key: &str, label: &str) -> Link {
-    Link::feed(format!("{ROOT}/subjects/{key}"), None, Some(label))
+fn subject_link(root: &str, key: &str, label: &str) -> Link {
+    Link::feed(format!("{root}/subjects/{key}"), None, Some(label))
 }
 
 fn offset(page: u32) -> u32 {
@@ -371,7 +404,7 @@ mod tests {
             (1, 0, &[("first", "/r?page=1"), ("last", "/r?page=1")]),
         ];
         for (page, total, expected) in cases {
-            let links = paged_links("/r", page, total);
+            let links = paged_links("/r", page, total, ROOT);
             let expected: Vec<(String, String)> = [("self", format!("/r?page={page}"))]
                 .into_iter()
                 .map(|(rel, href)| (rel.to_owned(), href))
@@ -391,7 +424,7 @@ mod tests {
 
     #[test]
     fn a_base_with_a_query_takes_the_page_after_an_ampersand() {
-        let links = paged_links("/opds/search?query=a%20b", 1, 1);
+        let links = paged_links("/opds/search?query=a%20b", 1, 1, ROOT);
         assert_eq!(links[0].href, "/opds/search?query=a%20b&page=1");
     }
 

@@ -1,6 +1,13 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 
-import { ApiError, errorText, messageOf, NO_RESPONSE } from '../../src/api/client'
+import {
+  ApiError,
+  basePath,
+  configureClient,
+  errorText,
+  messageOf,
+  NO_RESPONSE,
+} from '../../src/api/client'
 import { client } from '../../src/api/generated/client.gen'
 import { listIntakeEntries } from '../../src/api/generated/sdk.gen'
 import { failure, FakeApi, ORIGIN } from '../support/api'
@@ -33,6 +40,30 @@ describe('errorText', () => {
   it('shows a thrown value that is no error as text', () => {
     expect([messageOf(new Error('boom')), messageOf('plain')]).toEqual(['boom', 'plain'])
   })
+})
+
+describe('basePath', () => {
+  afterEach(() => {
+    document.querySelector('base')?.remove()
+  })
+
+  it.each([
+    [null, '/'],
+    ['/folio/', '/folio/'],
+    ['/apps/folio/', '/apps/folio/'],
+  ])(
+    'is the path of the base element %s, under which the client sends',
+    (href, expected) => {
+      if (href !== null) {
+        const base = document.createElement('base')
+        base.href = href
+        document.head.append(base)
+      }
+      configureClient()
+      const url = client.buildUrl({ ...client.getConfig(), url: '/api/intake' })
+      expect([basePath(), url]).toEqual([expected, `${expected}api/intake`])
+    },
+  )
 })
 
 describe('configureClient', () => {

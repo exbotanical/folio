@@ -1,4 +1,4 @@
-//! The intake steps that run without a click: while `folio serve` runs, the inbox folders are
+//! The intake steps that run without a click: while `folio serve` runs, the inbox patterns are
 //! scanned and their new files identified (`intake.watch`), and an identified entry is filed
 //! when it reaches the apply threshold (`intake.auto_apply`).
 
@@ -9,12 +9,12 @@ use tokio::time::MissedTickBehavior;
 
 use super::apply::{Applied, apply_automatically};
 use super::review::identify_pending;
-use super::scan::scan;
+use super::scan::scan_inbox;
 use super::{Intake, IntakeError, entry};
 use crate::core::model::intake::{IntakeId, IntakeStatus};
 use crate::core::report::report;
 
-/// The time between two scans of the inbox folders.
+/// The time between two scans of the inbox patterns.
 pub const SCAN_INTERVAL: Duration = Duration::from_secs(60);
 
 /// Files an identified entry when `intake.auto_apply` is on, and returns what the apply filed.
@@ -42,9 +42,9 @@ pub async fn identify_new(intake: &Intake, ids: &[IntakeId]) {
     }
 }
 
-/// Scans the inbox folders and identifies their new files every [`SCAN_INTERVAL`], starting
+/// Scans the inbox patterns and identifies their new files every [`SCAN_INTERVAL`], starting
 /// at once, until `stopping` turns true. A round stops before its next entry, so that no apply
-/// is cut off. Does nothing when `intake.watch` is off or no inbox folder is configured.
+/// is cut off. Does nothing when `intake.watch` is off or no inbox pattern is configured.
 pub async fn watch(intake: &Intake, mut stopping: watch::Receiver<bool>) {
     if !intake.config.intake.watch || intake.config.intake.inbox.is_empty() {
         return;
@@ -56,11 +56,11 @@ pub async fn watch(intake: &Intake, mut stopping: watch::Receiver<bool>) {
             _ = ticks.tick() => {}
             _ = stopping.wait_for(|stopping| *stopping) => return,
         }
-        let created = match scan(intake, &intake.config.intake.inbox).await {
+        let created = match scan_inbox(intake).await {
             Ok(created) => created,
             Err(error) => {
                 let error = report(&error);
-                tracing::warn!(%error, "the scan of the inbox folders failed");
+                tracing::warn!(%error, "the scan of the inbox patterns failed");
                 continue;
             }
         };

@@ -31,6 +31,9 @@ export default defineConfig(({ mode }) => {
   const app = mode === 'capture' ? apps.capture : apps.manager
   return {
     root: app.root,
+    // The built pages load their files relative to the page's base element, which the server
+    // sets to the path prefix that a reverse proxy serves the app under.
+    base: './',
     plugins: [vue()],
     build: {
       outDir: app.outDir,

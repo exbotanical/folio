@@ -70,6 +70,19 @@ impl Dirs {
             None => PathBuf::from(path),
         }
     }
+
+    /// Replaces a leading `~` of a glob pattern with the home directory, escaped so that its
+    /// characters match only themselves.
+    #[must_use]
+    pub fn expand_pattern(&self, pattern: &str) -> String {
+        if pattern == "~" {
+            return globset::escape(&self.home);
+        }
+        match pattern.strip_prefix("~/") {
+            Some(rest) => format!("{}/{rest}", globset::escape(&self.home)),
+            None => pattern.to_owned(),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -139,6 +152,23 @@ mod tests {
         ];
         for (path, expected) in cases {
             assert_eq!(dirs.expand(path), PathBuf::from(expected), "{path}");
+        }
+    }
+
+    #[test]
+    fn expand_pattern_escapes_the_home_directory() {
+        let dirs = Dirs {
+            home: "/home/[u]".into(),
+            ..test_dirs()
+        };
+        let cases = [
+            ("~", "/home/[[]u[]]"),
+            ("~/Downloads/**", "/home/[[]u[]]/Downloads/**"),
+            ("/srv/*.pdf", "/srv/*.pdf"),
+            ("~user/x", "~user/x"),
+        ];
+        for (pattern, expected) in cases {
+            assert_eq!(dirs.expand_pattern(pattern), expected, "{pattern}");
         }
     }
 }

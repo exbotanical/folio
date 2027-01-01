@@ -125,7 +125,7 @@ async function returnCopy(): Promise<void> {
       <button type="button" :disabled="open.isLoading.value" @click="openFile">
         Open<span class="visually-hidden"> {{ heading }} in the desktop reader</span>
       </button>
-      <a :href="`/files/${item.id}?download=1`" download>
+      <a :href="`files/${item.id}?download=1`" download>
         Download<span class="visually-hidden"> {{ heading }}</span>
       </a>
       <p v-if="opened" role="status">The desktop reader opens the file.</p>

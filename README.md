@@ -24,6 +24,55 @@ folio init
 `folio init` writes the default configuration, with every default written out, and creates
 the archive root and the database.
 
+### Running as a systemd user service
+
+`serve --port` sets the port of the manager app's listener and keeps the address of
+`server.ui`. This unit, saved as `~/.config/systemd/user/folio.service`, runs folio on port
+8350:
+
+```ini
+[Unit]
+Description=folio
+
+[Service]
+Environment=PORT=8350
+ExecStart=%h/.local/bin/folio serve --port ${PORT}
+Restart=on-failure
+
+[Install]
+WantedBy=default.target
+```
+
+```bash
+systemctl --user daemon-reload
+systemctl --user enable --now folio.service
+```
+
+### Behind a path-prefix reverse proxy
+
+folio serves the manager app, the API, OPDS, and KOReader sync below a path prefix when a
+reverse proxy forwards each request under the prefix to folio's listener without the prefix,
+and names the prefix in `X-Forwarded-Prefix`. For a proxy that serves folio at
+`http://books.example/folio/` and forwards to `127.0.0.1:8350`:
+
+1. The proxy sends `X-Forwarded-Prefix: /folio`. folio accepts a prefix of path segments of
+   letters, digits, `-`, `.`, `_`, and `~`, without a trailing slash, and ignores any other
+   value.
+2. The proxy passes the browser's `Host` on, and `server.hosts` names it:
+
+   ```toml
+   [server]
+   hosts = ["books.example"]
+   ```
+
+3. The proxy redirects `/folio` to `/folio/`, where the manager app opens. OPDS is at
+   `http://books.example/folio/opds`, and KOReader's custom sync server setting takes
+   `http://books.example/folio/kosync`.
+
+Each page's base element names the prefix, and the apps request their files and the API
+relative to it; the OPDS feeds' links are absolute paths under the prefix. The capture app
+works at the root of its listener and below a prefix alike.
+
 ## Configuration
 
 Every command reads `folio/config.toml` in `$XDG_CONFIG_HOME` (default `~/.config`), or the
@@ -32,8 +81,8 @@ file that `--config PATH` names. Each path is absolute or starts with `~/`.
 | Section | Keys and defaults |
 | --- | --- |
 | `[archive]` | `root`, the flat folder of the archive's files (`$XDG_DATA_HOME/folio/books`); `database` (`<root>/catalog.db`); `covers`, the folder of the Open Library cover images that folio fetches once each (`$XDG_DATA_HOME/folio/covers`) |
-| `[intake]` | `inbox`, the folders that a scan reads (none); `captures`, the folder of capture photos (`$XDG_DATA_HOME/folio/captures`); `apply_threshold`, the score from 0 to 1 at which the top candidate of an inbox file is filed without review (`0.7`); `watch`, whether `folio serve` scans the inbox folders every 60 seconds and identifies their new files, as a scan from the manager app then does too (`true`); `auto_apply`, whether an identification files an inbox file whose top candidate reaches `apply_threshold` and whose draft can be filed as it is (`true`) |
-| `[server]` | `ui`, the listener of the manager app, the API, OPDS, and KOReader sync (`127.0.0.1:8350`); `capture`, the listener of the phone capture app (`127.0.0.1:8351`); `hosts`, the further names that a request's `Host` may carry, such as the address a reverse proxy serves under (none) |
+| `[intake]` | `inbox`, the patterns of the folders and files that a scan reads (`["~/Downloads"]`; see [The inbox](#the-inbox)); `ignore`, the patterns of the folders and files that a scan never reads (none); `settle_seconds`, how long a file's size and modification time stay unchanged before a scan records it (`30`); `captures`, the folder of capture photos (`$XDG_DATA_HOME/folio/captures`); `apply_threshold`, the score from 0 to 1 at which the top candidate of an inbox file is filed without review (`0.7`); `watch`, whether `folio serve` scans the inbox patterns every 60 seconds and identifies their new files, as a scan from the manager app then does too (`true`); `auto_apply`, whether an identification files an inbox file whose top candidate reaches `apply_threshold` and whose draft can be filed as it is (`true`) |
+| `[server]` | `ui`, the listener of the manager app, the API, OPDS, and KOReader sync (`127.0.0.1:8350`); `capture`, the listener of the phone capture app (`127.0.0.1:8351`); `hosts`, the further names that a request's `Host` may carry, such as the name or address that a reverse proxy serves folio under and passes on as the `Host` (none) |
 | `[sources]` | `user_agent_contact`, the email address that Open Library and Wikidata ask automated clients for (none); `openlibrary.enabled`, `loc.enabled`, `locnames.enabled`, `wikidata.enabled` (`true`) |
 | `[naming]` | `title_case`, Chicago title case for English titles in file names (`true`); `item_id`, the item ID at the end of each file name (`true`) |
 | `[[fields]]` | User fields, each with `name`, `applies_to` (`work`, `edition`, `item`, or `physical`), `type` (`text`, `integer`, `decimal`, `money`, `boolean`, `date`, or `enum` with `values`), and optional `label` and `enabled`; the defaults are the copy fields of a physical book, such as condition, binding, and price |
@@ -54,9 +103,11 @@ folio doctor          Checks the configuration, the archive root, the database, 
 folio import PATH...  Records files as an inbox, identifies each new one, and prints its
                       proposal; --apply files each proposal that scores at or above
                       intake.apply_threshold
-folio serve           Serves the manager app, the API, OPDS, and KOReader sync on
-                      server.ui, and the phone capture app on server.capture, and
-                      with intake.watch identifies the inbox folders' new files
+folio serve [--port PORT]
+                      Serves the manager app, the API, OPDS, and KOReader sync on
+                      server.ui, or on its address with port PORT, and the phone
+                      capture app on server.capture, and with intake.watch
+                      identifies the new files that the inbox patterns name
 folio kosync add-user NAME
                       Adds a KOReader sync account; the password is read from the
                       terminal or from the first line of standard input
@@ -72,7 +123,7 @@ With the default listeners, `folio serve` serves these URLs:
 
 | URL | Contents |
 | --- | --- |
-| `http://127.0.0.1:8350/` | The manager app: the library, the intake queue with the scan of the inbox folders, the review of each entry's candidates and draft, the entry of a physical copy by typed or scanned ISBN, the appearance, and the configured fields, subjects, and forms |
+| `http://127.0.0.1:8350/` | The manager app: the library, the intake queue with the scan of the inbox, the review of each entry's candidates and draft, the entry of a physical copy by typed or scanned ISBN, the appearance, and the configured fields, subjects, and forms |
 | `http://127.0.0.1:8350/api/openapi.json` | The OpenAPI document of the API under `/api` |
 | `http://127.0.0.1:8350/opds` | The OPDS 2.0 catalogue, with recent additions, subjects, authors, forms, and search |
 | `http://127.0.0.1:8350/kosync` | The KOReader sync server; KOReader's custom sync server setting takes this URL, with an account that `folio kosync add-user` created |
@@ -107,6 +158,37 @@ the last applied change replaced, also after a restart, unless one of them has c
 
 Covers come from Open Library once per edition, under its limit of 100 cover requests per 5
 minutes, and the browser loads them from folio only.
+
+## The inbox
+
+`intake.inbox` is a list of glob patterns over absolute paths, each absolute or starting with
+`~/`. `*`, `?`, `[...]`, and `{a,b}` match within one path segment, and a `**` segment matches
+any number of segments:
+
+- A pattern that matches a folder reads the files directly in that folder, and none of its
+  subfolders: `~/Downloads`.
+- A pattern that matches a file reads that file: `~/Downloads/*.epub`.
+- A `**` segment reads the folders and files at every depth below it:
+  `~/Downloads/soulseek/**`.
+
+`intake.ignore` is a list of patterns of the same form. A scan never reads a folder or file that
+an ignore pattern matches, nor anything below such a folder, even when an inbox pattern with
+`**` covers it. This configuration reads the files of `~/Downloads` and every folder below
+`~/Downloads/soulseek`, except a download client's folders of partial and received files:
+
+```toml
+[intake]
+inbox = ["~/Downloads", "~/Downloads/soulseek/**"]
+ignore = ["~/Downloads/soulseek/incomplete", "~/Downloads/soulseek/received"]
+```
+
+A scan records only the files of a format that folio reads, EPUB and PDF, and passes over every
+other file without a message. It passes over hidden names, which start with `.`, and the names
+that browsers and download clients give files they are still writing, which end in `.part`,
+`.crdownload`, `.download`, or `.tmp`. It records a file only once its size and modification
+time have stayed unchanged for `intake.settle_seconds`, so that a file that a download is still
+writing is recorded at a later scan. `folio import` reads the paths that it is given, and every
+folder below them, without these patterns and without the wait.
 
 ## Intake
 

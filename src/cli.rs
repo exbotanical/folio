@@ -39,7 +39,12 @@ enum Command {
     },
     /// Serves the manager app, the API, OPDS, and `KOReader` sync, and the capture app, on the
     /// configured listeners
-    Serve,
+    Serve {
+        /// The port of the manager app's listener, in place of the port of `server.ui`; the
+        /// address stays that of `server.ui`
+        #[arg(long, value_name = "PORT")]
+        port: Option<u16>,
+    },
     /// Manages the `KOReader` sync accounts
     Kosync {
         #[command(subcommand)]
@@ -94,7 +99,7 @@ async fn execute(cli: Cli) -> Result<(), Error> {
         Command::Import { paths, apply } => {
             commands::import::run(&context, &paths, apply, &mut out).await
         }
-        Command::Serve => commands::serve::run(&context, &mut out).await,
+        Command::Serve { port } => commands::serve::run(&context, port, &mut out).await,
         Command::Kosync {
             command: KosyncCommand::AddUser { name },
         } => commands::kosync::add_user(&context, &name, &mut out).await,

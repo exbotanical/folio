@@ -9,7 +9,7 @@ import WorkPageView from './views/WorkPageView.vue'
 
 import type { RouterHistory } from 'vue-router'
 
-// The server serves the app at `/` only, so each view's path is the URL's fragment. Back and
+// The server serves the app at one path, its base, so each view's path is the URL's fragment. Back and
 // forward restore the scroll position, another view opens at its top, and a change of the same
 // view's query, such as a library node, filter, or sort, keeps the position.
 export function createManagerRouter(history: RouterHistory = createWebHashHistory()) {

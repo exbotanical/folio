@@ -57,8 +57,9 @@ pub struct Archive {
     pub opened: Arc<Opened>,
 }
 
-/// The intake switches of an archive whose tests run each intake step themselves.
-const MANUAL: &str = "watch = false\nauto_apply = false";
+/// The intake switches of an archive whose tests run each intake step themselves, and whose
+/// inbox scan records a file as soon as it is written.
+const MANUAL: &str = "watch = false\nauto_apply = false\nsettle_seconds = 0";
 
 impl Archive {
     /// An archive whose configuration file has `extra` appended to the paths, and whose intake
@@ -70,7 +71,18 @@ impl Archive {
     /// An archive with `intake.watch` and `intake.auto_apply` on.
     pub async fn automated(extra: &str) -> Self {
         Self::build(
-            "watch = true\nauto_apply = true",
+            "watch = true\nauto_apply = true\nsettle_seconds = 0",
+            extra,
+            "https://covers.test",
+        )
+        .await
+    }
+
+    /// An archive whose inbox scan records a file once it has stayed unchanged for 30 seconds,
+    /// and whose intake runs only when a test asks for each step.
+    pub async fn settling(extra: &str) -> Self {
+        Self::build(
+            "watch = false\nauto_apply = false\nsettle_seconds = 30",
             extra,
             "https://covers.test",
         )

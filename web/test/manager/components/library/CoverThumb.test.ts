@@ -6,7 +6,7 @@ import CoverThumb from '../../../../src/manager/components/library/CoverThumb.vu
 describe('CoverThumb', () => {
   it('shows the kept cover of the edition', () => {
     const wrapper = mount(CoverThumb, { props: { edition: 10, title: 'Edda' } })
-    expect(wrapper.get('img').attributes('src')).toBe('/api/editions/10/cover')
+    expect(wrapper.get('img').attributes('src')).toBe('api/editions/10/cover')
   })
 
   it.each([
@@ -24,7 +24,7 @@ describe('CoverThumb', () => {
     await wrapper.setProps({ edition: 11 })
     expect([failed, wrapper.get('img').attributes('src')]).toEqual([
       true,
-      '/api/editions/11/cover',
+      'api/editions/11/cover',
     ])
   })
 })

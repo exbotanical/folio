@@ -314,3 +314,53 @@ async fn a_publication_with_a_cover_lists_it_as_an_image() {
         )
     );
 }
+
+#[tokio::test]
+async fn links_are_under_a_valid_forwarded_prefix_only() {
+    let (archive, _, items) = catalogue().await;
+    let cases = [
+        (None, ""),
+        (Some("/folio"), "/folio"),
+        (Some("/apps/folio"), "/apps/folio"),
+        (Some("/folio/../x"), ""),
+        (Some("https://evil.example"), ""),
+    ];
+    for (header, prefix) in cases {
+        let forwarded = |uri: &str| {
+            let request = request("GET", uri);
+            let request = match header {
+                Some(value) => request.header("x-forwarded-prefix", value),
+                None => request,
+            };
+            request.body(Body::empty()).unwrap()
+        };
+        let (_, _, root) = send(archive.ui(), forwarded("/opds")).await;
+        let (_, _, found) = send(archive.ui(), forwarded("/opds/search?query=decline%2000")).await;
+        let (root, found): (Value, Value) = (
+            serde_json::from_slice(&root).unwrap(),
+            serde_json::from_slice(&found).unwrap(),
+        );
+        assert_eq!(
+            (
+                rels(&root),
+                root["navigation"][0]["href"].clone(),
+                found["publications"][0]["links"][0]["href"].clone(),
+                found["links"][0]["href"].clone(),
+            ),
+            (
+                vec![
+                    ("self".to_owned(), format!("{prefix}/opds")),
+                    ("start".to_owned(), format!("{prefix}/opds")),
+                    (
+                        "search".to_owned(),
+                        format!("{prefix}/opds/search{{?query}}")
+                    ),
+                ],
+                json!(format!("{prefix}/opds/recent")),
+                json!(format!("{prefix}/files/{}", items[0].0)),
+                json!(format!("{prefix}/opds/search?query=decline%2000&page=1")),
+            ),
+            "{header:?}"
+        );
+    }
+}

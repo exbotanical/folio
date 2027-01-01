@@ -15,7 +15,7 @@ use crate::core::report::report;
 use crate::intake::apply::{Applied, apply as apply_entry};
 use crate::intake::capture::{self, Capture};
 use crate::intake::proposal::{Draft, Proposal};
-use crate::intake::{automate, review, scan as scan_inbox};
+use crate::intake::{automate, review, scan as inbox_scan};
 use crate::interfaces::web::AppState;
 use crate::interfaces::web::error::{ApiError, ErrorBody};
 use crate::store;
@@ -167,7 +167,7 @@ pub async fn photo(
     Ok(([(header::CONTENT_TYPE, content_type)], PhotoBytes(bytes)).into_response())
 }
 
-/// Records the new files of the configured inbox folders as pending entries. With
+/// Records the new, settled files that the inbox patterns name as pending entries. With
 /// `intake.watch` on, folio then identifies them, and files those that `intake.auto_apply`
 /// files, after the response.
 #[utoipa::path(
@@ -179,7 +179,7 @@ pub async fn photo(
 )]
 pub async fn scan(State(state): State<AppState>) -> Result<Json<Scanned>, ApiError> {
     let intake = &state.intake;
-    let entries = scan_inbox::scan(intake, &intake.config.intake.inbox).await?;
+    let entries = inbox_scan::scan_inbox(intake).await?;
     if intake.config.intake.watch {
         let intake = Arc::clone(intake);
         let created = entries.clone();

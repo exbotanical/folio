@@ -10,13 +10,14 @@ use super::Context;
 use super::error::Error;
 use crate::interfaces::web;
 
-/// Serves the UI and capture listeners at their configured addresses until SIGTERM or SIGINT.
+/// Serves the UI and capture listeners at their configured addresses until SIGTERM or SIGINT;
+/// `port` replaces the port of the UI listener's address.
 ///
 /// # Errors
 ///
 /// Returns the errors of [`Context::intake`], [`Error::Bind`] when an address cannot be bound,
 /// and [`Error::Serve`] when a listener fails.
-pub async fn run(context: &Context, out: &mut impl Write) -> Result<(), Error> {
+pub async fn run(context: &Context, port: Option<u16>, out: &mut impl Write) -> Result<(), Error> {
     let mut terminate = signal(SignalKind::terminate()).map_err(Error::Serve)?;
     let mut interrupt = signal(SignalKind::interrupt()).map_err(Error::Serve)?;
     let stop = async move {
@@ -25,12 +26,13 @@ pub async fn run(context: &Context, out: &mut impl Write) -> Result<(), Error> {
             _ = interrupt.recv() => {}
         }
     };
-    serve_until(context, out, stop).await
+    serve_until(context, port, out, stop).await
 }
 
 /// Serves until `stop` completes, after printing the address of each listener.
 async fn serve_until(
     context: &Context,
+    port: Option<u16>,
     out: &mut impl Write,
     stop: impl Future<Output = ()> + Send + 'static,
 ) -> Result<(), Error> {
@@ -38,7 +40,8 @@ async fn serve_until(
         .with_writer(std::io::stderr)
         .try_init();
     let intake = Arc::new(context.intake().await?);
-    let ui = bind(intake.config.server.ui).await?;
+    let configured = intake.config.server.ui;
+    let ui = bind(port.map_or(configured, |port| SocketAddr::new(configured.ip(), port))).await?;
     let capture = bind(intake.config.server.capture).await?;
     for (name, listener) in [("ui", &ui), ("capture", &capture)] {
         let addr = listener.local_addr().map_err(Error::Serve)?;
@@ -96,7 +99,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let context = context(dir.path(), "127.0.0.1:0").await;
         let mut out = Vec::new();
-        serve_until(&context, &mut out, async {}).await.unwrap();
+        serve_until(&context, None, &mut out, async {})
+            .await
+            .unwrap();
         let names: Vec<String> = String::from_utf8(out)
             .unwrap()
             .lines()
@@ -114,7 +119,28 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let context = context(dir.path(), &taken.local_addr().unwrap().to_string()).await;
-        let result = serve_until(&context, &mut Vec::new(), async {}).await;
+        let result = serve_until(&context, None, &mut Vec::new(), async {}).await;
         assert!(matches!(result, Err(Error::Bind { .. })));
+    }
+
+    #[tokio::test]
+    async fn the_port_replaces_the_configured_port_of_the_ui_listener() {
+        let dir = tempfile::tempdir().unwrap();
+        let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = free.local_addr().unwrap().port();
+        drop(free);
+        let context = context(dir.path(), &taken.local_addr().unwrap().to_string()).await;
+        let mut out = Vec::new();
+        serve_until(&context, Some(port), &mut out, async {})
+            .await
+            .unwrap();
+        let first = String::from_utf8(out)
+            .unwrap()
+            .lines()
+            .next()
+            .unwrap()
+            .to_owned();
+        assert_eq!(first, format!("ui http://127.0.0.1:{port}"));
     }
 }

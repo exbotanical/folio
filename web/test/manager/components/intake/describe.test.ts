@@ -75,6 +75,6 @@ describe('entry facts', () => {
       writeBlockText('signed').length > 0,
       photoUrl(entry(), 1),
       percent(0.916),
-    ]).toEqual(['Review', 'Library of Congress', true, '/api/intake/7/photos/1', '92%'])
+    ]).toEqual(['Review', 'Library of Congress', true, 'api/intake/7/photos/1', '92%'])
   })
 })

@@ -10,6 +10,7 @@ pub(crate) mod files;
 mod guard;
 mod kosync;
 mod opds;
+mod prefix;
 
 use std::future::{Future, IntoFuture};
 use std::io;
@@ -76,7 +77,7 @@ pub fn capture_router(intake: Arc<Intake>, listener: SocketAddr) -> Router {
         .with_state(AppState { intake })
 }
 
-/// Serves the UI and capture routers on their listeners, and watches the inbox folders, until
+/// Serves the UI and capture routers on their listeners, and watches the inbox patterns, until
 /// `stop` completes, then stops accepting connections and waits for the open requests and the
 /// entry that the watch identifies to finish.
 ///

@@ -70,9 +70,9 @@ describe('WorkPageView', () => {
       heading: 'Untergang des Abendlandes',
       work: true,
       edition: true,
-      cover: '/api/editions/10/cover',
+      cover: 'api/editions/10/cover',
       file: true,
-      download: '/files/b7q2?download=1',
+      download: 'files/b7q2?download=1',
       copy: true,
     })
   })

@@ -57,7 +57,7 @@ test('opens a work, opens and downloads its file, and lends and returns its copy
   expect(manager.library.opened).toEqual(['b7q2'])
   await expect(page.getByRole('link', { name: /^Download/ })).toHaveAttribute(
     'href',
-    '/files/b7q2?download=1',
+    'files/b7q2?download=1',
   )
 
   await page.getByLabel('Borrower').fill('A. Reader')

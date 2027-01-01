@@ -2,12 +2,17 @@ import { SHELL_CACHE, shellAssets, STATIC_FILES, strategyFor } from './shell'
 
 declare const self: ServiceWorkerGlobalScope
 
+// The app's base, the folder of the worker's script; relative URLs in the worker resolve
+// against the script as well.
+const BASE = new URL('./', self.location.href)
+const PAGE = './'
+
 async function install(): Promise<void> {
   const cache = await caches.open(SHELL_CACHE)
-  const index = await fetch('/', { cache: 'no-cache' })
+  const index = await fetch(PAGE, { cache: 'no-cache' })
   const assets = shellAssets(await index.clone().text())
-  await cache.addAll([...STATIC_FILES.filter(path => path !== '/'), ...assets])
-  await cache.put('/', index)
+  await cache.addAll([...STATIC_FILES.filter(path => path !== PAGE), ...assets])
+  await cache.put(PAGE, index)
 }
 
 async function activate(): Promise<void> {
@@ -33,7 +38,7 @@ async function cacheFirst(request: Request): Promise<Response> {
 
 async function networkFirst(request: Request): Promise<Response> {
   // A navigation to any path of the app answers with its one page.
-  const key = request.mode === 'navigate' ? '/' : request
+  const key = request.mode === 'navigate' ? PAGE : request
   try {
     const response = await fetch(request)
     if (response.ok) {
@@ -60,7 +65,7 @@ self.addEventListener('activate', event => {
 
 self.addEventListener('fetch', event => {
   const { request } = event
-  const strategy = strategyFor(request.method, new URL(request.url), self.location.origin)
+  const strategy = strategyFor(request.method, new URL(request.url), BASE)
   if (strategy === 'cache-first') {
     event.respondWith(cacheFirst(request))
   } else if (strategy === 'network-first') {

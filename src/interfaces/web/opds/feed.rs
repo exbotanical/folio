@@ -122,8 +122,9 @@ pub struct SeriesObject {
     pub position: Option<f64>,
 }
 
-impl From<&Publication> for PublicationEntry {
-    fn from(publication: &Publication) -> Self {
+impl PublicationEntry {
+    /// The entry of `publication`, whose acquisition links are under `files`.
+    pub fn new(publication: &Publication, files: &str) -> Self {
         let edition = &publication.edition;
         let title = match &publication.part {
             Some(part) => format!("{} ({})", edition.title_proper, part.designation),
@@ -149,7 +150,7 @@ impl From<&Publication> for PublicationEntry {
             .files
             .iter()
             .map(|(item, format)| Link {
-                href: format!("/files/{}", item.0),
+                href: format!("{files}/{}", item.0),
                 rel: Some(ACQUISITION.to_owned()),
                 media_type: Some(media_type(format).to_owned()),
                 title: Some(format.to_uppercase()),

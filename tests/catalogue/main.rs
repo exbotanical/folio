@@ -9,4 +9,5 @@ mod intake;
 mod kosync;
 mod library;
 mod opds;
+mod prefix;
 mod support;

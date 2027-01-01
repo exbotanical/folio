@@ -39,8 +39,17 @@ export function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-/** Raises an `ApiError` for every failed request of the generated client. */
+/** The path of the page's base element, under which the API's paths resolve. */
+export function basePath(): string {
+  return new URL('.', document.baseURI).pathname
+}
+
+/**
+ * Sends the generated client's requests below the page's base, and raises an `ApiError` for
+ * every failed one.
+ */
 export function configureClient(): void {
+  client.setConfig({ baseUrl: basePath() })
   client.interceptors.error.use((error, response) => {
     if (error instanceof ApiError) {
       return error

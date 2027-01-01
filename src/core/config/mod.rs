@@ -7,6 +7,7 @@ use std::fs;
 use std::io;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
@@ -14,6 +15,7 @@ use crate::core::fields::{DefinitionError, FieldDefinitions, FieldEntry};
 use crate::core::genre::{Forms, FormsEntry, GenreError, Genres, GenresEntry};
 use crate::core::naming::NamingOptions;
 use crate::core::paths::Dirs;
+use crate::core::pattern::PathPattern;
 
 const DEFAULT_UI_PORT: u16 = 8350;
 const DEFAULT_CAPTURE_PORT: u16 = 8351;
@@ -21,6 +23,10 @@ const DEFAULT_ROOT: &str = "folio/books";
 const DEFAULT_CAPTURES: &str = "folio/captures";
 const DEFAULT_COVERS: &str = "folio/covers";
 const DATABASE_NAME: &str = "catalog.db";
+const DEFAULT_INBOX: &str = "~/Downloads";
+/// The time a file's size and modification time stay unchanged before an inbox scan records it:
+/// longer than a download client leaves a file untouched between two writes.
+const DEFAULT_SETTLE_SECONDS: u64 = 30;
 /// The score at or above which `folio import --apply` files the top candidate: a matching ISBN
 /// and a matching title reach it, and title, creators, and year without an ISBN do not.
 const DEFAULT_APPLY_THRESHOLD: f64 = 0.7;
@@ -49,13 +55,17 @@ pub struct Archive {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Intake {
-    /// The folders that an intake scan reads.
-    pub inbox: Vec<PathBuf>,
+    /// The patterns of the folders and files that an inbox scan reads.
+    pub inbox: Vec<PathPattern>,
+    /// The patterns of the folders and files that an inbox scan never records or descends into.
+    pub ignore: Vec<PathPattern>,
+    /// How long a file's size and modification time stay unchanged before a scan records it.
+    pub settle: Duration,
     /// The folder that stores the photos of captures.
     pub captures: PathBuf,
     /// The score, from 0 to 1, at or above which an import applies its top candidate.
     pub apply_threshold: f64,
-    /// Whether `folio serve` scans the inbox folders and identifies their new files itself.
+    /// Whether `folio serve` scans the inbox patterns and identifies their new files itself.
     pub watch: bool,
     /// Whether an identification files an entry that reaches the apply threshold.
     pub auto_apply: bool,
@@ -110,6 +120,13 @@ pub enum ConfigError {
     #[error("{key} is the relative path {path}; paths must be absolute or start with ~/")]
     RelativePath { key: &'static str, path: PathBuf },
 
+    #[error("{key} has the pattern {pattern}, which does not compile")]
+    Pattern {
+        key: &'static str,
+        pattern: String,
+        source: globset::Error,
+    },
+
     #[error("intake.apply_threshold is {value}; it must be between 0 and 1")]
     Threshold { value: f64 },
 
@@ -163,12 +180,9 @@ impl Config {
                 covers: Some(path_text(&self.archive.covers)?),
             },
             intake: IntakeFile {
-                inbox: self
-                    .intake
-                    .inbox
-                    .iter()
-                    .map(|path| path_text(path))
-                    .collect::<Result<_, _>>()?,
+                inbox: Some(pattern_texts(&self.intake.inbox)),
+                ignore: pattern_texts(&self.intake.ignore),
+                settle_seconds: Some(self.intake.settle.as_secs()),
                 captures: Some(path_text(&self.intake.captures)?),
                 apply_threshold: Some(self.intake.apply_threshold),
                 watch: Some(self.intake.watch),
@@ -227,7 +241,11 @@ struct ArchiveFile {
 #[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 struct IntakeFile {
-    inbox: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    inbox: Option<Vec<String>>,
+    ignore: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    settle_seconds: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     captures: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -288,9 +306,9 @@ fn resolve(file: ConfigFile, dirs: &Dirs) -> Result<Config, ConfigError> {
     let inbox = file
         .intake
         .inbox
-        .iter()
-        .map(|path| absolute("intake.inbox", dirs, path))
-        .collect::<Result<_, _>>()?;
+        .unwrap_or_else(|| vec![DEFAULT_INBOX.to_owned()]);
+    let inbox = patterns("intake.inbox", dirs, &inbox)?;
+    let ignore = patterns("intake.ignore", dirs, &file.intake.ignore)?;
     let apply_threshold = file
         .intake
         .apply_threshold
@@ -309,6 +327,10 @@ fn resolve(file: ConfigFile, dirs: &Dirs) -> Result<Config, ConfigError> {
         },
         intake: Intake {
             inbox,
+            ignore,
+            settle: Duration::from_secs(
+                file.intake.settle_seconds.unwrap_or(DEFAULT_SETTLE_SECONDS),
+            ),
             captures,
             apply_threshold,
             watch: file.intake.watch.unwrap_or(true),
@@ -357,6 +379,37 @@ fn absolute(key: &'static str, dirs: &Dirs, path: &str) -> Result<PathBuf, Confi
     }
 }
 
+fn patterns(
+    key: &'static str,
+    dirs: &Dirs,
+    texts: &[String],
+) -> Result<Vec<PathPattern>, ConfigError> {
+    texts
+        .iter()
+        .map(|text| {
+            let expanded = dirs.expand_pattern(text);
+            if !expanded.starts_with('/') {
+                return Err(ConfigError::RelativePath {
+                    key,
+                    path: expanded.into(),
+                });
+            }
+            PathPattern::new(&expanded).map_err(|source| ConfigError::Pattern {
+                key,
+                pattern: expanded,
+                source,
+            })
+        })
+        .collect()
+}
+
+fn pattern_texts(patterns: &[PathPattern]) -> Vec<String> {
+    patterns
+        .iter()
+        .map(|pattern| pattern.as_str().to_owned())
+        .collect()
+}
+
 fn path_text(path: &Path) -> Result<String, ConfigError> {
     path.to_str()
         .map(ToOwned::to_owned)
@@ -379,6 +432,34 @@ mod tests {
         resolve(file, &test_dirs())
     }
 
+    fn patterns(texts: &[&str]) -> Vec<PathPattern> {
+        texts
+            .iter()
+            .map(|text| PathPattern::new(text).unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn the_ignore_patterns_and_the_settle_time_replace_their_defaults() {
+        let config = parse(
+            "[intake]\nignore = [\"~/Downloads/incomplete\", \"/srv/**/*.tmp\"]\n\
+             settle_seconds = 5",
+        )
+        .unwrap();
+        assert_eq!(
+            (config.intake.ignore, config.intake.settle),
+            (
+                patterns(&["/home/u/Downloads/incomplete", "/srv/**/*.tmp"]),
+                Duration::from_secs(5)
+            )
+        );
+    }
+
+    #[test]
+    fn an_empty_inbox_list_reads_no_folder() {
+        assert_eq!(parse("[intake]\ninbox = []").unwrap().intake.inbox, []);
+    }
+
     #[test]
     fn an_empty_file_has_the_defaults() {
         let config = parse("").unwrap();
@@ -397,7 +478,9 @@ mod tests {
                     covers: "/home/u/.local/share/folio/covers".into(),
                 },
                 Intake {
-                    inbox: vec![],
+                    inbox: vec![PathPattern::new("/home/u/Downloads").unwrap()],
+                    ignore: vec![],
+                    settle: Duration::from_secs(30),
                     captures: "/home/u/.local/share/folio/captures".into(),
                     apply_threshold: 0.7,
                     watch: true,
@@ -437,7 +520,7 @@ mod tests {
             covers = "/var/cache/folio/covers"
 
             [intake]
-            inbox = ["~/Downloads", "/srv/inbox"]
+            inbox = ["~/Downloads", "/srv/inbox/**"]
             captures = "/srv/captures"
             apply_threshold = 0.9
             watch = false
@@ -486,7 +569,7 @@ mod tests {
                     database: "/var/lib/folio/catalog.db".into(),
                     covers: "/var/cache/folio/covers".into(),
                 },
-                vec!["/home/u/Downloads".into(), "/srv/inbox".into()],
+                patterns(&["/home/u/Downloads", "/srv/inbox/**"]),
                 "/srv/captures".into(),
                 0.9,
                 (false, false),
@@ -544,6 +627,10 @@ mod tests {
             ("[archive]\ndatabase = \"catalog.db\"", "relative"),
             ("[intake]\ninbox = [\"/ok\", \"inbox\"]", "relative"),
             ("[intake]\ncaptures = \"~user/x\"", "relative"),
+            ("[intake]\nignore = [\"incomplete\"]", "relative"),
+            ("[intake]\ninbox = [\"/d/[a\"]", "pattern"),
+            ("[intake]\nignore = [\"~/{a\"]", "pattern"),
+            ("[intake]\nsettle_seconds = -1", "parse"),
             ("[intake]\napply_threshold = 1.5", "threshold"),
             ("[intake]\napply_threshold = -0.1", "threshold"),
             (
@@ -567,6 +654,7 @@ mod tests {
             let kind = match parse(text) {
                 Err(ConfigError::Parse { .. }) => "parse",
                 Err(ConfigError::RelativePath { .. }) => "relative",
+                Err(ConfigError::Pattern { .. }) => "pattern",
                 Err(ConfigError::Fields(_)) => "fields",
                 Err(ConfigError::Genres(_)) => "genres",
                 Err(ConfigError::Threshold { .. }) => "threshold",

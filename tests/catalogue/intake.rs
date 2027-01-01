@@ -1,9 +1,10 @@
 use std::path::Path;
+use std::time::{Duration, SystemTime};
 
 use folio::core::model::edition::{
     Classification, ClassificationScheme, Identifier, IdentifierScheme, Part,
 };
-use folio::core::model::intake::{IntakeId, IntakeStatus};
+use folio::core::model::intake::{IntakeId, IntakeOrigin, IntakeStatus};
 use folio::core::model::item::ItemKind;
 use folio::core::model::role::Role;
 use folio::core::model::work::WorkType;
@@ -14,7 +15,7 @@ use folio::intake::IntakeError;
 use folio::intake::apply::apply;
 use folio::intake::proposal::{ContributorDraft, Draft, EditionDraft, ItemDraft, WorkDraft};
 use folio::intake::review::{edit, identify};
-use folio::intake::scan::scan;
+use folio::intake::scan::{scan, scan_inbox};
 use folio::store;
 use serde_json::json;
 
@@ -387,4 +388,35 @@ async fn a_scan_skips_recorded_hidden_and_unsupported_files() {
         .unwrap();
     let second = scan(&archive.intake, &[inbox]).await.unwrap();
     assert_eq!((first.len(), second.len()), (2, 0));
+}
+
+#[tokio::test]
+async fn an_inbox_scan_records_only_the_files_that_have_settled() {
+    let archive = Archive::settling("").await;
+    let inbox = archive.inbox();
+    let hour_ago = SystemTime::now() - Duration::from_secs(3600);
+    for (name, modified) in [
+        ("settled.epub", Some(hour_ago)),
+        (".hidden.epub", Some(hour_ago)),
+        ("written.epub", None),
+    ] {
+        let path = inbox.join(name);
+        write_epub(&path, DECLINE_OPF);
+        if let Some(modified) = modified {
+            let file = std::fs::File::options().write(true).open(&path).unwrap();
+            file.set_modified(modified).unwrap();
+        }
+    }
+    let created = scan_inbox(&archive.intake).await.unwrap();
+    let mut paths = Vec::new();
+    for id in created {
+        let stored = store::intake::get(&archive.intake.pool, id)
+            .await
+            .unwrap()
+            .unwrap();
+        if let IntakeOrigin::Inbox { path, .. } = stored.entry.origin {
+            paths.push(path);
+        }
+    }
+    assert_eq!(paths, [inbox.join("settled.epub").display().to_string()]);
 }

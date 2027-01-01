@@ -33,7 +33,7 @@ const initials = computed(() =>
 <template>
   <img
     v-if="edition != null && !failed"
-    :src="`/api/editions/${String(edition)}/cover`"
+    :src="`api/editions/${String(edition)}/cover`"
     alt=""
     class="cover"
     :class="size"

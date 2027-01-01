@@ -1118,7 +1118,7 @@
         "tags": [
           "intake"
         ],
-        "summary": "Records the new files of the configured inbox folders as pending entries. With\n`intake.watch` on, folio then identifies them, and files those that `intake.auto_apply`\nfiles, after the response.",
+        "summary": "Records the new, settled files that the inbox patterns name as pending entries. With\n`intake.watch` on, folio then identifies them, and files those that `intake.auto_apply`\nfiles, after the response.",
         "operationId": "scanInbox",
         "responses": {
           "200": {

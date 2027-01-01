@@ -75,7 +75,7 @@ export function isOpen(entry: IntakeEntryView): boolean {
 }
 
 export function photoUrl(entry: IntakeEntryView, index: number): string {
-  return `/api/intake/${String(entry.id)}/photos/${String(index)}`
+  return `api/intake/${String(entry.id)}/photos/${String(index)}`
 }
 
 /** A score from 0 to 1 as a whole percentage. */

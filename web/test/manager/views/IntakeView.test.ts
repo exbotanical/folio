@@ -64,7 +64,7 @@ describe('IntakeView', () => {
         'Rejected (0)',
       ],
       error: true,
-      photo: '/api/intake/2/photos/0',
+      photo: 'api/intake/2/photos/0',
       block: true,
       reviews: [true, false, false],
     })

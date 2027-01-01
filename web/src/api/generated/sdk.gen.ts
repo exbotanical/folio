@@ -205,7 +205,7 @@ export const addPhysicalEntry = <ThrowOnError extends boolean = false>(options: 
 });
 
 /**
- * Records the new files of the configured inbox folders as pending entries. With
+ * Records the new, settled files that the inbox patterns name as pending entries. With
  * `intake.watch` on, folio then identifies them, and files those that `intake.auto_apply`
  * files, after the response.
  */

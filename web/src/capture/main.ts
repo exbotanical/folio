@@ -13,7 +13,7 @@ import { useCaptureStore } from './stores/capture'
 
 configureClient()
 if ('serviceWorker' in navigator) {
-  void navigator.serviceWorker.register('/sw.js')
+  void navigator.serviceWorker.register('sw.js')
 }
 
 const pinia = createPinia()
