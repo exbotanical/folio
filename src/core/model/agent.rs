@@ -1,6 +1,23 @@
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
+
 /// The key of a stored agent.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, sqlx::Type)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    PartialOrd,
+    Ord,
+    sqlx::Type,
+    Serialize,
+    Deserialize,
+    ToSchema,
+)]
 #[sqlx(transparent)]
+#[serde(transparent)]
 pub struct AgentId(pub i64);
 
 /// A person, family, or corporate body, named as the LC Name Authority File names it.

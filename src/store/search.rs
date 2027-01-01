@@ -25,9 +25,10 @@ pub async fn works(
     .bind(integer(limit))
     .fetch_all(pool)
     .await?;
+    let mut conn = super::acquire(pool).await?;
     let mut found = Vec::with_capacity(ids.len());
     for id in ids {
-        if let Some(work) = works::get(pool, id).await? {
+        if let Some(work) = works::get(&mut conn, id).await? {
             found.push((id, work));
         }
     }
@@ -36,7 +37,7 @@ pub async fn works(
 
 /// Quotes each word of `query` as an FTS5 prefix phrase, so that no character of the query is
 /// read as FTS5 syntax. Words without a letter or digit are dropped.
-fn match_expression(query: &str) -> Option<String> {
+pub(super) fn match_expression(query: &str) -> Option<String> {
     let phrases: Vec<String> = query
         .split_whitespace()
         .filter(|word| word.chars().any(char::is_alphanumeric))
@@ -66,7 +67,7 @@ mod tests {
         let pool = memory().await;
         let definitions = FieldDefinitions::default();
         let author = agents::create(
-            &pool,
+            &mut pool.acquire().await.unwrap(),
             &Agent {
                 aliases: vec!["Shpengler, Osvalʹd".into(), "Špengler, Osvald".into()],
                 ..testing::agent("Spengler, Oswald, 1880-1936")
@@ -74,11 +75,14 @@ mod tests {
         )
         .await
         .unwrap();
-        let translator = agents::create(&pool, &testing::agent("Larrington, Carolyne"))
-            .await
-            .unwrap();
+        let translator = agents::create(
+            &mut pool.acquire().await.unwrap(),
+            &testing::agent("Larrington, Carolyne"),
+        )
+        .await
+        .unwrap();
         let spengler = works::create(
-            &pool,
+            &mut pool.acquire().await.unwrap(),
             &definitions,
             &Work {
                 contributions: vec![Contribution {
@@ -95,14 +99,14 @@ mod tests {
         .await
         .unwrap();
         let edda = works::create(
-            &pool,
+            &mut pool.acquire().await.unwrap(),
             &definitions,
             &Work::new("Edda Sæmundar", WorkType::Monograph),
         )
         .await
         .unwrap();
         editions::create(
-            &pool,
+            &mut pool.acquire().await.unwrap(),
             &definitions,
             &Edition {
                 contributions: vec![Contribution {
@@ -157,7 +161,10 @@ mod tests {
         let catalogue = catalogue().await;
         let pool = &catalogue.pool;
         let definitions = FieldDefinitions::default();
-        let mut work = works::get(pool, catalogue.spengler).await.unwrap().unwrap();
+        let mut work = works::get(&mut pool.acquire().await.unwrap(), catalogue.spengler)
+            .await
+            .unwrap()
+            .unwrap();
         let author = work.contributions[0].agent;
         work.titles.clear();
         works::update(pool, &definitions, catalogue.spengler, &work)
@@ -171,7 +178,7 @@ mod tests {
         assert_eq!(found(&catalogue, "spengler").await, [catalogue.spengler]);
 
         let edition = editions::create(
-            pool,
+            &mut pool.acquire().await.unwrap(),
             &definitions,
             &Edition::new(catalogue.spengler, "Der Untergang"),
         )

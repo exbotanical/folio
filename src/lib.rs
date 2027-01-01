@@ -6,5 +6,6 @@ pub mod commands;
 pub mod core;
 pub mod formats;
 pub mod intake;
+pub mod interfaces;
 pub mod sources;
 pub mod store;

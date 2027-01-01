@@ -20,9 +20,12 @@ const DEFAULT_CAPTURE_PORT: u16 = 8351;
 const DEFAULT_ROOT: &str = "folio/books";
 const DEFAULT_CAPTURES: &str = "folio/captures";
 const DATABASE_NAME: &str = "catalog.db";
+/// The score at or above which `folio import --apply` files the top candidate: a matching ISBN
+/// and a matching title reach it, and title, creators, and year without an ISBN do not.
+const DEFAULT_APPLY_THRESHOLD: f64 = 0.7;
 
 /// The resolved configuration, with every path absolute.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Config {
     pub archive: Archive,
     pub intake: Intake,
@@ -41,20 +44,25 @@ pub struct Archive {
     pub database: PathBuf,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Intake {
     /// The folders that an intake scan reads.
     pub inbox: Vec<PathBuf>,
     /// The folder that stores the photos of captures.
     pub captures: PathBuf,
+    /// The score, from 0 to 1, at or above which an import applies its top candidate.
+    pub apply_threshold: f64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Server {
     /// The listener of the manager app, the API, OPDS, and `KOReader` sync.
     pub ui: SocketAddr,
     /// The listener that a TLS reverse proxy forwards the phone capture app to.
     pub capture: SocketAddr,
+    /// The host names, beside the loopback names and the listeners' own addresses, that the
+    /// `Host` header of a request may carry, such as the address a reverse proxy serves under.
+    pub hosts: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -94,6 +102,9 @@ pub enum ConfigError {
 
     #[error("{key} is the relative path {path}; paths must be absolute or start with ~/")]
     RelativePath { key: &'static str, path: PathBuf },
+
+    #[error("intake.apply_threshold is {value}; it must be between 0 and 1")]
+    Threshold { value: f64 },
 
     #[error("the path {path} is not valid UTF-8")]
     NonUtf8Path { path: PathBuf },
@@ -151,10 +162,12 @@ impl Config {
                     .map(|path| path_text(path))
                     .collect::<Result<_, _>>()?,
                 captures: Some(path_text(&self.intake.captures)?),
+                apply_threshold: Some(self.intake.apply_threshold),
             },
             server: ServerFile {
                 ui: Some(self.server.ui),
                 capture: Some(self.server.capture),
+                hosts: self.server.hosts.clone(),
             },
             sources: SourcesFile {
                 user_agent_contact: self.sources.user_agent_contact.clone(),
@@ -205,6 +218,8 @@ struct IntakeFile {
     inbox: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     captures: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    apply_threshold: Option<f64>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -214,6 +229,7 @@ struct ServerFile {
     ui: Option<SocketAddr>,
     #[serde(skip_serializing_if = "Option::is_none")]
     capture: Option<SocketAddr>,
+    hosts: Vec<String>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -255,16 +271,30 @@ fn resolve(file: ConfigFile, dirs: &Dirs) -> Result<Config, ConfigError> {
         .iter()
         .map(|path| absolute("intake.inbox", dirs, path))
         .collect::<Result<_, _>>()?;
+    let apply_threshold = file
+        .intake
+        .apply_threshold
+        .unwrap_or(DEFAULT_APPLY_THRESHOLD);
+    if !(0.0..=1.0).contains(&apply_threshold) {
+        return Err(ConfigError::Threshold {
+            value: apply_threshold,
+        });
+    }
     let loopback = |port| SocketAddr::from((Ipv4Addr::LOCALHOST, port));
     Ok(Config {
         archive: Archive { root, database },
-        intake: Intake { inbox, captures },
+        intake: Intake {
+            inbox,
+            captures,
+            apply_threshold,
+        },
         server: Server {
             ui: file.server.ui.unwrap_or(loopback(DEFAULT_UI_PORT)),
             capture: file
                 .server
                 .capture
                 .unwrap_or(loopback(DEFAULT_CAPTURE_PORT)),
+            hosts: file.server.hosts,
         },
         sources: Sources {
             user_agent_contact: file.sources.user_agent_contact,
@@ -342,10 +372,12 @@ mod tests {
                 Intake {
                     inbox: vec![],
                     captures: "/home/u/.local/share/folio/captures".into(),
+                    apply_threshold: 0.7,
                 },
                 Server {
                     ui: "127.0.0.1:8350".parse().unwrap(),
                     capture: "127.0.0.1:8351".parse().unwrap(),
+                    hosts: vec![],
                 },
                 Sources {
                     user_agent_contact: None,
@@ -377,10 +409,12 @@ mod tests {
             [intake]
             inbox = ["~/Downloads", "/srv/inbox"]
             captures = "/srv/captures"
+            apply_threshold = 0.9
 
             [server]
             ui = "0.0.0.0:9000"
             capture = "[::1]:9001"
+            hosts = ["books.example"]
 
             [sources]
             user_agent_contact = "someone@example.org"
@@ -410,8 +444,8 @@ mod tests {
                 config.archive,
                 config.intake.inbox,
                 config.intake.captures,
-                config.server.ui,
-                config.server.capture,
+                config.intake.apply_threshold,
+                config.server,
             ),
             (
                 Archive {
@@ -420,8 +454,12 @@ mod tests {
                 },
                 vec!["/home/u/Downloads".into(), "/srv/inbox".into()],
                 "/srv/captures".into(),
-                "0.0.0.0:9000".parse().unwrap(),
-                "[::1]:9001".parse().unwrap(),
+                0.9,
+                Server {
+                    ui: "0.0.0.0:9000".parse().unwrap(),
+                    capture: "[::1]:9001".parse().unwrap(),
+                    hosts: vec!["books.example".into()],
+                },
             )
         );
         assert_eq!(
@@ -471,6 +509,8 @@ mod tests {
             ("[archive]\ndatabase = \"catalog.db\"", "relative"),
             ("[intake]\ninbox = [\"/ok\", \"inbox\"]", "relative"),
             ("[intake]\ncaptures = \"~user/x\"", "relative"),
+            ("[intake]\napply_threshold = 1.5", "threshold"),
+            ("[intake]\napply_threshold = -0.1", "threshold"),
             (
                 "[[fields]]\nname = \"binding\"\napplies_to = \"item\"\ntype = \"enum\"",
                 "fields",
@@ -494,6 +534,7 @@ mod tests {
                 Err(ConfigError::RelativePath { .. }) => "relative",
                 Err(ConfigError::Fields(_)) => "fields",
                 Err(ConfigError::Genres(_)) => "genres",
+                Err(ConfigError::Threshold { .. }) => "threshold",
                 other => panic!("{text}: {other:?}"),
             };
             assert_eq!(kind, expected, "{text}");

@@ -1,5 +1,5 @@
 use sqlx::types::Json;
-use sqlx::{FromRow, SqlitePool};
+use sqlx::{Connection, Executor, FromRow, Sqlite, SqliteConnection, SqlitePool};
 
 use super::{ContributionRow, Error, Transaction, integer};
 use crate::core::fields::{FieldDefinitions, FieldOwner, FieldValues};
@@ -65,12 +65,12 @@ struct PartRow {
 /// the work or a contributor does not exist, [`Error::Conflict`] when an identifier repeats, and
 /// [`Error::Database`] when a query fails.
 pub async fn create(
-    pool: &SqlitePool,
+    conn: &mut SqliteConnection,
     definitions: &FieldDefinitions,
     edition: &Edition,
 ) -> Result<EditionId, Error> {
     definitions.validate(FieldOwner::Edition, &edition.fields)?;
-    let mut tx = pool.begin().await?;
+    let mut tx = conn.begin().await?;
     let id = sqlx::query_scalar(
         "INSERT INTO editions (work_id, title_proper, subtitle, non_filing, language, \
          translated_from, publisher, place, year, edition_statement, series_title, series_number, \
@@ -101,14 +101,14 @@ pub async fn create(
 /// # Errors
 ///
 /// Returns [`Error::Database`] when a query fails.
-pub async fn get(pool: &SqlitePool, id: EditionId) -> Result<Option<Edition>, Error> {
+pub async fn get(conn: &mut SqliteConnection, id: EditionId) -> Result<Option<Edition>, Error> {
     let Some(row) = sqlx::query_as::<_, EditionRow>(
         "SELECT work_id, title_proper, subtitle, non_filing, language, translated_from, publisher, \
          place, year, edition_statement, series_title, series_number, notes, fields \
          FROM editions WHERE id = ?",
     )
     .bind(id)
-    .fetch_optional(pool)
+    .fetch_optional(&mut *conn)
     .await?
     else {
         return Ok(None);
@@ -117,20 +117,20 @@ pub async fn get(pool: &SqlitePool, id: EditionId) -> Result<Option<Edition>, Er
         "SELECT scheme, value FROM edition_identifiers WHERE edition_id = ? ORDER BY rowid",
     )
     .bind(id)
-    .fetch_all(pool)
+    .fetch_all(&mut *conn)
     .await?;
     let contributions = sqlx::query_as::<_, ContributionRow>(
         "SELECT agent_id, role FROM edition_contributions WHERE edition_id = ? ORDER BY position",
     )
     .bind(id)
-    .fetch_all(pool)
+    .fetch_all(&mut *conn)
     .await?;
     let classifications = sqlx::query_as::<_, ClassificationRow>(
         "SELECT scheme, value, source FROM edition_classifications WHERE edition_id = ? \
          ORDER BY position",
     )
     .bind(id)
-    .fetch_all(pool)
+    .fetch_all(&mut *conn)
     .await?;
     Ok(Some(Edition {
         work: row.work_id,
@@ -157,6 +157,28 @@ pub async fn get(pool: &SqlitePool, id: EditionId) -> Result<Option<Edition>, Er
         contributions: contributions.into_iter().map(Into::into).collect(),
         classifications: classifications.into_iter().map(Into::into).collect(),
     }))
+}
+
+/// The first edition that has one of the identifiers, with its work. An ISSN identifies a
+/// serial rather than one of its issues, so it is left out of the comparison.
+///
+/// # Errors
+///
+/// Returns [`Error::Database`] when a query fails.
+pub async fn find_by_identifier<'c>(
+    db: impl Executor<'c, Database = Sqlite>,
+    identifiers: &[Identifier],
+) -> Result<Option<(EditionId, WorkId)>, Error> {
+    Ok(sqlx::query_as(
+        "SELECT editions.id, editions.work_id FROM edition_identifiers \
+         JOIN editions ON editions.id = edition_identifiers.edition_id \
+         WHERE scheme <> 'issn' AND (scheme, value) IN \
+         (SELECT value ->> '$.scheme', value ->> '$.value' FROM json_each(?)) \
+         ORDER BY editions.id LIMIT 1",
+    )
+    .bind(Json(identifiers))
+    .fetch_optional(db)
+    .await?)
 }
 
 /// Replaces the edition's values, identifiers, contributions, and classifications. Its parts
@@ -236,7 +258,11 @@ pub async fn delete(pool: &SqlitePool, id: EditionId) -> Result<(), Error> {
 ///
 /// Returns [`Error::BrokenReference`] when the edition does not exist, and [`Error::Database`] when
 /// a query fails.
-pub async fn add_part(pool: &SqlitePool, edition: EditionId, part: &Part) -> Result<PartId, Error> {
+pub async fn add_part<'c>(
+    db: impl Executor<'c, Database = Sqlite>,
+    edition: EditionId,
+    part: &Part,
+) -> Result<PartId, Error> {
     sqlx::query_scalar(
         "INSERT INTO edition_parts (edition_id, position, designation, title) \
          SELECT ?1, coalesce(max(position) + 1, 0), ?2, ?3 FROM edition_parts \
@@ -246,7 +272,7 @@ pub async fn add_part(pool: &SqlitePool, edition: EditionId, part: &Part) -> Res
     .bind(edition)
     .bind(&part.designation)
     .bind(&part.title)
-    .fetch_one(pool)
+    .fetch_one(db)
     .await
     .map_err(Error::constraint(ENTITY))
 }
@@ -256,12 +282,15 @@ pub async fn add_part(pool: &SqlitePool, edition: EditionId, part: &Part) -> Res
 /// # Errors
 ///
 /// Returns [`Error::Database`] when a query fails.
-pub async fn parts(pool: &SqlitePool, edition: EditionId) -> Result<Vec<(PartId, Part)>, Error> {
+pub async fn parts<'c>(
+    db: impl Executor<'c, Database = Sqlite>,
+    edition: EditionId,
+) -> Result<Vec<(PartId, Part)>, Error> {
     let rows = sqlx::query_as::<_, PartRow>(
         "SELECT id, designation, title FROM edition_parts WHERE edition_id = ? ORDER BY position",
     )
     .bind(edition)
-    .fetch_all(pool)
+    .fetch_all(db)
     .await?;
     Ok(rows
         .into_iter()
@@ -298,8 +327,8 @@ pub async fn remove_part(pool: &SqlitePool, part: PartId) -> Result<(), Error> {
 /// # Errors
 ///
 /// Returns [`Error::Database`] when a query fails.
-pub async fn classifications_of_work(
-    pool: &SqlitePool,
+pub async fn classifications_of_work<'c>(
+    db: impl Executor<'c, Database = Sqlite>,
     work: WorkId,
 ) -> Result<Vec<Classification>, Error> {
     let rows = sqlx::query_as::<_, ClassificationRow>(
@@ -308,7 +337,7 @@ pub async fn classifications_of_work(
          WHERE editions.work_id = ? ORDER BY editions.id, edition_classifications.position",
     )
     .bind(work)
-    .fetch_all(pool)
+    .fetch_all(db)
     .await?;
     Ok(rows.into_iter().map(Into::into).collect())
 }
@@ -381,9 +410,13 @@ mod tests {
     }
 
     async fn work(pool: &SqlitePool, title: &str) -> WorkId {
-        works::create(pool, &definitions(), &Work::new(title, WorkType::Monograph))
-            .await
-            .unwrap()
+        works::create(
+            &mut pool.acquire().await.unwrap(),
+            &definitions(),
+            &Work::new(title, WorkType::Monograph),
+        )
+        .await
+        .unwrap()
     }
 
     fn classification(scheme: ClassificationScheme, value: &str) -> Classification {
@@ -398,9 +431,12 @@ mod tests {
     async fn editions_round_trip_through_create_update_and_delete() {
         let pool = memory().await;
         let work = work(&pool, "Untergang des Abendlandes").await;
-        let translator = agents::create(&pool, &testing::agent("Atkinson, Charles Francis"))
-            .await
-            .unwrap();
+        let translator = agents::create(
+            &mut pool.acquire().await.unwrap(),
+            &testing::agent("Atkinson, Charles Francis"),
+        )
+        .await
+        .unwrap();
         let mut edition = Edition {
             subtitle: Some("Form and actuality".into()),
             non_filing: 4,
@@ -428,8 +464,16 @@ mod tests {
             ],
             ..Edition::new(work, "The decline of the West")
         };
-        let id = create(&pool, &definitions(), &edition).await.unwrap();
-        assert_eq!(get(&pool, id).await.unwrap().as_ref(), Some(&edition));
+        let id = create(&mut pool.acquire().await.unwrap(), &definitions(), &edition)
+            .await
+            .unwrap();
+        assert_eq!(
+            get(&mut pool.acquire().await.unwrap(), id)
+                .await
+                .unwrap()
+                .as_ref(),
+            Some(&edition)
+        );
 
         edition.subtitle = None;
         edition.identifiers = vec![Identifier {
@@ -439,10 +483,19 @@ mod tests {
         edition.contributions.clear();
         edition.classifications.reverse();
         update(&pool, &definitions(), id, &edition).await.unwrap();
-        assert_eq!(get(&pool, id).await.unwrap().as_ref(), Some(&edition));
+        assert_eq!(
+            get(&mut pool.acquire().await.unwrap(), id)
+                .await
+                .unwrap()
+                .as_ref(),
+            Some(&edition)
+        );
 
         delete(&pool, id).await.unwrap();
-        assert_eq!(get(&pool, id).await.unwrap(), None);
+        assert_eq!(
+            get(&mut pool.acquire().await.unwrap(), id).await.unwrap(),
+            None
+        );
     }
 
     #[tokio::test]
@@ -450,7 +503,7 @@ mod tests {
         let pool = memory().await;
         let work = work(&pool, "Untergang des Abendlandes").await;
         let id = create(
-            &pool,
+            &mut pool.acquire().await.unwrap(),
             &definitions(),
             &Edition::new(work, "The decline of the West"),
         )
@@ -504,9 +557,13 @@ mod tests {
             (other, "PA4025"),
             (karamazov, "PZ3.D742"),
         ] {
-            create(&pool, &definitions(), &edition(work, value))
-                .await
-                .unwrap();
+            create(
+                &mut pool.acquire().await.unwrap(),
+                &definitions(),
+                &edition(work, value),
+            )
+            .await
+            .unwrap();
         }
         let values: Vec<String> = classifications_of_work(&pool, karamazov)
             .await
@@ -545,19 +602,39 @@ mod tests {
         };
         let definitions = definitions();
         assert!(matches!(
-            create(&pool, &definitions, &Edition::new(WorkId(99), "x")).await,
+            create(
+                &mut pool.acquire().await.unwrap(),
+                &definitions,
+                &Edition::new(WorkId(99), "x")
+            )
+            .await,
             Err(Error::BrokenReference { .. })
         ));
         assert!(matches!(
-            create(&pool, &definitions, &repeated_identifier).await,
+            create(
+                &mut pool.acquire().await.unwrap(),
+                &definitions,
+                &repeated_identifier
+            )
+            .await,
             Err(Error::Conflict { .. })
         ));
         assert!(matches!(
-            create(&pool, &definitions, &invalid_fields).await,
+            create(
+                &mut pool.acquire().await.unwrap(),
+                &definitions,
+                &invalid_fields
+            )
+            .await,
             Err(Error::Fields(_))
         ));
         assert!(matches!(
-            create(&pool, &definitions, &missing_agent).await,
+            create(
+                &mut pool.acquire().await.unwrap(),
+                &definitions,
+                &missing_agent
+            )
+            .await,
             Err(Error::BrokenReference { .. })
         ));
         assert!(matches!(
@@ -568,7 +645,9 @@ mod tests {
             delete(&pool, EditionId(99)).await,
             Err(Error::NotFound { .. })
         ));
-        let id = create(&pool, &definitions, &edition).await.unwrap();
+        let id = create(&mut pool.acquire().await.unwrap(), &definitions, &edition)
+            .await
+            .unwrap();
         assert!(matches!(
             works::delete(&pool, work).await,
             Err(Error::BrokenReference { .. })

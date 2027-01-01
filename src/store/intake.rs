@@ -1,8 +1,9 @@
 use serde_json::Value;
 use sqlx::sqlite::SqliteRow;
 use sqlx::types::Json;
-use sqlx::{FromRow, Row, SqlitePool};
+use sqlx::{Connection, Executor, FromRow, Row, Sqlite, SqliteConnection};
 use time::OffsetDateTime;
+use uuid::Uuid;
 
 use super::Error;
 use crate::core::model::intake::{
@@ -25,8 +26,15 @@ impl FromRow<'_, SqliteRow> for EntryRow {
         let origin = match row.try_get("source")? {
             IntakeSource::Inbox => IntakeOrigin::Inbox {
                 path: row.try_get("path")?,
+                sha256: row.try_get("sha256")?,
             },
             IntakeSource::Capture => IntakeOrigin::Capture {
+                uuid: Uuid::parse_str(row.try_get("capture_uuid")?).map_err(|error| {
+                    sqlx::Error::ColumnDecode {
+                        index: "capture_uuid".to_owned(),
+                        source: Box::new(error),
+                    }
+                })?,
                 payload: row.try_get::<Json<Value>, _>("payload")?.0,
             },
         };
@@ -47,41 +55,103 @@ impl FromRow<'_, SqliteRow> for EntryRow {
 
 /// # Errors
 ///
-/// Returns [`Error::Database`] when a query fails.
-pub async fn create(pool: &SqlitePool, entry: &IntakeEntry) -> Result<IntakeId, Error> {
-    let (source, path, payload) = match &entry.origin {
-        IntakeOrigin::Inbox { path } => (IntakeSource::Inbox, Some(path.as_str()), None),
-        IntakeOrigin::Capture { payload } => (IntakeSource::Capture, None, Some(Json(payload))),
+/// Returns [`Error::Conflict`] when another capture has the UUID, and [`Error::Database`] when a
+/// query fails.
+pub async fn create<'c>(
+    db: impl Executor<'c, Database = Sqlite>,
+    entry: &IntakeEntry,
+) -> Result<IntakeId, Error> {
+    let (source, path, sha256, uuid, payload) = match &entry.origin {
+        IntakeOrigin::Inbox { path, sha256 } => (
+            IntakeSource::Inbox,
+            Some(path.as_str()),
+            Some(sha256.as_str()),
+            None,
+            None,
+        ),
+        IntakeOrigin::Capture { uuid, payload } => (
+            IntakeSource::Capture,
+            None,
+            None,
+            Some(uuid.hyphenated().to_string()),
+            Some(Json(payload)),
+        ),
     };
     let now = OffsetDateTime::now_utc();
-    Ok(sqlx::query_scalar(
-        "INSERT INTO intake_entries (source, path, payload, status, proposal, error, created_at, \
-         updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+    sqlx::query_scalar(
+        "INSERT INTO intake_entries (source, path, sha256, capture_uuid, payload, status, \
+         proposal, error, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) \
+         RETURNING id",
     )
     .bind(source)
     .bind(path)
+    .bind(sha256)
+    .bind(uuid)
     .bind(payload)
     .bind(entry.status)
     .bind(entry.proposal.as_ref().map(Json))
     .bind(&entry.error)
     .bind(now)
     .bind(now)
-    .fetch_one(pool)
-    .await?)
+    .fetch_one(db)
+    .await
+    .map_err(Error::constraint(ENTITY))
 }
 
 /// # Errors
 ///
 /// Returns [`Error::Database`] when a query fails.
-pub async fn get(pool: &SqlitePool, id: IntakeId) -> Result<Option<StoredIntakeEntry>, Error> {
+pub async fn get<'c>(
+    db: impl Executor<'c, Database = Sqlite>,
+    id: IntakeId,
+) -> Result<Option<StoredIntakeEntry>, Error> {
     let row = sqlx::query_as::<_, EntryRow>(
-        "SELECT id, source, path, payload, status, proposal, error, created_at, updated_at \
-         FROM intake_entries WHERE id = ?",
+        "SELECT id, source, path, sha256, capture_uuid, payload, status, proposal, error, \
+         created_at, updated_at FROM intake_entries WHERE id = ?",
     )
     .bind(id)
-    .fetch_optional(pool)
+    .fetch_optional(db)
     .await?;
     Ok(row.map(|row| row.0))
+}
+
+/// The id of the capture with this UUID.
+///
+/// # Errors
+///
+/// Returns [`Error::Database`] when a query fails.
+pub async fn capture_id<'c>(
+    db: impl Executor<'c, Database = Sqlite>,
+    uuid: Uuid,
+) -> Result<Option<IntakeId>, Error> {
+    Ok(
+        sqlx::query_scalar("SELECT id FROM intake_entries WHERE capture_uuid = ?")
+            .bind(uuid.hyphenated().to_string())
+            .fetch_optional(db)
+            .await?,
+    )
+}
+
+/// Whether an inbox file is already recorded: an entry that is not applied has its path, or an
+/// entry or a file item has its SHA-256.
+///
+/// # Errors
+///
+/// Returns [`Error::Database`] when a query fails.
+pub async fn is_recorded<'c>(
+    db: impl Executor<'c, Database = Sqlite>,
+    path: &str,
+    sha256: &str,
+) -> Result<bool, Error> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM intake_entries WHERE path = ?1 AND status <> 'applied') \
+         OR EXISTS (SELECT 1 FROM intake_entries WHERE sha256 = ?2) \
+         OR EXISTS (SELECT 1 FROM item_files WHERE sha256 = ?2)",
+    )
+    .bind(path)
+    .bind(sha256)
+    .fetch_one(db)
+    .await?)
 }
 
 /// The entries with `status`, or every entry, oldest first.
@@ -89,16 +159,16 @@ pub async fn get(pool: &SqlitePool, id: IntakeId) -> Result<Option<StoredIntakeE
 /// # Errors
 ///
 /// Returns [`Error::Database`] when a query fails.
-pub async fn list(
-    pool: &SqlitePool,
+pub async fn list<'c>(
+    db: impl Executor<'c, Database = Sqlite>,
     status: Option<IntakeStatus>,
 ) -> Result<Vec<StoredIntakeEntry>, Error> {
     let rows = sqlx::query_as::<_, EntryRow>(
-        "SELECT id, source, path, payload, status, proposal, error, created_at, updated_at \
-         FROM intake_entries WHERE ?1 IS NULL OR status = ?1 ORDER BY id",
+        "SELECT id, source, path, sha256, capture_uuid, payload, status, proposal, error, \
+         created_at, updated_at FROM intake_entries WHERE ?1 IS NULL OR status = ?1 ORDER BY id",
     )
     .bind(status)
-    .fetch_all(pool)
+    .fetch_all(db)
     .await?;
     Ok(rows.into_iter().map(|row| row.0).collect())
 }
@@ -109,8 +179,8 @@ pub async fn list(
 ///
 /// Returns [`Error::NotFound`] when no entry has the id, and [`Error::Database`] when a query
 /// fails.
-pub async fn set_state(
-    pool: &SqlitePool,
+pub async fn set_state<'c>(
+    db: impl Executor<'c, Database = Sqlite>,
     id: IntakeId,
     status: IntakeStatus,
     proposal: Option<&Value>,
@@ -125,7 +195,7 @@ pub async fn set_state(
     .bind(error)
     .bind(OffsetDateTime::now_utc())
     .bind(id)
-    .execute(pool)
+    .execute(db)
     .await?;
     if updated.rows_affected() == 0 {
         return Err(Error::not_found(ENTITY, &id.0));
@@ -139,15 +209,38 @@ pub async fn set_state(
 ///
 /// Returns [`Error::NotFound`] when no entry has the id, and [`Error::Database`] when a query
 /// fails.
-pub async fn delete(pool: &SqlitePool, id: IntakeId) -> Result<(), Error> {
+pub async fn delete<'c>(
+    db: impl Executor<'c, Database = Sqlite>,
+    id: IntakeId,
+) -> Result<(), Error> {
     let deleted = sqlx::query("DELETE FROM intake_entries WHERE id = ?")
         .bind(id)
-        .execute(pool)
+        .execute(db)
         .await?;
     if deleted.rows_affected() == 0 {
         return Err(Error::not_found(ENTITY, &id.0));
     }
     Ok(())
+}
+
+/// Records a capture with the stored paths of its photos in order.
+///
+/// # Errors
+///
+/// Returns [`Error::Conflict`] when another capture has the UUID, and [`Error::Database`] when a
+/// query fails.
+pub async fn create_capture(
+    conn: &mut SqliteConnection,
+    entry: &IntakeEntry,
+    photos: &[String],
+) -> Result<IntakeId, Error> {
+    let mut tx = conn.begin().await?;
+    let id = create(&mut *tx, entry).await?;
+    for path in photos {
+        add_photo(&mut *tx, id, path).await?;
+    }
+    tx.commit().await?;
+    Ok(id)
 }
 
 /// Appends the stored path of a photo to a capture entry.
@@ -156,14 +249,18 @@ pub async fn delete(pool: &SqlitePool, id: IntakeId) -> Result<(), Error> {
 ///
 /// Returns [`Error::BrokenReference`] when the entry does not exist, and [`Error::Database`] when a
 /// query fails.
-pub async fn add_photo(pool: &SqlitePool, entry: IntakeId, path: &str) -> Result<(), Error> {
+pub async fn add_photo<'c>(
+    db: impl Executor<'c, Database = Sqlite>,
+    entry: IntakeId,
+    path: &str,
+) -> Result<(), Error> {
     sqlx::query(
         "INSERT INTO capture_photos (entry_id, position, path) \
          SELECT ?1, coalesce(max(position) + 1, 0), ?2 FROM capture_photos WHERE entry_id = ?1",
     )
     .bind(entry)
     .bind(path)
-    .execute(pool)
+    .execute(db)
     .await
     .map_err(Error::constraint(ENTITY))?;
     Ok(())
@@ -174,11 +271,14 @@ pub async fn add_photo(pool: &SqlitePool, entry: IntakeId, path: &str) -> Result
 /// # Errors
 ///
 /// Returns [`Error::Database`] when a query fails.
-pub async fn photos(pool: &SqlitePool, entry: IntakeId) -> Result<Vec<String>, Error> {
+pub async fn photos<'c>(
+    db: impl Executor<'c, Database = Sqlite>,
+    entry: IntakeId,
+) -> Result<Vec<String>, Error> {
     Ok(
         sqlx::query_scalar("SELECT path FROM capture_photos WHERE entry_id = ? ORDER BY position")
             .bind(entry)
-            .fetch_all(pool)
+            .fetch_all(db)
             .await?,
     )
 }
@@ -190,26 +290,36 @@ mod tests {
     use super::*;
     use crate::store::memory;
 
+    const SHA256: &str = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
+
     fn inbox(path: &str) -> IntakeEntry {
         IntakeEntry {
-            origin: IntakeOrigin::Inbox { path: path.into() },
+            origin: IntakeOrigin::Inbox {
+                path: path.into(),
+                sha256: SHA256.into(),
+            },
             status: IntakeStatus::Pending,
             proposal: None,
             error: None,
         }
     }
 
-    #[tokio::test]
-    async fn entries_round_trip_and_change_state() {
-        let pool = memory().await;
-        let capture = IntakeEntry {
+    fn capture(uuid: Uuid) -> IntakeEntry {
+        IntakeEntry {
             origin: IntakeOrigin::Capture {
-                payload: json!({"id": "5f0c", "isbn": "9780199675340"}),
+                uuid,
+                payload: json!({"isbn": "9780199675340"}),
             },
             status: IntakeStatus::Review,
             proposal: Some(json!({"title": "The Poetic Edda"})),
             error: Some("no match".into()),
-        };
+        }
+    }
+
+    #[tokio::test]
+    async fn entries_round_trip_and_change_state() {
+        let pool = memory().await;
+        let capture = capture(Uuid::new_v4());
         let first = create(&pool, &inbox("/inbox/a.pdf")).await.unwrap();
         let second = create(&pool, &capture).await.unwrap();
         let stored = get(&pool, second).await.unwrap().unwrap();
@@ -250,18 +360,55 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn photos_are_kept_in_order() {
+    async fn a_capture_uuid_is_recorded_once_with_its_photos() {
         let pool = memory().await;
-        let entry = create(&pool, &inbox("/inbox/a.pdf")).await.unwrap();
-        for path in ["front.jpg", "back.jpg"] {
-            add_photo(&pool, entry, path).await.unwrap();
-        }
+        let uuid = Uuid::new_v4();
+        let photos_of = ["front.jpg".to_owned(), "back.jpg".to_owned()];
+        let id = create_capture(
+            &mut pool.acquire().await.unwrap(),
+            &capture(uuid),
+            &photos_of,
+        )
+        .await
+        .unwrap();
+        assert!(matches!(
+            create_capture(&mut pool.acquire().await.unwrap(), &capture(uuid), &[]).await,
+            Err(Error::Conflict { .. })
+        ));
         assert_eq!(
-            photos(&pool, entry).await.unwrap(),
-            ["front.jpg", "back.jpg"]
+            (
+                capture_id(&pool, uuid).await.unwrap(),
+                capture_id(&pool, Uuid::new_v4()).await.unwrap(),
+                photos(&pool, id).await.unwrap(),
+                list(&pool, None).await.unwrap().len(),
+            ),
+            (Some(id), None, photos_of.to_vec(), 1)
         );
-        delete(&pool, entry).await.unwrap();
-        assert_eq!(photos(&pool, entry).await.unwrap(), Vec::<String>::new());
+        delete(&pool, id).await.unwrap();
+        assert_eq!(photos(&pool, id).await.unwrap(), Vec::<String>::new());
+    }
+
+    #[tokio::test]
+    async fn a_file_is_recorded_by_its_path_until_applied_and_by_its_digest() {
+        let pool = memory().await;
+        let id = create(&pool, &inbox("/inbox/a.pdf")).await.unwrap();
+        let other = "0".repeat(64);
+        let cases = [
+            ("/inbox/a.pdf", other.as_str(), true),
+            ("/inbox/b.pdf", SHA256, true),
+            ("/inbox/b.pdf", other.as_str(), false),
+        ];
+        for (path, sha256, expected) in cases {
+            assert_eq!(
+                is_recorded(&pool, path, sha256).await.unwrap(),
+                expected,
+                "{path}"
+            );
+        }
+        set_state(&pool, id, IntakeStatus::Applied, None, None)
+            .await
+            .unwrap();
+        assert!(!is_recorded(&pool, "/inbox/a.pdf", &other).await.unwrap());
     }
 
     #[tokio::test]

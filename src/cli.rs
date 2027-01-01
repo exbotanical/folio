@@ -4,8 +4,9 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 
-use crate::commands::error::{Error, report};
+use crate::commands::error::Error;
 use crate::commands::{self, Context};
+use crate::core::report::report;
 
 #[derive(Debug, Parser)]
 #[command(version, about)]
@@ -23,14 +24,45 @@ enum Command {
     /// Writes the default configuration unless it exists, and creates the archive root and the
     /// database
     Init,
-    /// Checks the configuration, the archive root, and the database
+    /// Checks the configuration, the archive root, the database, and that the archive's files
+    /// match their records
     Doctor,
+    /// Records the given files, and the files in the given folders, as an inbox, identifies each
+    /// new one, and prints its proposal
+    Import {
+        /// The files and folders to record
+        #[arg(required = true, value_name = "PATH")]
+        paths: Vec<PathBuf>,
+        /// Applies each proposal whose top candidate scores at or above `intake.apply_threshold`
+        #[arg(long)]
+        apply: bool,
+    },
+    /// Serves the manager app, the API, OPDS, and `KOReader` sync, and the capture app, on the
+    /// configured listeners
+    Serve,
+    /// Manages the `KOReader` sync accounts
+    Kosync {
+        #[command(subcommand)]
+        command: KosyncCommand,
+    },
+    /// Prints the `OpenAPI` document of the API
+    Openapi,
     /// Prints the configured user fields
     Fields,
     /// Works with the subject tree and the form vocabulary
     Genres {
         #[command(subcommand)]
         command: GenresCommand,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum KosyncCommand {
+    /// Adds an account; the password is read from the terminal, or from the first line of
+    /// standard input
+    AddUser {
+        /// The account's username
+        name: String,
     },
 }
 
@@ -59,6 +91,14 @@ async fn execute(cli: Cli) -> Result<(), Error> {
     match cli.command {
         Command::Init => commands::init::run(&context, &mut out).await,
         Command::Doctor => commands::doctor::run(&context, &mut out).await,
+        Command::Import { paths, apply } => {
+            commands::import::run(&context, &paths, apply, &mut out).await
+        }
+        Command::Serve => commands::serve::run(&context, &mut out).await,
+        Command::Kosync {
+            command: KosyncCommand::AddUser { name },
+        } => commands::kosync::add_user(&context, &name, &mut out).await,
+        Command::Openapi => commands::openapi::run(&mut out),
         Command::Fields => commands::fields::run(&context, &mut out),
         Command::Genres {
             command: GenresCommand::Apply,

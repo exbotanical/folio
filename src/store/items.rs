@@ -1,5 +1,5 @@
 use sqlx::types::Json;
-use sqlx::{FromRow, SqlitePool};
+use sqlx::{Executor, FromRow, Sqlite, SqliteConnection, SqlitePool};
 use time::{Date, OffsetDateTime};
 
 use super::{Error, integer};
@@ -38,6 +38,24 @@ struct FileRow {
 }
 
 #[derive(FromRow)]
+struct IdentifiedFileRow {
+    item_id: ItemId,
+    path: String,
+    format: String,
+    byte_size: u64,
+    sha256: String,
+    partial_md5: String,
+}
+
+#[derive(FromRow)]
+struct OwnedRow {
+    edition_id: EditionId,
+    title: String,
+    isbns: Json<Vec<String>>,
+    cursor: i64,
+}
+
+#[derive(FromRow)]
 struct LocationRow {
     id: LocationId,
     parent_id: Option<LocationId>,
@@ -63,11 +81,11 @@ struct LoanRow {
 /// edition, [`Error::Conflict`] when every ID tried is taken, and [`Error::Database`] when a query
 /// fails.
 pub async fn create(
-    pool: &SqlitePool,
+    conn: &mut SqliteConnection,
     definitions: &FieldDefinitions,
     item: &Item,
 ) -> Result<ItemId, Error> {
-    create_with_ids(pool, definitions, item, || {
+    create_with_ids(conn, definitions, item, || {
         naming::item_id(uuid::Uuid::new_v4().as_u128())
     })
     .await
@@ -76,13 +94,13 @@ pub async fn create(
 /// # Errors
 ///
 /// Returns [`Error::Database`] when a query fails.
-pub async fn get(pool: &SqlitePool, id: &ItemId) -> Result<Option<StoredItem>, Error> {
+pub async fn get(conn: &mut SqliteConnection, id: &ItemId) -> Result<Option<StoredItem>, Error> {
     let Some(row) = sqlx::query_as::<_, ItemRow>(
         "SELECT id, edition_id, part_id, kind, fields, notes, created_at, updated_at \
          FROM items WHERE id = ?",
     )
     .bind(id)
-    .fetch_optional(pool)
+    .fetch_optional(&mut *conn)
     .await?
     else {
         return Ok(None);
@@ -91,11 +109,11 @@ pub async fn get(pool: &SqlitePool, id: &ItemId) -> Result<Option<StoredItem>, E
         "SELECT path, format, byte_size, sha256, partial_md5 FROM item_files WHERE item_id = ?",
     )
     .bind(id)
-    .fetch_optional(pool)
+    .fetch_optional(&mut *conn)
     .await?;
     let location = sqlx::query_scalar("SELECT location_id FROM item_location WHERE item_id = ?")
         .bind(id)
-        .fetch_optional(pool)
+        .fetch_optional(&mut *conn)
         .await?;
     Ok(Some(StoredItem {
         id: row.id,
@@ -173,7 +191,11 @@ pub async fn delete(pool: &SqlitePool, id: &ItemId) -> Result<(), Error> {
 ///
 /// Returns [`Error::Conflict`] when another item records the path, [`Error::BrokenReference`] when
 /// the item does not exist, and [`Error::Database`] when a query fails.
-pub async fn set_file(pool: &SqlitePool, id: &ItemId, file: &ItemFile) -> Result<(), Error> {
+pub async fn set_file<'c>(
+    db: impl Executor<'c, Database = Sqlite>,
+    id: &ItemId,
+    file: &ItemFile,
+) -> Result<(), Error> {
     sqlx::query(
         "INSERT INTO item_files (item_id, path, format, byte_size, sha256, partial_md5) \
          VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (item_id) DO UPDATE SET path = excluded.path, \
@@ -186,7 +208,7 @@ pub async fn set_file(pool: &SqlitePool, id: &ItemId, file: &ItemFile) -> Result
     .bind(integer(file.byte_size))
     .bind(&file.sha256)
     .bind(&file.partial_md5)
-    .execute(pool)
+    .execute(db)
     .await
     .map_err(Error::constraint("file"))?;
     Ok(())
@@ -342,8 +364,83 @@ pub async fn loans(pool: &SqlitePool, item: &ItemId) -> Result<Vec<(LoanId, Loan
         .collect())
 }
 
+/// Every recorded file with the ID of its item, in order of path.
+///
+/// # Errors
+///
+/// Returns [`Error::Database`] when a query fails.
+pub async fn files<'c>(
+    db: impl Executor<'c, Database = Sqlite>,
+) -> Result<Vec<(ItemId, ItemFile)>, Error> {
+    let rows = sqlx::query_as::<_, IdentifiedFileRow>(
+        "SELECT item_id, path, format, byte_size, sha256, partial_md5 FROM item_files \
+         ORDER BY path",
+    )
+    .fetch_all(db)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| {
+            let file = ItemFile {
+                path: row.path,
+                format: row.format,
+                byte_size: row.byte_size,
+                sha256: row.sha256,
+                partial_md5: row.partial_md5,
+            };
+            (row.item_id, file)
+        })
+        .collect())
+}
+
+/// An edition that has at least one item, as the owned list of the capture app carries it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Owned {
+    pub edition: EditionId,
+    pub title: String,
+    /// The edition's ISBN-13s and ISBN-10s.
+    pub isbns: Vec<String>,
+    /// The position of the edition's newest item in the order items were stored.
+    pub cursor: i64,
+}
+
+/// The editions whose newest item was stored after the item at `since`, in the order their
+/// newest items were stored, at most `limit`.
+///
+/// # Errors
+///
+/// Returns [`Error::Database`] when a query fails.
+pub async fn owned<'c>(
+    db: impl Executor<'c, Database = Sqlite>,
+    since: i64,
+    limit: u32,
+) -> Result<Vec<Owned>, Error> {
+    let rows = sqlx::query_as::<_, OwnedRow>(
+        "SELECT editions.id AS edition_id, \
+         concat_ws(': ', editions.title_proper, editions.subtitle) AS title, \
+         (SELECT json_group_array(value) FROM edition_identifiers \
+          WHERE edition_id = editions.id AND scheme IN ('isbn13', 'isbn10')) AS isbns, \
+         max(items.rowid) AS cursor \
+         FROM items JOIN editions ON editions.id = items.edition_id \
+         GROUP BY editions.id HAVING max(items.rowid) > ? ORDER BY cursor LIMIT ?",
+    )
+    .bind(since)
+    .bind(integer(limit))
+    .fetch_all(db)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| Owned {
+            edition: row.edition_id,
+            title: row.title,
+            isbns: row.isbns.0,
+            cursor: row.cursor,
+        })
+        .collect())
+}
+
 async fn create_with_ids(
-    pool: &SqlitePool,
+    conn: &mut SqliteConnection,
     definitions: &FieldDefinitions,
     item: &Item,
     mut next_id: impl FnMut() -> ItemId,
@@ -364,7 +461,7 @@ async fn create_with_ids(
         .bind(&item.notes)
         .bind(now)
         .bind(now)
-        .execute(pool)
+        .execute(&mut *conn)
         .await
         .map_err(Error::constraint(ENTITY));
         match inserted {
@@ -399,14 +496,14 @@ mod tests {
 
     async fn edition(pool: &SqlitePool) -> EditionId {
         let work = works::create(
-            pool,
+            &mut pool.acquire().await.unwrap(),
             &definitions(),
             &Work::new("Untergang des Abendlandes", WorkType::Monograph),
         )
         .await
         .unwrap();
         editions::create(
-            pool,
+            &mut pool.acquire().await.unwrap(),
             &definitions(),
             &Edition::new(work, "The decline of the West"),
         )
@@ -461,11 +558,18 @@ mod tests {
         .await
         .unwrap();
 
-        let id = create(&pool, &definitions(), &physical(edition))
-            .await
-            .unwrap();
+        let id = create(
+            &mut pool.acquire().await.unwrap(),
+            &definitions(),
+            &physical(edition),
+        )
+        .await
+        .unwrap();
         set_location(&pool, &id, Some(shelf)).await.unwrap();
-        let stored = get(&pool, &id).await.unwrap().unwrap();
+        let stored = get(&mut pool.acquire().await.unwrap(), &id)
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(
             (
                 &stored.id,
@@ -488,7 +592,10 @@ mod tests {
         set_file(&pool, &id, &file("a.pdf")).await.unwrap();
         set_file(&pool, &id, &file("b.pdf")).await.unwrap();
         set_location(&pool, &id, None).await.unwrap();
-        let stored = get(&pool, &id).await.unwrap().unwrap();
+        let stored = get(&mut pool.acquire().await.unwrap(), &id)
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(
             (&stored.item, stored.location, stored.file),
             (&digital, None, Some(file("b.pdf")))
@@ -496,7 +603,10 @@ mod tests {
         assert!(stored.updated_at >= stored.created_at);
 
         delete(&pool, &id).await.unwrap();
-        assert_eq!(get(&pool, &id).await.unwrap(), None);
+        assert_eq!(
+            get(&mut pool.acquire().await.unwrap(), &id).await.unwrap(),
+            None
+        );
     }
 
     #[tokio::test]
@@ -504,18 +614,32 @@ mod tests {
         let pool = memory().await;
         let edition = edition(&pool).await;
         let fixed = || ItemId("aaaaaa".into());
-        let first = create_with_ids(&pool, &definitions(), &physical(edition), fixed)
-            .await
-            .unwrap();
+        let first = create_with_ids(
+            &mut pool.acquire().await.unwrap(),
+            &definitions(),
+            &physical(edition),
+            fixed,
+        )
+        .await
+        .unwrap();
         let mut ids = ["aaaaaa", "aaaaaa", "bbbbbb"].into_iter();
-        let second = create_with_ids(&pool, &definitions(), &physical(edition), || {
-            ItemId(ids.next().unwrap().into())
-        })
+        let second = create_with_ids(
+            &mut pool.acquire().await.unwrap(),
+            &definitions(),
+            &physical(edition),
+            || ItemId(ids.next().unwrap().into()),
+        )
         .await
         .unwrap();
         assert_eq!((first.0.as_str(), second.0.as_str()), ("aaaaaa", "bbbbbb"));
         assert!(matches!(
-            create_with_ids(&pool, &definitions(), &physical(edition), fixed).await,
+            create_with_ids(
+                &mut pool.acquire().await.unwrap(),
+                &definitions(),
+                &physical(edition),
+                fixed
+            )
+            .await,
             Err(Error::Conflict { .. })
         ));
     }
@@ -546,11 +670,21 @@ mod tests {
         };
         let missing = ItemId("zzzzzz".into());
         assert!(matches!(
-            create(&pool, &definitions, &file_with_copy_fields).await,
+            create(
+                &mut pool.acquire().await.unwrap(),
+                &definitions,
+                &file_with_copy_fields
+            )
+            .await,
             Err(Error::Fields(_))
         ));
         assert!(matches!(
-            create(&pool, &definitions, &part_of_another_edition).await,
+            create(
+                &mut pool.acquire().await.unwrap(),
+                &definitions,
+                &part_of_another_edition
+            )
+            .await,
             Err(Error::BrokenReference { .. })
         ));
         assert!(matches!(
@@ -566,12 +700,20 @@ mod tests {
             Err(Error::BrokenReference { .. })
         ));
 
-        let first = create(&pool, &definitions, &physical(edition))
-            .await
-            .unwrap();
-        let second = create(&pool, &definitions, &physical(edition))
-            .await
-            .unwrap();
+        let first = create(
+            &mut pool.acquire().await.unwrap(),
+            &definitions,
+            &physical(edition),
+        )
+        .await
+        .unwrap();
+        let second = create(
+            &mut pool.acquire().await.unwrap(),
+            &definitions,
+            &physical(edition),
+        )
+        .await
+        .unwrap();
         set_file(&pool, &first, &file("a.pdf")).await.unwrap();
         assert!(matches!(
             set_file(&pool, &second, &file("a.pdf")).await,
@@ -589,15 +731,19 @@ mod tests {
 
     async fn edition_of_other_work(pool: &SqlitePool) -> EditionId {
         let work = works::create(
-            pool,
+            &mut pool.acquire().await.unwrap(),
             &definitions(),
             &Work::new("Iliad", WorkType::Monograph),
         )
         .await
         .unwrap();
-        editions::create(pool, &definitions(), &Edition::new(work, "The Iliad"))
-            .await
-            .unwrap()
+        editions::create(
+            &mut pool.acquire().await.unwrap(),
+            &definitions(),
+            &Edition::new(work, "The Iliad"),
+        )
+        .await
+        .unwrap()
     }
 
     #[tokio::test]
@@ -640,9 +786,13 @@ mod tests {
         ));
 
         let edition = edition(&pool).await;
-        let item = create(&pool, &definitions(), &physical(edition))
-            .await
-            .unwrap();
+        let item = create(
+            &mut pool.acquire().await.unwrap(),
+            &definitions(),
+            &physical(edition),
+        )
+        .await
+        .unwrap();
         set_location(&pool, &item, Some(shelf_id)).await.unwrap();
         assert!(matches!(
             delete_location(&pool, shelf_id).await,
@@ -661,9 +811,13 @@ mod tests {
     async fn an_item_has_at_most_one_open_loan() {
         let pool = memory().await;
         let edition = edition(&pool).await;
-        let item = create(&pool, &definitions(), &physical(edition))
-            .await
-            .unwrap();
+        let item = create(
+            &mut pool.acquire().await.unwrap(),
+            &definitions(),
+            &physical(edition),
+        )
+        .await
+        .unwrap();
         let loan = |loaned_at, returned_at| Loan {
             item: item.clone(),
             borrower: "A. Reader".into(),

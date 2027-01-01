@@ -2,6 +2,7 @@
 //! candidate, and the score of a candidate against the file's embedded metadata.
 
 pub mod isbns;
+pub mod lookup;
 pub mod merge;
 pub mod score;
 

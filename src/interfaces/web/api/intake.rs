@@ -1,0 +1,257 @@
+use axum::Json;
+use axum::extract::{Path, Query, State};
+use axum::http::StatusCode;
+use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
+use utoipa::{IntoParams, ToSchema};
+
+use crate::core::fields::FieldValues;
+use crate::core::model::intake::{IntakeId, IntakeOrigin, IntakeStatus, StoredIntakeEntry};
+use crate::intake::apply::{Applied, apply as apply_entry};
+use crate::intake::capture::{self, Capture};
+use crate::intake::proposal::{Draft, Proposal};
+use crate::intake::{review, scan as scan_inbox};
+use crate::interfaces::web::AppState;
+use crate::interfaces::web::error::{ApiError, ErrorBody};
+use crate::store;
+
+/// Where an intake entry came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum EntrySource {
+    Inbox,
+    Capture,
+}
+
+/// An intake entry with its proposal.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct IntakeEntryView {
+    pub id: IntakeId,
+    pub source: EntrySource,
+    /// The path of an inbox file.
+    pub path: Option<String>,
+    /// The fields of a capture.
+    pub capture: Option<Capture>,
+    /// The stored paths of a capture's photos, relative to the capture folder.
+    pub photos: Vec<String>,
+    pub status: IntakeStatus,
+    pub proposal: Option<Proposal>,
+    /// Why the last identification failed.
+    pub error: Option<String>,
+    #[serde(with = "time::serde::rfc3339")]
+    #[schema(value_type = String, format = DateTime)]
+    pub created_at: OffsetDateTime,
+    #[serde(with = "time::serde::rfc3339")]
+    #[schema(value_type = String, format = DateTime)]
+    pub updated_at: OffsetDateTime,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct ListQuery {
+    /// Lists only the entries with this status.
+    status: Option<IntakeStatus>,
+}
+
+/// The entries that a scan recorded.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct Scanned {
+    pub entries: Vec<IntakeId>,
+}
+
+/// A physical copy that the manager enters by ISBN.
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct PhysicalEntry {
+    /// The ISBN, typed or read by a barcode scanner.
+    pub isbn: String,
+    #[serde(default)]
+    #[schema(value_type = Object)]
+    pub fields: FieldValues,
+    #[serde(default)]
+    pub notes: Option<String>,
+}
+
+/// Lists the intake entries, oldest first.
+#[utoipa::path(
+    get,
+    path = "/api/intake",
+    tag = "intake",
+    params(ListQuery),
+    responses((status = OK, body = Vec<IntakeEntryView>))
+)]
+pub async fn list(
+    State(state): State<AppState>,
+    Query(query): Query<ListQuery>,
+) -> Result<Json<Vec<IntakeEntryView>>, ApiError> {
+    let pool = &state.intake.pool;
+    let mut views = Vec::new();
+    for stored in store::intake::list(pool, query.status).await? {
+        views.push(view(&state, stored).await?);
+    }
+    Ok(Json(views))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/intake/{id}",
+    tag = "intake",
+    params(("id" = i64, Path, description = "The entry's id")),
+    responses(
+        (status = OK, body = IntakeEntryView),
+        (status = NOT_FOUND, body = ErrorBody),
+    )
+)]
+pub async fn get(
+    State(state): State<AppState>,
+    Path(id): Path<IntakeId>,
+) -> Result<Json<IntakeEntryView>, ApiError> {
+    let stored = store::intake::get(&state.intake.pool, id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("the intake entry"))?;
+    Ok(Json(view(&state, stored).await?))
+}
+
+/// Records the new files of the configured inbox folders as pending entries.
+#[utoipa::path(
+    post,
+    path = "/api/intake/scan",
+    tag = "intake",
+    responses((status = OK, body = Scanned))
+)]
+pub async fn scan(State(state): State<AppState>) -> Result<Json<Scanned>, ApiError> {
+    let intake = &state.intake;
+    let entries = scan_inbox::scan(intake, &intake.config.intake.inbox).await?;
+    Ok(Json(Scanned { entries }))
+}
+
+/// Records a physical copy by ISBN and identifies it.
+#[utoipa::path(
+    post,
+    path = "/api/intake/physical",
+    tag = "intake",
+    request_body = PhysicalEntry,
+    responses(
+        (status = CREATED, body = IntakeEntryView),
+        (status = UNPROCESSABLE_ENTITY, body = ErrorBody, description = "The ISBN is not valid"),
+    )
+)]
+pub async fn physical(
+    State(state): State<AppState>,
+    Json(entry): Json<PhysicalEntry>,
+) -> Result<(StatusCode, Json<IntakeEntryView>), ApiError> {
+    let stored = capture::physical(&state.intake, &entry.isbn, entry.fields, entry.notes).await?;
+    Ok((StatusCode::CREATED, Json(view(&state, stored).await?)))
+}
+
+/// Looks the entry up in the sources and stores a proposal with ranked candidates.
+#[utoipa::path(
+    post,
+    path = "/api/intake/{id}/identify",
+    tag = "intake",
+    params(("id" = i64, Path, description = "The entry's id")),
+    responses(
+        (status = OK, body = IntakeEntryView),
+        (status = NOT_FOUND, body = ErrorBody),
+        (status = CONFLICT, body = ErrorBody, description = "The entry is applied or rejected"),
+    )
+)]
+pub async fn identify(
+    State(state): State<AppState>,
+    Path(id): Path<IntakeId>,
+) -> Result<Json<IntakeEntryView>, ApiError> {
+    let stored = review::identify(&state.intake, id).await?;
+    Ok(Json(view(&state, stored).await?))
+}
+
+/// Replaces the draft of the entry's proposal.
+#[utoipa::path(
+    put,
+    path = "/api/intake/{id}/draft",
+    tag = "intake",
+    params(("id" = i64, Path, description = "The entry's id")),
+    request_body = Draft,
+    responses(
+        (status = OK, body = IntakeEntryView),
+        (status = NOT_FOUND, body = ErrorBody),
+        (status = CONFLICT, body = ErrorBody, description = "The entry is applied or rejected"),
+    )
+)]
+pub async fn edit(
+    State(state): State<AppState>,
+    Path(id): Path<IntakeId>,
+    Json(draft): Json<Draft>,
+) -> Result<Json<IntakeEntryView>, ApiError> {
+    let stored = review::edit(&state.intake, id, draft).await?;
+    Ok(Json(view(&state, stored).await?))
+}
+
+/// Files the entry's draft in the catalogue and, for an inbox file, in the archive.
+#[utoipa::path(
+    post,
+    path = "/api/intake/{id}/apply",
+    tag = "intake",
+    params(("id" = i64, Path, description = "The entry's id")),
+    responses(
+        (status = OK, body = Applied),
+        (status = NOT_FOUND, body = ErrorBody),
+        (status = CONFLICT, body = ErrorBody, description = "The entry is not identified or reviewed, or the file name is taken"),
+        (status = UNPROCESSABLE_ENTITY, body = ErrorBody, description = "The draft cannot be filed"),
+    )
+)]
+pub async fn apply(
+    State(state): State<AppState>,
+    Path(id): Path<IntakeId>,
+) -> Result<Json<Applied>, ApiError> {
+    Ok(Json(apply_entry(&state.intake, id).await?))
+}
+
+/// Rejects the entry, leaving its file or photos in place.
+#[utoipa::path(
+    post,
+    path = "/api/intake/{id}/reject",
+    tag = "intake",
+    params(("id" = i64, Path, description = "The entry's id")),
+    responses(
+        (status = OK, body = IntakeEntryView),
+        (status = NOT_FOUND, body = ErrorBody),
+        (status = CONFLICT, body = ErrorBody, description = "The entry is applied"),
+    )
+)]
+pub async fn reject(
+    State(state): State<AppState>,
+    Path(id): Path<IntakeId>,
+) -> Result<Json<IntakeEntryView>, ApiError> {
+    let stored = review::reject(&state.intake, id).await?;
+    Ok(Json(view(&state, stored).await?))
+}
+
+async fn view(state: &AppState, stored: StoredIntakeEntry) -> Result<IntakeEntryView, ApiError> {
+    let decode_error =
+        |error: serde_json::Error| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, &error);
+    let (source, path, capture) = match stored.entry.origin {
+        IntakeOrigin::Inbox { path, .. } => (EntrySource::Inbox, Some(path), None),
+        IntakeOrigin::Capture { payload, .. } => (
+            EntrySource::Capture,
+            None,
+            Some(serde_json::from_value(payload).map_err(decode_error)?),
+        ),
+    };
+    let proposal = stored
+        .entry
+        .proposal
+        .map(serde_json::from_value)
+        .transpose()
+        .map_err(decode_error)?;
+    Ok(IntakeEntryView {
+        id: stored.id,
+        source,
+        path,
+        capture,
+        photos: store::intake::photos(&state.intake.pool, stored.id).await?,
+        status: stored.entry.status,
+        proposal,
+        error: stored.entry.error,
+        created_at: stored.created_at,
+        updated_at: stored.updated_at,
+    })
+}

@@ -13,7 +13,7 @@ use lopdf::{
     Dictionary, Document, Object, ObjectId, Stream, decode_text_string, dictionary, text_string,
 };
 
-use super::{Creator, Format, FormatError, Metadata, Sections, non_empty};
+use super::{Creator, Format, FormatError, Metadata, Sections, WriteBlock, non_empty};
 use crate::core::model::role::Role;
 
 const MAGIC: &[u8] = b"%PDF-";
@@ -36,14 +36,14 @@ impl Format for Pdf {
         head.windows(MAGIC.len()).any(|window| window == MAGIC)
     }
 
-    /// Reads XMP first, as PDF.js does, and fills each value XMP lacks from `/Info`.
+    /// Reads XMP first, as PDF.js does, and fills each value XMP lacks from `/Info`. A packet
+    /// that is not well-formed XML is read as empty, so `/Info` supplies every value.
     fn read(&self, path: &Path) -> Result<Metadata, FormatError> {
         let document = load(path)?;
         let info = Info::read(&document);
-        let mut metadata = match xmp_packet(&document) {
-            Some(packet) => xmp::read(&packet)?,
-            None => Metadata::default(),
-        };
+        let mut metadata = xmp_packet(&document)
+            .and_then(|packet| xmp::read(&packet).ok())
+            .unwrap_or_default();
         let title = metadata.title.take().or(info.title);
         (metadata.title, metadata.subtitle) = split_title(title);
         if metadata.creators.is_empty() {
@@ -72,7 +72,12 @@ impl Format for Pdf {
         Sections { first: 10, last: 5 }
     }
 
-    /// Writes `/Info` and a new XMP packet with the same values, then rewrites the whole file.
+    fn write_block(&self, path: &Path) -> Result<Option<WriteBlock>, FormatError> {
+        Ok(is_signed(&load(path)?).then_some(WriteBlock::Signed))
+    }
+
+    /// Writes `/Info` and the XMP packet with the same values, keeping the XMP properties that
+    /// folio does not own, then rewrites the whole file.
     fn encode(
         &self,
         source: &Path,
@@ -83,9 +88,13 @@ impl Format for Pdf {
         if document.was_encrypted() {
             return Err(FormatError::Encrypted);
         }
+        if is_signed(&document) {
+            return Err(FormatError::Signed);
+        }
         let title = joined_title(metadata);
         write_info(&mut document, title.as_deref(), metadata)?;
-        write_xmp(&mut document, &xmp::write(title.as_deref(), metadata))?;
+        let packet = xmp::write(xmp_packet(&document).as_deref(), title.as_deref(), metadata);
+        write_xmp(&mut document, &packet)?;
         document.save_to(target).map_err(FormatError::io(source))?;
         Ok(())
     }
@@ -146,6 +155,21 @@ fn xmp_packet(document: &Document) -> Option<String> {
         .decompressed_content()
         .unwrap_or_else(|_| stream.content.clone());
     String::from_utf8(content).ok()
+}
+
+/// Whether the document has a signature dictionary, which a signature field's value or a
+/// document timestamp is: a dictionary with the `/ByteRange` that the signature covers.
+fn is_signed(document: &Document) -> bool {
+    document.objects.values().any(|object| {
+        let dictionary = match object {
+            Object::Dictionary(dictionary) => dictionary,
+            Object::Stream(stream) => &stream.dict,
+            _ => return false,
+        };
+        dictionary
+            .get(b"ByteRange")
+            .is_ok_and(|range| range.as_array().is_ok())
+    })
 }
 
 fn catalog_language(document: &Document) -> Option<String> {
@@ -334,6 +358,27 @@ pub(crate) mod testing {
         }
         document.save(path).unwrap();
     }
+
+    /// Adds a signature field whose value is a signature dictionary to the PDF at `path`.
+    pub fn sign(path: &Path) {
+        let mut document = Document::load(path).unwrap();
+        let signature = document.add_object(dictionary! {
+            "Type" => "Sig",
+            "Filter" => "Adobe.PPKLite",
+            "SubFilter" => "adbe.pkcs7.detached",
+            "ByteRange" => vec![0.into(), 10.into(), 20.into(), 30.into()],
+            "Contents" => Object::String(vec![0; 16], lopdf::StringFormat::Hexadecimal),
+        });
+        let field = document.add_object(dictionary! {
+            "FT" => "Sig", "T" => Object::string_literal("Signature1"), "V" => signature,
+        });
+        let catalog = document.catalog_mut().unwrap();
+        catalog.set(
+            "AcroForm",
+            dictionary! { "Fields" => vec![field.into()], "SigFlags" => 3 },
+        );
+        document.save(path).unwrap();
+    }
 }
 
 #[cfg(test)]
@@ -504,9 +549,99 @@ mod tests {
             Pdf.read(&dir.path().join("missing.pdf")),
             Err(FormatError::Io { .. })
         ));
-        let bad_xmp = dir.path().join("bad-xmp.pdf");
-        write_pdf(&bad_xmp, &["x"], None, Some("<x:xmpmeta"));
-        assert!(matches!(Pdf.read(&bad_xmp), Err(FormatError::Xml { .. })));
+    }
+
+    #[test]
+    fn a_malformed_xmp_packet_is_read_as_empty_and_info_supplies_the_values() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("bad-xmp.pdf");
+        let info = dictionary! {
+            "Title" => Object::string_literal("Info Title"),
+            "Author" => Object::string_literal("Oswald Spengler"),
+        };
+        write_pdf(&path, &["x"], Some(info), Some("<x:xmpmeta><dc:title>"));
+        assert_eq!(
+            Pdf.read(&path).unwrap(),
+            Metadata {
+                title: Some("Info Title".into()),
+                creators: vec![author("Oswald Spengler".into())],
+                ..Metadata::default()
+            }
+        );
+        Pdf.write(&path, &metadata()).unwrap();
+        assert_eq!(Pdf.read(&path).unwrap(), metadata());
+    }
+
+    #[test]
+    fn a_rewrite_keeps_the_xmp_properties_that_folio_does_not_own() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("kept.pdf");
+        let xmp = r#"<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?>
+<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:xmp="http://ns.adobe.com/xap/1.0/">
+  <rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:prism="http://prismstandard.org/namespaces/basic/2.0/" xmp:CreatorTool="Scanner &amp; OCR" prism:isbn="9780140447552">
+    <dc:title><rdf:Alt><rdf:li xml:lang="x-default">Old Title</rdf:li></rdf:Alt></dc:title>
+    <dc:rights><rdf:Alt><rdf:li xml:lang="x-default">Public domain</rdf:li></rdf:Alt></dc:rights>
+  </rdf:Description>
+  <rdf:Description rdf:about="" xmlns:pdfaid="http://www.aiim.org/pdfa/ns/id/" pdfaid:part="2"/>
+</rdf:RDF></x:xmpmeta>
+<?xpacket end="w"?>"#;
+        write_pdf(&path, &["x"], None, Some(xmp));
+        Pdf.write(&path, &metadata()).unwrap();
+        let packet = xmp_packet(&load(&path).unwrap()).unwrap();
+        let root = crate::core::xml::parse(&packet).unwrap();
+        let property = |namespace: &str, name: &str| {
+            root.descendants()
+                .into_iter()
+                .filter(|element| element.is(namespace, name))
+                .filter_map(crate::core::xml::Element::trimmed_text)
+                .collect::<Vec<_>>()
+        };
+        let attribute = |namespace: &str, name: &str| {
+            root.descendants()
+                .into_iter()
+                .filter_map(|element| element.attribute(Some(namespace), name))
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            (
+                Pdf.read(&path).unwrap(),
+                property("http://purl.org/dc/elements/1.1/", "rights"),
+                attribute("http://ns.adobe.com/xap/1.0/", "CreatorTool"),
+                attribute("http://www.aiim.org/pdfa/ns/id/", "part"),
+                property("http://purl.org/dc/elements/1.1/", "title"),
+            ),
+            (
+                metadata(),
+                vec!["Public domain".to_owned()],
+                vec!["Scanner & OCR".to_owned()],
+                vec!["2".to_owned()],
+                vec!["The Decline of the West: An Abridged Edition".to_owned()],
+            )
+        );
+    }
+
+    #[test]
+    fn a_signed_pdf_is_blocked_and_not_rewritten() {
+        let dir = tempfile::tempdir().unwrap();
+        let signed = dir.path().join("signed.pdf");
+        let plain = dir.path().join("plain.pdf");
+        write_pdf(&signed, &["x"], None, None);
+        write_pdf(&plain, &["x"], None, None);
+        super::testing::sign(&signed);
+        let before = std::fs::read(&signed).unwrap();
+        assert_eq!(
+            (
+                Pdf.write_block(&signed).unwrap(),
+                Pdf.write_block(&plain).unwrap()
+            ),
+            (Some(WriteBlock::Signed), None)
+        );
+        assert!(matches!(
+            Pdf.write(&signed, &metadata()),
+            Err(FormatError::Signed)
+        ));
+        assert_eq!(std::fs::read(&signed).unwrap(), before);
     }
 
     #[test]

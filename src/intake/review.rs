@@ -1,0 +1,283 @@
+//! Identification of an entry into a proposal, and the edit and rejection of a proposal.
+
+use std::path::Path;
+
+use serde_json::Value;
+
+use super::apply::validate;
+use super::capture::Capture;
+use super::identify::isbns::isbn_candidates;
+use super::identify::lookup::{self, Lookup, authorize_people};
+use super::identify::score::rank;
+use super::proposal::{Draft, FileFacts, ItemDraft, Proposal, ScoredCandidate};
+use super::{Intake, IntakeError, entry};
+use crate::core::isbn;
+use crate::core::model::edition::{Identifier, IdentifierScheme};
+use crate::core::model::intake::{IntakeId, IntakeOrigin, IntakeStatus, StoredIntakeEntry};
+use crate::core::model::item::ItemKind;
+use crate::core::report::report;
+use crate::formats::{Metadata, Registry, WriteBlock};
+use crate::store;
+
+/// What identification reads from a file.
+struct Inspected {
+    format: &'static str,
+    embedded: Metadata,
+    isbns: Vec<String>,
+    write_block: Option<WriteBlock>,
+}
+
+/// Identifies an entry that is neither applied nor rejected and stores the proposal. An inbox
+/// entry whose top candidate scores at or above `intake.apply_threshold` and whose draft can be
+/// filed as it is becomes identified; every other entry goes to review, a capture always. A file
+/// that cannot be read leaves the entry in review with the error.
+///
+/// # Errors
+///
+/// Returns [`IntakeError::NotFound`], [`IntakeError::WrongStatus`] for an applied or rejected
+/// entry, and [`IntakeError::Store`] when a query fails.
+pub async fn identify(intake: &Intake, id: IntakeId) -> Result<StoredIntakeEntry, IntakeError> {
+    let stored = entry(intake, id).await?;
+    ensure_open(&stored)?;
+    let proposed = match &stored.entry.origin {
+        IntakeOrigin::Inbox { path, .. } => propose_file(intake, Path::new(path)).await,
+        IntakeOrigin::Capture { payload, .. } => propose_capture(intake, id, payload).await,
+    };
+    let (status, proposal, error) = match proposed {
+        Ok(proposal) => {
+            let confident = proposal.file.is_some()
+                && proposal.top_score() >= intake.config.intake.apply_threshold
+                && validate(&proposal.draft, &intake.config).is_ok();
+            let status = if confident {
+                IntakeStatus::Identified
+            } else {
+                IntakeStatus::Review
+            };
+            (status, Some(encode(id, &proposal)?), None)
+        }
+        Err(error) => (IntakeStatus::Review, None, Some(report(&error))),
+    };
+    store::intake::set_state(
+        &intake.pool,
+        id,
+        status,
+        proposal.as_ref(),
+        error.as_deref(),
+    )
+    .await?;
+    entry(intake, id).await
+}
+
+/// Replaces the draft of the entry's proposal, creating the proposal of a pending entry, which
+/// then goes to review.
+///
+/// # Errors
+///
+/// Returns [`IntakeError::NotFound`], [`IntakeError::WrongStatus`] for an applied or rejected
+/// entry, [`IntakeError::Proposal`] when the stored proposal does not decode, and
+/// [`IntakeError::Store`] when a query fails.
+pub async fn edit(
+    intake: &Intake,
+    id: IntakeId,
+    draft: Draft,
+) -> Result<StoredIntakeEntry, IntakeError> {
+    let stored = entry(intake, id).await?;
+    ensure_open(&stored)?;
+    let proposal = match stored.entry.proposal {
+        Some(value) => Proposal {
+            draft,
+            ..decode(id, value)?
+        },
+        None => Proposal {
+            file: None,
+            candidates: Vec::new(),
+            draft,
+            write_block: None,
+            lookup_errors: Vec::new(),
+        },
+    };
+    let status = match stored.entry.status {
+        IntakeStatus::Pending => IntakeStatus::Review,
+        status => status,
+    };
+    store::intake::set_state(
+        &intake.pool,
+        id,
+        status,
+        Some(&encode(id, &proposal)?),
+        stored.entry.error.as_deref(),
+    )
+    .await?;
+    entry(intake, id).await
+}
+
+/// Marks an entry that is not applied as rejected, which leaves its file or photos in place.
+///
+/// # Errors
+///
+/// Returns [`IntakeError::NotFound`], [`IntakeError::WrongStatus`] for an applied entry, and
+/// [`IntakeError::Store`] when a query fails.
+pub async fn reject(intake: &Intake, id: IntakeId) -> Result<StoredIntakeEntry, IntakeError> {
+    let stored = entry(intake, id).await?;
+    if stored.entry.status == IntakeStatus::Applied {
+        return Err(IntakeError::WrongStatus {
+            id: id.0,
+            status: stored.entry.status,
+        });
+    }
+    store::intake::set_state(
+        &intake.pool,
+        id,
+        IntakeStatus::Rejected,
+        stored.entry.proposal.as_ref(),
+        stored.entry.error.as_deref(),
+    )
+    .await?;
+    entry(intake, id).await
+}
+
+/// Decodes the proposal stored on entry `id`.
+pub(super) fn decode(id: IntakeId, value: Value) -> Result<Proposal, IntakeError> {
+    serde_json::from_value(value).map_err(|source| IntakeError::Proposal { id: id.0, source })
+}
+
+pub(super) fn encode(id: IntakeId, proposal: &Proposal) -> Result<Value, IntakeError> {
+    serde_json::to_value(proposal).map_err(|source| IntakeError::Proposal { id: id.0, source })
+}
+
+pub(super) fn ensure_open(stored: &StoredIntakeEntry) -> Result<(), IntakeError> {
+    match stored.entry.status {
+        IntakeStatus::Applied | IntakeStatus::Rejected => Err(IntakeError::WrongStatus {
+            id: stored.id.0,
+            status: stored.entry.status,
+        }),
+        _ => Ok(()),
+    }
+}
+
+async fn propose_file(intake: &Intake, path: &Path) -> Result<Proposal, IntakeError> {
+    let formats = intake.formats.clone();
+    let owned = path.to_owned();
+    let inspected = tokio::task::spawn_blocking(move || inspect(&formats, &owned)).await??;
+    let mut found = lookup::by_isbns(&intake.sources, &inspected.isbns).await;
+    if found.candidates.is_empty()
+        && let Some(title) = &inspected.embedded.title
+    {
+        let author = inspected
+            .embedded
+            .creators
+            .first()
+            .map(|creator| creator.name.as_str());
+        let searched = lookup::by_search(&intake.sources, title, author).await;
+        found.candidates = searched.candidates;
+        found.errors.extend(searched.errors);
+    }
+    let stem = path
+        .file_stem()
+        .map_or_else(String::new, |stem| stem.to_string_lossy().into_owned());
+    let item = ItemDraft::new(ItemKind::File);
+    let fallback = Draft::from_embedded(&inspected.embedded, &stem, item.clone());
+    let mut proposal = propose(
+        intake,
+        found,
+        &inspected.embedded,
+        &inspected.isbns,
+        fallback,
+        &item,
+    )
+    .await;
+    proposal.file = Some(FileFacts::new(
+        inspected.format,
+        &inspected.embedded,
+        inspected.isbns,
+    ));
+    proposal.write_block = inspected.write_block;
+    Ok(proposal)
+}
+
+async fn propose_capture(
+    intake: &Intake,
+    id: IntakeId,
+    payload: &Value,
+) -> Result<Proposal, IntakeError> {
+    let capture: Capture = serde_json::from_value(payload.clone())
+        .map_err(|source| IntakeError::Payload { id: id.0, source })?;
+    let isbns: Vec<String> = capture
+        .isbn
+        .as_deref()
+        .and_then(|isbn| isbn::normalize(isbn).ok())
+        .into_iter()
+        .collect();
+    let embedded = Metadata {
+        identifiers: isbns
+            .iter()
+            .map(|isbn| Identifier {
+                scheme: IdentifierScheme::Isbn13,
+                value: isbn.clone(),
+            })
+            .collect(),
+        ..Metadata::default()
+    };
+    let item = ItemDraft {
+        kind: ItemKind::Physical,
+        fields: capture.fields,
+        notes: capture.notes,
+    };
+    let found = lookup::by_isbns(&intake.sources, &isbns).await;
+    let fallback = Draft::from_embedded(&embedded, "", item.clone());
+    Ok(propose(intake, found, &embedded, &isbns, fallback, &item).await)
+}
+
+/// Ranks the candidates, gives the people of the top one their authorized names, and drafts
+/// each; the draft to apply is the top candidate's, or `fallback` without candidates.
+async fn propose(
+    intake: &Intake,
+    found: Lookup,
+    embedded: &Metadata,
+    isbns: &[String],
+    fallback: Draft,
+    item: &ItemDraft,
+) -> Proposal {
+    let mut ranked = rank(found.candidates, embedded, isbns);
+    let mut errors = found.errors;
+    if let Some((top, _)) = ranked.first_mut() {
+        errors.extend(authorize_people(&intake.sources, top).await);
+    }
+    let candidates: Vec<ScoredCandidate> = ranked
+        .iter()
+        .map(|(candidate, score)| ScoredCandidate {
+            score: (*score).into(),
+            draft: Draft::from_candidate(candidate, item.clone()),
+        })
+        .collect();
+    let draft = candidates
+        .first()
+        .map_or(fallback, |candidate| candidate.draft.clone());
+    Proposal {
+        file: None,
+        candidates,
+        draft,
+        write_block: None,
+        lookup_errors: errors,
+    }
+}
+
+fn inspect(formats: &Registry, path: &Path) -> Result<Inspected, IntakeError> {
+    let format = formats
+        .detect(path)
+        .map_err(IntakeError::format(path))?
+        .ok_or_else(|| IntakeError::Unsupported {
+            path: path.to_owned(),
+        })?;
+    let embedded = format.read(path).map_err(IntakeError::format(path))?;
+    let isbns = isbn_candidates(format, path, &embedded).map_err(IntakeError::format(path))?;
+    let write_block = format
+        .write_block(path)
+        .map_err(IntakeError::format(path))?;
+    Ok(Inspected {
+        format: format.name(),
+        embedded,
+        isbns,
+        write_block,
+    })
+}

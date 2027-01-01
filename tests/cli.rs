@@ -2,6 +2,8 @@ use std::fs;
 use std::path::PathBuf;
 
 use assert_cmd::Command;
+use lopdf::content::{Content, Operation};
+use lopdf::{Document, Object, Stream, dictionary};
 use tempfile::TempDir;
 
 /// A home directory in which each test runs the binary with only `HOME`, `XDG_CONFIG_HOME`,
@@ -83,7 +85,7 @@ fn doctor_passes_after_init() {
                 .collect::<Vec<_>>()
                 .join(" "))
             .collect::<Vec<_>>(),
-        ["ok config", "ok archive", "ok database"]
+        ["ok config", "ok archive", "ok database", "ok files"]
     );
 }
 
@@ -172,11 +174,14 @@ fn an_explicit_config_replaces_the_default_file() {
 
 #[test]
 fn failures_exit_with_status_1_and_usage_errors_with_status_2() {
-    let cases: [(&[&str], bool, i32); 7] = [
+    let cases: [(&[&str], bool, i32); 10] = [
         (&["fields"], true, 1),
         (&["--config", "missing.toml", "fields"], true, 1),
         (&["init"], false, 1),
-        (&["serve"], true, 2),
+        (&["serve"], true, 1),
+        (&["import"], true, 2),
+        (&["kosync"], true, 2),
+        (&["kosync", "add-user"], true, 2),
         (&["genres"], true, 2),
         (&["fields", "--json"], true, 2),
         (&[], true, 2),
@@ -196,4 +201,134 @@ fn failures_exit_with_status_1_and_usage_errors_with_status_2() {
         }
         command.args(args).assert().code(code).stdout("");
     }
+}
+
+/// Writes a one-page PDF whose `/Info` has the title and the author.
+fn write_pdf(path: &std::path::Path, title: &str, author: &str) {
+    let mut document = Document::with_version("1.7");
+    let pages = document.new_object_id();
+    let content = Content {
+        operations: vec![Operation::new("BT", vec![]), Operation::new("ET", vec![])],
+    };
+    let contents = document.add_object(Stream::new(dictionary! {}, content.encode().unwrap()));
+    let page = document.add_object(dictionary! {
+        "Type" => "Page", "Parent" => pages, "Contents" => contents,
+    });
+    document.objects.insert(
+        pages,
+        Object::Dictionary(dictionary! {
+            "Type" => "Pages", "Kids" => vec![page.into()], "Count" => 1,
+            "MediaBox" => vec![0.into(), 0.into(), 612.into(), 792.into()],
+        }),
+    );
+    let catalog = document.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages });
+    document.trailer.set("Root", catalog);
+    let info = document.add_object(dictionary! {
+        "Title" => Object::string_literal(title),
+        "Author" => Object::string_literal(author),
+    });
+    document.trailer.set("Info", info);
+    document.save(path).unwrap();
+}
+
+/// A fixture whose configuration disables every source, so that no command reaches the network.
+fn offline() -> Fixture {
+    let fixture = Fixture::new();
+    fs::create_dir_all(fixture.path("config/folio")).unwrap();
+    fs::write(
+        fixture.path("config/folio/config.toml"),
+        "[sources]\nopenlibrary.enabled = false\nloc.enabled = false\n\
+         locnames.enabled = false\nwikidata.enabled = false\n",
+    )
+    .unwrap();
+    fixture.folio(&["init"]).success();
+    fixture
+}
+
+#[test]
+fn import_records_identifies_and_prints_each_new_file_once() {
+    let fixture = offline();
+    let inbox = fixture.path("inbox");
+    fs::create_dir_all(&inbox).unwrap();
+    let book = inbox.join("decline.pdf");
+    write_pdf(&book, "The Decline of the West", "Oswald Spengler");
+    fs::write(inbox.join("notes.txt"), "not a book").unwrap();
+    assert_eq!(
+        fixture.stdout(&["import", "--apply", inbox.to_str().unwrap()]),
+        format!(
+            "1 {}\n  review 0.00 Oswald Spengler - The Decline of the West\n",
+            book.display()
+        )
+    );
+    assert_eq!(fixture.stdout(&["import", "inbox"]), "no new files\n");
+    assert!(book.exists());
+}
+
+#[test]
+fn kosync_add_user_stores_the_key_of_the_password_from_standard_input() {
+    let fixture = offline();
+    let add = |name: &str, input: &str| {
+        let mut command = Command::cargo_bin("folio").unwrap();
+        command
+            .current_dir(fixture.home.path())
+            .env_clear()
+            .env("HOME", fixture.home.path())
+            .env("XDG_CONFIG_HOME", fixture.path("config"))
+            .env("XDG_DATA_HOME", fixture.path("data"));
+        if let Some(profile) = std::env::var_os("LLVM_PROFILE_FILE") {
+            command.env("LLVM_PROFILE_FILE", profile);
+        }
+        command
+            .args(["kosync", "add-user", name])
+            .write_stdin(input)
+            .assert()
+    };
+    add("reader", "secret\n").success().stdout("added reader\n");
+    add("reader", "other\n").code(1);
+    add("other", "\n").code(1);
+    add("a:b", "secret\n").code(1);
+    let database = fixture.path("data/folio/books/catalog.db");
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let key = runtime.block_on(async {
+        let pool = folio::store::open(&database, false).await.unwrap();
+        folio::store::kosync::password_hash(&pool, "reader")
+            .await
+            .unwrap()
+    });
+    assert_eq!(key.as_deref(), Some("5ebe2294ecd0e0f08eab7690d2a6ee69"));
+}
+
+#[test]
+fn openapi_prints_the_document_of_every_api_route() {
+    let fixture = Fixture::new();
+    let document: serde_json::Value = serde_json::from_str(&fixture.stdout(&["openapi"])).unwrap();
+    let paths: Vec<&String> = document["paths"].as_object().unwrap().keys().collect();
+    assert!(
+        paths.iter().all(|path| path.starts_with("/api/")),
+        "{paths:?}"
+    );
+    assert_eq!(paths.len(), 15);
+}
+
+#[test]
+fn doctor_reports_a_file_in_the_archive_without_a_record() {
+    let fixture = offline();
+    let stray = fixture.path("data/folio/books/stray.pdf");
+    fs::write(&stray, "%PDF-1.7").unwrap();
+    fs::write(fixture.path("data/folio/books/.hidden"), "").unwrap();
+    let output = fixture
+        .folio(&["doctor"])
+        .code(1)
+        .get_output()
+        .stdout
+        .clone();
+    let lines: Vec<String> = String::from_utf8(output)
+        .unwrap()
+        .lines()
+        .map(str::to_owned)
+        .collect();
+    assert_eq!(
+        lines.last().map(String::as_str),
+        Some(format!("fail  file {}: not recorded", stray.display()).as_str())
+    );
 }

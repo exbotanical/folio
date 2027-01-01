@@ -1,4 +1,90 @@
-//! The intake workflow: scanning inboxes and captures, identifying each file or capture,
-//! proposing its catalogue entry, and applying the proposal.
+//! The intake workflow: scanning inboxes and recording captures, identifying each file or
+//! capture into a proposal, editing the proposal, and applying or rejecting it.
 
+pub mod apply;
+pub mod capture;
 pub mod identify;
+pub mod proposal;
+pub mod review;
+pub mod scan;
+
+use std::io;
+use std::path::PathBuf;
+
+use sqlx::SqlitePool;
+
+use crate::core::config::Config;
+use crate::core::model::intake::{IntakeId, IntakeStatus, StoredIntakeEntry};
+use crate::formats::{FormatError, Registry};
+use crate::sources::Sources;
+use crate::store;
+
+/// What every intake step reads: the catalogue, the configuration, the sources, and the formats.
+pub struct Intake {
+    pub pool: SqlitePool,
+    pub config: Config,
+    pub sources: Sources,
+    pub formats: Registry,
+}
+
+/// A failed intake step.
+#[derive(Debug, thiserror::Error)]
+pub enum IntakeError {
+    #[error(transparent)]
+    Store(#[from] store::Error),
+
+    #[error("the intake entry {id} does not exist")]
+    NotFound { id: i64 },
+
+    #[error("the intake entry {id} is {status:?}, which this step does not accept")]
+    WrongStatus { id: i64, status: IntakeStatus },
+
+    #[error("the stored proposal of entry {id} does not decode")]
+    Proposal { id: i64, source: serde_json::Error },
+
+    #[error("the capture payload of entry {id} does not decode")]
+    Payload { id: i64, source: serde_json::Error },
+
+    #[error("{path} is not a supported format")]
+    Unsupported { path: PathBuf },
+
+    #[error("reading {path}")]
+    Format { path: PathBuf, source: FormatError },
+
+    #[error("accessing {path}")]
+    Io { path: PathBuf, source: io::Error },
+
+    #[error("the archive already has a file named {path}")]
+    Exists { path: PathBuf },
+
+    #[error("the draft is not valid: {reason}")]
+    InvalidDraft { reason: String },
+
+    #[error("a blocking task failed")]
+    Task(#[from] tokio::task::JoinError),
+}
+
+impl IntakeError {
+    fn io(path: impl Into<PathBuf>) -> impl FnOnce(io::Error) -> Self {
+        let path = path.into();
+        move |source| Self::Io { path, source }
+    }
+
+    fn format(path: impl Into<PathBuf>) -> impl FnOnce(FormatError) -> Self {
+        let path = path.into();
+        move |source| Self::Format { path, source }
+    }
+
+    fn invalid(reason: impl Into<String>) -> Self {
+        Self::InvalidDraft {
+            reason: reason.into(),
+        }
+    }
+}
+
+/// The stored entry, or [`IntakeError::NotFound`].
+async fn entry(intake: &Intake, id: IntakeId) -> Result<StoredIntakeEntry, IntakeError> {
+    store::intake::get(&intake.pool, id)
+        .await?
+        .ok_or(IntakeError::NotFound { id: id.0 })
+}

@@ -1,4 +1,4 @@
-use sqlx::{FromRow, SqlitePool};
+use sqlx::{Connection, Executor, FromRow, Sqlite, SqliteConnection, SqlitePool};
 
 use super::{Error, Transaction};
 use crate::core::model::agent::{Agent, AgentId};
@@ -20,8 +20,8 @@ struct AgentRow {
 ///
 /// Returns [`Error::Conflict`] when another agent has the LC URI or Wikidata ID or an alias
 /// repeats, and [`Error::Database`] when a query fails.
-pub async fn create(pool: &SqlitePool, agent: &Agent) -> Result<AgentId, Error> {
-    let mut tx = pool.begin().await?;
+pub async fn create(conn: &mut SqliteConnection, agent: &Agent) -> Result<AgentId, Error> {
+    let mut tx = conn.begin().await?;
     let id = sqlx::query_scalar(
         "INSERT INTO agents (authorized_name, display_name, sort_name, lc_uri, wikidata_id, \
          original_script_name, notes) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id",
@@ -44,13 +44,13 @@ pub async fn create(pool: &SqlitePool, agent: &Agent) -> Result<AgentId, Error> 
 /// # Errors
 ///
 /// Returns [`Error::Database`] when a query fails.
-pub async fn get(pool: &SqlitePool, id: AgentId) -> Result<Option<Agent>, Error> {
+pub async fn get(conn: &mut SqliteConnection, id: AgentId) -> Result<Option<Agent>, Error> {
     let Some(row) = sqlx::query_as::<_, AgentRow>(
         "SELECT authorized_name, display_name, sort_name, lc_uri, wikidata_id, \
          original_script_name, notes FROM agents WHERE id = ?",
     )
     .bind(id)
-    .fetch_optional(pool)
+    .fetch_optional(&mut *conn)
     .await?
     else {
         return Ok(None);
@@ -58,7 +58,7 @@ pub async fn get(pool: &SqlitePool, id: AgentId) -> Result<Option<Agent>, Error>
     let aliases =
         sqlx::query_scalar("SELECT name FROM agent_aliases WHERE agent_id = ? ORDER BY id")
             .bind(id)
-            .fetch_all(pool)
+            .fetch_all(&mut *conn)
             .await?;
     Ok(Some(Agent {
         authorized_name: row.authorized_name,
@@ -70,6 +70,26 @@ pub async fn get(pool: &SqlitePool, id: AgentId) -> Result<Option<Agent>, Error>
         notes: row.notes,
         aliases,
     }))
+}
+
+/// The agent with the LC URI, or else the agent with the authorized name.
+///
+/// # Errors
+///
+/// Returns [`Error::Database`] when a query fails.
+pub async fn find<'c>(
+    db: impl Executor<'c, Database = Sqlite>,
+    lc_uri: Option<&str>,
+    authorized_name: &str,
+) -> Result<Option<AgentId>, Error> {
+    Ok(sqlx::query_scalar(
+        "SELECT id FROM agents WHERE lc_uri = ?1 OR authorized_name = ?2 \
+         ORDER BY coalesce(lc_uri = ?1, 0) DESC, id LIMIT 1",
+    )
+    .bind(lc_uri)
+    .bind(authorized_name)
+    .fetch_optional(db)
+    .await?)
 }
 
 /// Replaces the agent's values and aliases.
@@ -196,8 +216,13 @@ mod tests {
     #[tokio::test]
     async fn agents_round_trip_through_create_update_and_delete() {
         let pool = memory().await;
-        let id = create(&pool, &spengler()).await.unwrap();
-        assert_eq!(get(&pool, id).await.unwrap(), Some(spengler()));
+        let id = create(&mut pool.acquire().await.unwrap(), &spengler())
+            .await
+            .unwrap();
+        assert_eq!(
+            get(&mut pool.acquire().await.unwrap(), id).await.unwrap(),
+            Some(spengler())
+        );
 
         let revised = Agent {
             notes: None,
@@ -205,19 +230,27 @@ mod tests {
             ..spengler()
         };
         update(&pool, id, &revised).await.unwrap();
-        assert_eq!(get(&pool, id).await.unwrap(), Some(revised));
+        assert_eq!(
+            get(&mut pool.acquire().await.unwrap(), id).await.unwrap(),
+            Some(revised)
+        );
 
         delete(&pool, id).await.unwrap();
-        assert_eq!(get(&pool, id).await.unwrap(), None);
+        assert_eq!(
+            get(&mut pool.acquire().await.unwrap(), id).await.unwrap(),
+            None
+        );
     }
 
     #[tokio::test]
     async fn missing_and_conflicting_agents_are_errors() {
         let pool = memory().await;
-        let id = create(&pool, &spengler()).await.unwrap();
+        let id = create(&mut pool.acquire().await.unwrap(), &spengler())
+            .await
+            .unwrap();
         let missing = AgentId(id.0 + 1);
         assert!(matches!(
-            create(&pool, &spengler()).await,
+            create(&mut pool.acquire().await.unwrap(), &spengler()).await,
             Err(Error::Conflict { .. })
         ));
         let repeated_alias = Agent {
@@ -227,7 +260,7 @@ mod tests {
             ..spengler()
         };
         assert!(matches!(
-            create(&pool, &repeated_alias).await,
+            create(&mut pool.acquire().await.unwrap(), &repeated_alias).await,
             Err(Error::Conflict { .. })
         ));
         assert!(matches!(
@@ -243,18 +276,24 @@ mod tests {
     #[tokio::test]
     async fn links_are_symmetric() {
         let pool = memory().await;
-        let twain = create(&pool, &testing::agent("Twain, Mark, 1835-1910"))
-            .await
-            .unwrap();
+        let twain = create(
+            &mut pool.acquire().await.unwrap(),
+            &testing::agent("Twain, Mark, 1835-1910"),
+        )
+        .await
+        .unwrap();
         let clemens = create(
-            &pool,
+            &mut pool.acquire().await.unwrap(),
             &testing::agent("Clemens, Samuel Langhorne, 1835-1910"),
         )
         .await
         .unwrap();
-        let other = create(&pool, &testing::agent("Orwell, George, 1903-1950"))
-            .await
-            .unwrap();
+        let other = create(
+            &mut pool.acquire().await.unwrap(),
+            &testing::agent("Orwell, George, 1903-1950"),
+        )
+        .await
+        .unwrap();
         link(&pool, clemens, twain).await.unwrap();
         link(&pool, twain, clemens).await.unwrap();
         assert_eq!(

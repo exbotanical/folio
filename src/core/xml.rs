@@ -171,6 +171,30 @@ pub fn parse(source: &str) -> Result<Element, XmlError> {
     }
 }
 
+/// The attributes of a start tag such as `<a x="1" xmlns:y="urn:y">` as written: each qualified
+/// name with its value still escaped, in order, namespace declarations included.
+///
+/// # Errors
+///
+/// Returns [`XmlError::Attribute`] when an attribute is malformed.
+pub fn raw_attributes(start_tag: &str) -> Result<Vec<(String, String)>, XmlError> {
+    let content = start_tag
+        .trim_start_matches('<')
+        .trim_end_matches('>')
+        .trim_end_matches('/');
+    let name_length = content.find(char::is_whitespace).unwrap_or(content.len());
+    let tag = BytesStart::from_content(content, name_length);
+    tag.attributes()
+        .map(|attribute| {
+            let attribute = attribute?;
+            Ok((
+                attribute.key.as_ref().to_owned(),
+                attribute.value.into_owned(),
+            ))
+        })
+        .collect()
+}
+
 /// Escapes `text` for element content and attribute values.
 #[must_use]
 pub fn escape(text: &str) -> String {
@@ -294,6 +318,30 @@ mod tests {
             (root.trimmed_text(), empty.trimmed_text()),
             (Some("x y".to_owned()), None)
         );
+    }
+
+    #[test]
+    fn raw_attributes_keep_prefixes_declarations_and_escapes() {
+        let cases: [(&str, &[(&str, &str)]); 3] = [
+            (
+                r#"<rdf:Description rdf:about="" xmlns:xmp='urn:x' xmp:Tool="a &amp; b">"#,
+                &[
+                    ("rdf:about", ""),
+                    ("xmlns:xmp", "urn:x"),
+                    ("xmp:Tool", "a &amp; b"),
+                ],
+            ),
+            ("<empty/>", &[]),
+            ("<a\n  b=\"1\"/>", &[("b", "1")]),
+        ];
+        for (tag, expected) in cases {
+            let expected: Vec<(String, String)> = expected
+                .iter()
+                .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
+                .collect();
+            assert_eq!(raw_attributes(tag).unwrap(), expected, "{tag}");
+        }
+        assert!(raw_attributes("<a b=1>").is_err());
     }
 
     #[test]

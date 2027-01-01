@@ -12,7 +12,7 @@ use time::format_description::well_known::Rfc3339;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
-use super::{Format, FormatError, Metadata, Sections};
+use super::{Format, FormatError, Metadata, Sections, WriteBlock};
 use crate::core::xml;
 
 const MIMETYPE_ENTRY: &str = "mimetype";
@@ -62,6 +62,10 @@ impl Format for Epub {
 
     fn isbn_sections(&self) -> Sections {
         Sections { first: 1, last: 1 }
+    }
+
+    fn write_block(&self, _path: &Path) -> Result<Option<WriteBlock>, FormatError> {
+        Ok(None)
     }
 
     fn encode(

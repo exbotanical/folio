@@ -1,0 +1,527 @@
+//! The proposal that identification stores on an intake entry: what the file embeds, the ranked
+//! candidates that the sources returned, and the draft catalogue entry that apply files.
+
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
+
+use super::identify::Candidate;
+use super::identify::score::Score;
+use crate::core::fields::FieldValues;
+use crate::core::model::edition::{Classification, Identifier, Part, Series};
+use crate::core::model::item::ItemKind;
+use crate::core::model::role::Role;
+use crate::core::model::work::WorkType;
+use crate::formats::{Creator, Metadata, WriteBlock};
+use crate::sources::{Contributor, year};
+
+/// What an intake entry proposes to file.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+pub struct Proposal {
+    /// What the file of an inbox entry embeds; a capture has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<FileFacts>,
+    /// The candidates that the sources returned, the highest score first.
+    #[serde(default)]
+    pub candidates: Vec<ScoredCandidate>,
+    /// The entry that apply files: the top candidate, or the file's embedded metadata when no
+    /// source returned one, as edited.
+    pub draft: Draft,
+    /// Why apply files the file without writing metadata into it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub write_block: Option<WriteBlock>,
+    /// The lookups that failed, each as the error and its causes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lookup_errors: Vec<String>,
+}
+
+impl Proposal {
+    /// The score of the top candidate, or 0 without candidates.
+    #[must_use]
+    pub fn top_score(&self) -> f64 {
+        self.candidates
+            .first()
+            .map_or(0.0, |candidate| candidate.score.total)
+    }
+}
+
+/// The metadata embedded in an inbox file and the ISBNs found in it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+pub struct FileFacts {
+    /// The format name, such as `epub`.
+    pub format: String,
+    pub title: Option<String>,
+    pub subtitle: Option<String>,
+    /// The names of the creators and contributors in the order the file lists them.
+    pub creators: Vec<String>,
+    pub language: Option<String>,
+    pub publisher: Option<String>,
+    pub date: Option<String>,
+    pub identifiers: Vec<Identifier>,
+    /// The valid ISBN-13s from the metadata, the file name, or the text.
+    pub isbns: Vec<String>,
+}
+
+impl FileFacts {
+    #[must_use]
+    pub fn new(format: &str, embedded: &Metadata, isbns: Vec<String>) -> Self {
+        Self {
+            format: format.to_owned(),
+            title: embedded.title.clone(),
+            subtitle: embedded.subtitle.clone(),
+            creators: embedded
+                .creators
+                .iter()
+                .map(|creator| creator.name.clone())
+                .collect(),
+            language: embedded.language.clone(),
+            publisher: embedded.publisher.clone(),
+            date: embedded.date.clone(),
+            identifiers: embedded.identifiers.clone(),
+            isbns,
+        }
+    }
+}
+
+/// A candidate with its score against the file.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+pub struct ScoredCandidate {
+    pub score: CandidateScore,
+    pub draft: Draft,
+}
+
+/// The components of a score, each from 0 to 1, and their weighted total.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, ToSchema)]
+pub struct CandidateScore {
+    pub total: f64,
+    pub identifier: f64,
+    pub title: f64,
+    pub creators: f64,
+    pub year: f64,
+}
+
+impl From<Score> for CandidateScore {
+    fn from(score: Score) -> Self {
+        Self {
+            total: score.total,
+            identifier: score.identifier,
+            title: score.title,
+            creators: score.creators,
+            year: score.year,
+        }
+    }
+}
+
+/// A catalogue entry before it is filed: the work, the edition, and the item.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+pub struct Draft {
+    pub work: WorkDraft,
+    pub edition: EditionDraft,
+    pub item: ItemDraft,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+pub struct WorkDraft {
+    /// The preferred title in the original language, without its initial article.
+    pub preferred_title: String,
+    #[serde(default)]
+    pub original_language: Option<String>,
+    #[serde(default)]
+    pub first_published: Option<String>,
+    pub work_type: WorkType,
+    /// A form key chosen by hand; the genre rules choose the form when it is absent.
+    #[serde(default)]
+    pub form: Option<String>,
+    /// Subject keys assigned by hand, beside those that the genre rules assign.
+    #[serde(default)]
+    pub subjects: Vec<String>,
+    /// The work's contributors, whose roles are `aut`, `com`, `att`, or `dub`.
+    #[serde(default)]
+    pub contributors: Vec<ContributorDraft>,
+    #[serde(default)]
+    #[schema(value_type = Object)]
+    pub fields: FieldValues,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+pub struct EditionDraft {
+    /// The title as printed, in the source's case.
+    pub title_proper: String,
+    #[serde(default)]
+    pub subtitle: Option<String>,
+    /// The count of leading characters that sorting skips.
+    #[serde(default)]
+    pub non_filing: u32,
+    #[serde(default)]
+    pub language: Option<String>,
+    #[serde(default)]
+    pub translated_from: Option<String>,
+    #[serde(default)]
+    pub publisher: Option<String>,
+    #[serde(default)]
+    pub place: Option<String>,
+    #[serde(default)]
+    pub year: Option<i32>,
+    #[serde(default)]
+    pub edition_statement: Option<String>,
+    #[serde(default)]
+    pub series: Option<Series>,
+    #[serde(default)]
+    pub identifiers: Vec<Identifier>,
+    #[serde(default)]
+    pub classifications: Vec<Classification>,
+    /// The edition's contributors, whose roles are every role but the work's.
+    #[serde(default)]
+    pub contributors: Vec<ContributorDraft>,
+    /// The volume or issue that the item carries.
+    #[serde(default)]
+    pub part: Option<Part>,
+    #[serde(default)]
+    #[schema(value_type = Object)]
+    pub fields: FieldValues,
+}
+
+/// A person or body to match to a stored agent, or to store as a new one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct ContributorDraft {
+    /// The name as the source or the file gives it.
+    pub name: String,
+    pub role: Option<Role>,
+    /// The LC authorized access point, such as `Spengler, Oswald, 1880-1936`.
+    #[serde(default)]
+    pub authorized_name: Option<String>,
+    #[serde(default)]
+    pub lc_uri: Option<String>,
+    #[serde(default)]
+    pub wikidata_id: Option<String>,
+}
+
+impl From<&Contributor> for ContributorDraft {
+    fn from(contributor: &Contributor) -> Self {
+        Self {
+            name: contributor.name.clone(),
+            role: contributor.role,
+            authorized_name: contributor.authorized_name.clone(),
+            lc_uri: contributor.lc_uri.clone(),
+            wikidata_id: contributor.wikidata_id.clone(),
+        }
+    }
+}
+
+impl From<&Creator> for ContributorDraft {
+    fn from(creator: &Creator) -> Self {
+        Self {
+            name: creator.name.clone(),
+            role: creator.role,
+            authorized_name: None,
+            lc_uri: None,
+            wikidata_id: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+pub struct ItemDraft {
+    pub kind: ItemKind,
+    #[serde(default)]
+    #[schema(value_type = Object)]
+    pub fields: FieldValues,
+    #[serde(default)]
+    pub notes: Option<String>,
+}
+
+impl ItemDraft {
+    #[must_use]
+    pub fn new(kind: ItemKind) -> Self {
+        Self {
+            kind,
+            fields: FieldValues::new(),
+            notes: None,
+        }
+    }
+}
+
+impl Draft {
+    /// The draft of a candidate. A person without a role is an author when the work names
+    /// them; each person goes to the work or the edition by the level of their role.
+    #[must_use]
+    pub fn from_candidate(candidate: &Candidate, item: ItemDraft) -> Self {
+        let work = &candidate.work;
+        let edition = &candidate.edition;
+        let people = work
+            .creators
+            .iter()
+            .map(|creator| ContributorDraft {
+                role: creator.role.or(Some(Role::Author)),
+                ..ContributorDraft::from(creator)
+            })
+            .chain(edition.contributors.iter().map(ContributorDraft::from));
+        let (work_people, edition_people) = by_level(people);
+        let title = edition
+            .title
+            .clone()
+            .or_else(|| work.preferred_title.clone())
+            .unwrap_or_default();
+        let mut classifications = edition.classifications.clone();
+        classifications.extend(work.classifications.iter().cloned());
+        Self {
+            work: WorkDraft {
+                preferred_title: work
+                    .preferred_title
+                    .clone()
+                    .unwrap_or_else(|| title.clone()),
+                original_language: work.original_language.clone(),
+                first_published: work.first_published.clone(),
+                work_type: WorkType::Monograph,
+                form: None,
+                subjects: Vec::new(),
+                contributors: work_people,
+                fields: FieldValues::new(),
+            },
+            edition: EditionDraft {
+                title_proper: title,
+                subtitle: edition.subtitle.clone(),
+                non_filing: 0,
+                language: edition.language.clone(),
+                translated_from: work.original_language.clone(),
+                publisher: edition.publisher.clone(),
+                place: edition.place.clone(),
+                year: edition.year,
+                edition_statement: edition.edition_statement.clone(),
+                series: edition.series.clone(),
+                identifiers: edition.identifiers.clone(),
+                classifications,
+                contributors: edition_people,
+                part: None,
+                fields: FieldValues::new(),
+            },
+            item,
+        }
+    }
+
+    /// The draft of a file that no source identified, from its embedded metadata, with
+    /// `fallback_title` as the title when the file has none. A creator without a role is an
+    /// author.
+    #[must_use]
+    pub fn from_embedded(embedded: &Metadata, fallback_title: &str, item: ItemDraft) -> Self {
+        let title = embedded
+            .title
+            .clone()
+            .unwrap_or_else(|| fallback_title.to_owned());
+        let people = embedded.creators.iter().map(|creator| ContributorDraft {
+            role: creator.role.or(Some(Role::Author)),
+            ..ContributorDraft::from(creator)
+        });
+        let (work_people, edition_people) = by_level(people);
+        Self {
+            work: WorkDraft {
+                preferred_title: title.clone(),
+                original_language: None,
+                first_published: None,
+                work_type: WorkType::Monograph,
+                form: None,
+                subjects: Vec::new(),
+                contributors: work_people,
+                fields: FieldValues::new(),
+            },
+            edition: EditionDraft {
+                title_proper: title,
+                subtitle: embedded.subtitle.clone(),
+                non_filing: 0,
+                language: embedded.language.clone(),
+                translated_from: None,
+                publisher: embedded.publisher.clone(),
+                place: None,
+                year: embedded.date.as_deref().and_then(year),
+                edition_statement: None,
+                series: embedded.series.clone(),
+                identifiers: embedded.identifiers.clone(),
+                classifications: Vec::new(),
+                contributors: edition_people,
+                part: None,
+                fields: FieldValues::new(),
+            },
+            item,
+        }
+    }
+}
+
+/// Splits people into the work's, whose roles are work-level, and the edition's, which have
+/// every other role or none.
+fn by_level(
+    people: impl Iterator<Item = ContributorDraft>,
+) -> (Vec<ContributorDraft>, Vec<ContributorDraft>) {
+    people.partition(|person| person.role.is_some_and(Role::is_work_level))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::model::edition::IdentifierScheme;
+    use crate::sources::{EditionRecord, WorkRecord};
+
+    fn names(people: &[ContributorDraft]) -> Vec<(&str, Option<Role>)> {
+        people
+            .iter()
+            .map(|person| (person.name.as_str(), person.role))
+            .collect()
+    }
+
+    #[test]
+    fn a_candidate_puts_each_person_at_the_level_of_their_role() {
+        let candidate = Candidate {
+            work: WorkRecord {
+                preferred_title: Some("Untergang des Abendlandes".into()),
+                original_language: Some("ger".into()),
+                creators: vec![
+                    Contributor::new("Spengler, Oswald", None),
+                    Contributor::new("Werner, Helmut", Some(Role::Editor)),
+                ],
+                classifications: vec![Classification {
+                    scheme: crate::core::model::edition::ClassificationScheme::WikidataGenre,
+                    value: "treatise".into(),
+                    source: None,
+                }],
+                ..WorkRecord::default()
+            },
+            edition: EditionRecord {
+                title: Some("The decline of the West".into()),
+                year: Some(1991),
+                contributors: vec![
+                    Contributor::new("Atkinson, Charles Francis", Some(Role::Translator)),
+                    Contributor::new("Helps, Arthur", None),
+                    Contributor::new("Snorri Sturluson", Some(Role::AttributedName)),
+                ],
+                identifiers: vec![Identifier {
+                    scheme: IdentifierScheme::Isbn13,
+                    value: "9780195066340".into(),
+                }],
+                ..EditionRecord::default()
+            },
+        };
+        let draft = Draft::from_candidate(&candidate, ItemDraft::new(ItemKind::File));
+        assert_eq!(
+            (
+                draft.work.preferred_title.as_str(),
+                draft.edition.title_proper.as_str(),
+                draft.edition.translated_from.as_deref(),
+                draft.edition.classifications.len(),
+                names(&draft.work.contributors),
+                names(&draft.edition.contributors),
+            ),
+            (
+                "Untergang des Abendlandes",
+                "The decline of the West",
+                Some("ger"),
+                1,
+                vec![
+                    ("Spengler, Oswald", Some(Role::Author)),
+                    ("Snorri Sturluson", Some(Role::AttributedName)),
+                ],
+                vec![
+                    ("Werner, Helmut", Some(Role::Editor)),
+                    ("Atkinson, Charles Francis", Some(Role::Translator)),
+                    ("Helps, Arthur", None),
+                ],
+            )
+        );
+    }
+
+    #[test]
+    fn a_candidate_without_titles_takes_the_other_title() {
+        let cases = [
+            (Some("Work"), None, ("Work", "Work")),
+            (None, Some("Edition"), ("Edition", "Edition")),
+            (None, None, ("", "")),
+        ];
+        for (work_title, edition_title, (work, edition)) in cases {
+            let candidate = Candidate {
+                work: WorkRecord {
+                    preferred_title: work_title.map(String::from),
+                    ..WorkRecord::default()
+                },
+                edition: EditionRecord {
+                    title: edition_title.map(String::from),
+                    ..EditionRecord::default()
+                },
+            };
+            let draft = Draft::from_candidate(&candidate, ItemDraft::new(ItemKind::File));
+            assert_eq!(
+                (
+                    draft.work.preferred_title.as_str(),
+                    draft.edition.title_proper.as_str()
+                ),
+                (work, edition),
+                "{work_title:?} {edition_title:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn embedded_metadata_drafts_an_entry_with_the_file_name_as_a_fallback_title() {
+        let embedded = Metadata {
+            creators: vec![
+                Creator {
+                    name: "Oswald Spengler".into(),
+                    role: None,
+                    file_as: Some("Spengler, Oswald".into()),
+                },
+                Creator {
+                    name: "Charles Francis Atkinson".into(),
+                    role: Some(Role::Translator),
+                    file_as: None,
+                },
+            ],
+            date: Some("1926-05-01".into()),
+            ..Metadata::default()
+        };
+        let draft = Draft::from_embedded(&embedded, "decline", ItemDraft::new(ItemKind::File));
+        assert_eq!(
+            (
+                draft.work.preferred_title.as_str(),
+                draft.edition.year,
+                names(&draft.work.contributors),
+                names(&draft.edition.contributors),
+            ),
+            (
+                "decline",
+                Some(1926),
+                vec![("Oswald Spengler", Some(Role::Author))],
+                vec![("Charles Francis Atkinson", Some(Role::Translator))],
+            )
+        );
+    }
+
+    #[test]
+    fn a_proposal_reads_back_from_its_json() {
+        let draft = Draft::from_embedded(
+            &Metadata::default(),
+            "title",
+            ItemDraft::new(ItemKind::Physical),
+        );
+        let proposal = Proposal {
+            file: None,
+            candidates: vec![ScoredCandidate {
+                score: CandidateScore {
+                    total: 0.5,
+                    identifier: 1.0,
+                    title: 0.3,
+                    creators: 0.0,
+                    year: 0.0,
+                },
+                draft: draft.clone(),
+            }],
+            draft,
+            write_block: Some(WriteBlock::Signed),
+            lookup_errors: vec!["requesting x".into()],
+        };
+        let json = serde_json::to_value(&proposal).unwrap();
+        assert_eq!(
+            (
+                serde_json::from_value::<Proposal>(json.clone()).unwrap(),
+                json["write_block"].as_str(),
+                proposal.top_score(),
+            ),
+            (proposal, Some("signed"), 0.5)
+        );
+    }
+}

@@ -1,8 +1,10 @@
 use sqlx::types::Json;
-use sqlx::{FromRow, SqlitePool};
+use sqlx::{Connection, Executor, FromRow, Sqlite, SqliteConnection, SqlitePool};
 
 use super::{ContributionRow, Error, Transaction, integer};
 use crate::core::fields::{FieldDefinitions, FieldOwner, FieldValues};
+use crate::core::model::agent::AgentId;
+use crate::core::model::edition::Identifier;
 use crate::core::model::subject::AssignmentSource;
 use crate::core::model::work::{
     Form, RelationKind, Work, WorkId, WorkRelation, WorkTitle, WorkType,
@@ -39,12 +41,12 @@ struct RelationRow {
 /// Returns [`Error::Fields`] when a user field value is invalid, [`Error::BrokenReference`] when a
 /// contributor or related work does not exist, and [`Error::Database`] when a query fails.
 pub async fn create(
-    pool: &SqlitePool,
+    conn: &mut SqliteConnection,
     definitions: &FieldDefinitions,
     work: &Work,
 ) -> Result<WorkId, Error> {
     definitions.validate(FieldOwner::Work, &work.fields)?;
-    let mut tx = pool.begin().await?;
+    let mut tx = conn.begin().await?;
     let (form, form_source) = form_columns(work.form.as_ref());
     let id = sqlx::query_scalar(
         "INSERT INTO works (preferred_title, original_language, first_published, work_type, form, \
@@ -68,13 +70,13 @@ pub async fn create(
 /// # Errors
 ///
 /// Returns [`Error::Database`] when a query fails.
-pub async fn get(pool: &SqlitePool, id: WorkId) -> Result<Option<Work>, Error> {
+pub async fn get(conn: &mut SqliteConnection, id: WorkId) -> Result<Option<Work>, Error> {
     let Some(row) = sqlx::query_as::<_, WorkRow>(
         "SELECT preferred_title, original_language, first_published, work_type, form, form_source, \
          notes, fields FROM works WHERE id = ?",
     )
     .bind(id)
-    .fetch_optional(pool)
+    .fetch_optional(&mut *conn)
     .await?
     else {
         return Ok(None);
@@ -83,19 +85,19 @@ pub async fn get(pool: &SqlitePool, id: WorkId) -> Result<Option<Work>, Error> {
         "SELECT title, language FROM work_titles WHERE work_id = ? ORDER BY id",
     )
     .bind(id)
-    .fetch_all(pool)
+    .fetch_all(&mut *conn)
     .await?;
     let contributions = sqlx::query_as::<_, ContributionRow>(
         "SELECT agent_id, role FROM work_contributions WHERE work_id = ? ORDER BY position",
     )
     .bind(id)
-    .fetch_all(pool)
+    .fetch_all(&mut *conn)
     .await?;
     let relations = sqlx::query_as::<_, RelationRow>(
         "SELECT kind, target_work_id FROM work_relations WHERE work_id = ? ORDER BY position",
     )
     .bind(id)
-    .fetch_all(pool)
+    .fetch_all(&mut *conn)
     .await?;
     let form = row
         .form
@@ -187,18 +189,66 @@ pub async fn update(
 /// # Errors
 ///
 /// Returns [`Error::NotFound`] when no work has the id, and [`Error::Database`] when a query fails.
-pub async fn set_form(pool: &SqlitePool, id: WorkId, form: Option<&Form>) -> Result<(), Error> {
+pub async fn set_form<'c>(
+    db: impl Executor<'c, Database = Sqlite>,
+    id: WorkId,
+    form: Option<&Form>,
+) -> Result<(), Error> {
     let (form, form_source) = form_columns(form);
     let updated = sqlx::query("UPDATE works SET form = ?, form_source = ? WHERE id = ?")
         .bind(form)
         .bind(form_source)
         .bind(id)
-        .execute(pool)
+        .execute(db)
         .await?;
     if updated.rows_affected() == 0 {
         return Err(Error::not_found(ENTITY, &id.0));
     }
     Ok(())
+}
+
+/// The work of the first edition that has one of the identifiers.
+///
+/// # Errors
+///
+/// Returns [`Error::Database`] when a query fails.
+pub async fn find_by_identifier<'c>(
+    db: impl Executor<'c, Database = Sqlite>,
+    identifiers: &[Identifier],
+) -> Result<Option<WorkId>, Error> {
+    Ok(sqlx::query_scalar(
+        "SELECT editions.work_id FROM edition_identifiers \
+         JOIN editions ON editions.id = edition_identifiers.edition_id \
+         WHERE (scheme, value) IN \
+         (SELECT value ->> '$.scheme', value ->> '$.value' FROM json_each(?)) \
+         ORDER BY editions.id LIMIT 1",
+    )
+    .bind(Json(identifiers))
+    .fetch_optional(db)
+    .await?)
+}
+
+/// The first work with the preferred title, compared without ASCII case, whose first author is
+/// `creator`, or that has no author when `creator` is `None`.
+///
+/// # Errors
+///
+/// Returns [`Error::Database`] when a query fails.
+pub async fn find_by_title<'c>(
+    db: impl Executor<'c, Database = Sqlite>,
+    preferred_title: &str,
+    creator: Option<AgentId>,
+) -> Result<Option<WorkId>, Error> {
+    Ok(sqlx::query_scalar(
+        "SELECT id FROM works WHERE preferred_title = ?1 COLLATE NOCASE \
+         AND (SELECT agent_id FROM work_contributions \
+              WHERE work_id = works.id AND role = 'aut' ORDER BY position LIMIT 1) IS ?2 \
+         ORDER BY id LIMIT 1",
+    )
+    .bind(preferred_title)
+    .bind(creator)
+    .fetch_optional(db)
+    .await?)
 }
 
 /// Deletes a work that has no editions and that no other work relates to.
@@ -269,7 +319,6 @@ mod tests {
 
     use super::*;
     use crate::core::fields::{AppliesTo, FieldEntry, FieldTypeName};
-    use crate::core::model::agent::AgentId;
     use crate::core::model::contribution::Contribution;
     use crate::core::model::role::Role;
     use crate::store::{agents, memory, testing};
@@ -289,12 +338,18 @@ mod tests {
     #[tokio::test]
     async fn works_round_trip_through_create_update_and_delete() {
         let pool = memory().await;
-        let author = agents::create(&pool, &testing::agent("Spengler, Oswald"))
-            .await
-            .unwrap();
-        let translator = agents::create(&pool, &testing::agent("Atkinson, Charles Francis"))
-            .await
-            .unwrap();
+        let author = agents::create(
+            &mut pool.acquire().await.unwrap(),
+            &testing::agent("Spengler, Oswald"),
+        )
+        .await
+        .unwrap();
+        let translator = agents::create(
+            &mut pool.acquire().await.unwrap(),
+            &testing::agent("Atkinson, Charles Francis"),
+        )
+        .await
+        .unwrap();
         let mut work = Work {
             original_language: Some("ger".into()),
             first_published: Some("1918-1922".into()),
@@ -320,11 +375,19 @@ mod tests {
             ],
             ..Work::new("Untergang des Abendlandes", WorkType::Monograph)
         };
-        let id = create(&pool, &definitions(), &work).await.unwrap();
-        assert_eq!(get(&pool, id).await.unwrap().as_ref(), Some(&work));
+        let id = create(&mut pool.acquire().await.unwrap(), &definitions(), &work)
+            .await
+            .unwrap();
+        assert_eq!(
+            get(&mut pool.acquire().await.unwrap(), id)
+                .await
+                .unwrap()
+                .as_ref(),
+            Some(&work)
+        );
 
         let abridgement = create(
-            &pool,
+            &mut pool.acquire().await.unwrap(),
             &definitions(),
             &Work {
                 relations: vec![WorkRelation {
@@ -345,7 +408,13 @@ mod tests {
             target: abridgement,
         }];
         update(&pool, &definitions(), id, &work).await.unwrap();
-        assert_eq!(get(&pool, id).await.unwrap().as_ref(), Some(&work));
+        assert_eq!(
+            get(&mut pool.acquire().await.unwrap(), id)
+                .await
+                .unwrap()
+                .as_ref(),
+            Some(&work)
+        );
         assert_eq!(ids(&pool).await.unwrap(), [id, abridgement]);
 
         assert!(matches!(
@@ -367,15 +436,27 @@ mod tests {
     async fn set_form_replaces_only_the_form() {
         let pool = memory().await;
         let work = Work::new("Edda Sæmundar", WorkType::Monograph);
-        let id = create(&pool, &definitions(), &work).await.unwrap();
+        let id = create(&mut pool.acquire().await.unwrap(), &definitions(), &work)
+            .await
+            .unwrap();
         let poetry = Form {
             key: "poetry".into(),
             source: AssignmentSource::Rule,
         };
         set_form(&pool, id, Some(&poetry)).await.unwrap();
-        assert_eq!(get(&pool, id).await.unwrap().unwrap().form, Some(poetry));
+        assert_eq!(
+            get(&mut pool.acquire().await.unwrap(), id)
+                .await
+                .unwrap()
+                .unwrap()
+                .form,
+            Some(poetry)
+        );
         set_form(&pool, id, None).await.unwrap();
-        assert_eq!(get(&pool, id).await.unwrap(), Some(work));
+        assert_eq!(
+            get(&mut pool.acquire().await.unwrap(), id).await.unwrap(),
+            Some(work)
+        );
     }
 
     #[tokio::test]
@@ -396,11 +477,21 @@ mod tests {
             ..work.clone()
         };
         assert!(matches!(
-            create(&pool, &definitions, &invalid_fields).await,
+            create(
+                &mut pool.acquire().await.unwrap(),
+                &definitions,
+                &invalid_fields
+            )
+            .await,
             Err(Error::Fields(_))
         ));
         assert!(matches!(
-            create(&pool, &definitions, &missing_agent).await,
+            create(
+                &mut pool.acquire().await.unwrap(),
+                &definitions,
+                &missing_agent
+            )
+            .await,
             Err(Error::BrokenReference { .. })
         ));
         assert!(matches!(

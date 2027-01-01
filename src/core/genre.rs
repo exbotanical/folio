@@ -6,6 +6,7 @@ use std::collections::HashSet;
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
 
 use crate::core::model::edition::{Classification, ClassificationScheme};
 use crate::core::model::work::WorkType;
@@ -15,7 +16,7 @@ const CLASS_NUMBER_SCALE: u64 = 10_000;
 const MAX_CLASS_LETTERS: usize = 3;
 
 /// The `[genres]` table of the configuration file.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GenresEntry {
     pub subjects: Vec<SubjectEntry>,
@@ -24,7 +25,7 @@ pub struct GenresEntry {
 /// A `[[genres.subjects]]` entry. The key is a path of segments separated by `/`, and the
 /// parent of a key is the entry before it in the list whose key is the path without its last
 /// segment.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SubjectEntry {
     pub key: String,
@@ -36,7 +37,7 @@ pub struct SubjectEntry {
 }
 
 /// The `[forms]` table of the configuration file.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FormsEntry {
     /// The form of a monograph that no mapping matches.
@@ -45,7 +46,7 @@ pub struct FormsEntry {
 }
 
 /// A `[[forms.vocabulary]]` entry with the terms that map to it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FormEntry {
     pub key: String,

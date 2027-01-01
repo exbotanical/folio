@@ -1,0 +1,380 @@
+//! The catalogue rows of an applied draft: agents, the work, the edition, the part, and the item,
+//! each matched to a stored row where one exists.
+
+use std::collections::HashMap;
+
+use sqlx::SqliteConnection;
+
+use crate::core::config::Config;
+use crate::core::model::agent::{Agent, AgentId};
+use crate::core::model::contribution::Contribution;
+use crate::core::model::edition::{
+    ClassificationScheme, Edition, EditionId, Identifier, Part, PartId, Series,
+};
+use crate::core::model::item::{Item, ItemId};
+use crate::core::model::role::Role;
+use crate::core::model::subject::AssignmentSource;
+use crate::core::model::work::{Form, Work, WorkId};
+use crate::core::naming::{self, FileName, inverted, name_forms};
+use crate::formats::{Creator, Metadata};
+use crate::intake::IntakeError;
+use crate::intake::proposal::{ContributorDraft, Draft, EditionDraft, WorkDraft};
+use crate::store::{agents, editions, items, subjects, works};
+
+/// The rows that a draft was filed as.
+pub(super) struct Filed {
+    pub work: WorkId,
+    pub edition: EditionId,
+    pub part: Option<Part>,
+    pub item: ItemId,
+}
+
+/// A filed work and edition with the agents that they name.
+pub(super) struct Described {
+    work: Work,
+    edition: Edition,
+    agents: HashMap<AgentId, Agent>,
+}
+
+/// Checks the draft: both titles are present, every contributor has a role of their level, and
+/// a chosen form is in the vocabulary.
+pub(in crate::intake) fn validate(draft: &Draft, config: &Config) -> Result<(), IntakeError> {
+    if draft.work.preferred_title.trim().is_empty() {
+        return Err(IntakeError::invalid("the work has no preferred title"));
+    }
+    if draft.edition.title_proper.trim().is_empty() {
+        return Err(IntakeError::invalid("the edition has no title"));
+    }
+    let levels = [
+        (&draft.work.contributors, true, "work"),
+        (&draft.edition.contributors, false, "edition"),
+    ];
+    for (people, work_level, level) in levels {
+        for person in people {
+            match person.role {
+                None => {
+                    return Err(IntakeError::invalid(format!("{} has no role", person.name)));
+                }
+                Some(role) if role.is_work_level() != work_level => {
+                    return Err(IntakeError::invalid(format!(
+                        "the role {} of {} does not belong to the {level}",
+                        role.code(),
+                        person.name
+                    )));
+                }
+                Some(_) => {}
+            }
+        }
+    }
+    if let Some(form) = &draft.work.form
+        && !config.forms.iter().any(|rule| rule.key == *form)
+    {
+        return Err(IntakeError::invalid(format!(
+            "{form} is not a configured form"
+        )));
+    }
+    Ok(())
+}
+
+/// Files the draft: the edition that shares an identifier with it, or else a new edition of
+/// the work that shares an identifier or the preferred title and first author with it, or else
+/// of a new work; then the hand-chosen subjects and form, the part, and the item.
+pub(super) async fn file(
+    conn: &mut SqliteConnection,
+    config: &Config,
+    draft: &Draft,
+) -> Result<Filed, IntakeError> {
+    let identifiers = &draft.edition.identifiers;
+    let stored = editions::find_by_identifier(&mut *conn, identifiers).await?;
+    let (work, edition) = if let Some((edition, work)) = stored {
+        (work, edition)
+    } else {
+        let work = match find_work(conn, &draft.work, identifiers).await? {
+            Some(work) => work,
+            None => create_work(conn, config, &draft.work).await?,
+        };
+        (
+            work,
+            create_edition(conn, config, work, &draft.edition).await?,
+        )
+    };
+    assign_by_hand(conn, work, &draft.work).await?;
+    let part = match &draft.edition.part {
+        Some(part) => Some((part_id(conn, edition, part).await?, part.clone())),
+        None => None,
+    };
+    let item = Item {
+        edition,
+        part: part.as_ref().map(|(id, _)| *id),
+        kind: draft.item.kind,
+        fields: draft.item.fields.clone(),
+        notes: draft.item.notes.clone(),
+    };
+    let item = items::create(&mut *conn, &config.fields, &item).await?;
+    Ok(Filed {
+        work,
+        edition,
+        part: part.map(|(_, part)| part),
+        item,
+    })
+}
+
+/// Reads the filed work and edition with their agents.
+pub(super) async fn describe(
+    conn: &mut SqliteConnection,
+    filed: &Filed,
+) -> Result<Described, IntakeError> {
+    let missing = |entity| IntakeError::Store(crate::store::Error::BrokenReference { entity });
+    let work = works::get(&mut *conn, filed.work)
+        .await?
+        .ok_or_else(|| missing("work"))?;
+    let edition = editions::get(&mut *conn, filed.edition)
+        .await?
+        .ok_or_else(|| missing("edition"))?;
+    let mut agents = HashMap::new();
+    for contribution in work.contributions.iter().chain(&edition.contributions) {
+        if let Some(agent) = agents::get(&mut *conn, contribution.agent).await? {
+            agents.insert(contribution.agent, agent);
+        }
+    }
+    Ok(Described {
+        work,
+        edition,
+        agents,
+    })
+}
+
+impl Described {
+    /// The standard filename of the item with `extension`.
+    pub(super) fn file_name(&self, config: &Config, filed: &Filed, extension: &str) -> String {
+        let creator = self
+            .work
+            .contributions
+            .iter()
+            .find(|contribution| contribution.role == Role::Author)
+            .and_then(|contribution| self.agents.get(&contribution.agent))
+            .map(|agent| agent.sort_name.as_str());
+        let name = FileName {
+            creator,
+            work_title: &self.work.preferred_title,
+            title: &self.edition.title_proper,
+            language: self.edition.language.as_deref(),
+            year: self.edition.year,
+            volume: filed
+                .part
+                .as_ref()
+                .and_then(|part| naming::volume_number(&part.designation)),
+            item_id: Some(&filed.item),
+            extension,
+        };
+        naming::filename(&name, config.naming)
+    }
+
+    /// The metadata to embed in the item's file: the edition's titles and publication, every
+    /// contributor with a role and a sort form, and the LCSH headings as subjects.
+    pub(super) fn metadata(&self) -> Metadata {
+        let edition = &self.edition;
+        Metadata {
+            title: Some(edition.title_proper.clone()),
+            subtitle: edition.subtitle.clone(),
+            creators: self
+                .work
+                .contributions
+                .iter()
+                .chain(&edition.contributions)
+                .filter_map(|contribution| {
+                    let agent = self.agents.get(&contribution.agent)?;
+                    Some(Creator {
+                        name: agent.display_name.clone(),
+                        role: Some(contribution.role),
+                        file_as: Some(agent.sort_name.clone()),
+                    })
+                })
+                .collect(),
+            language: edition.language.clone(),
+            publisher: edition.publisher.clone(),
+            date: edition.year.map(|year| year.to_string()),
+            identifiers: edition.identifiers.clone(),
+            series: edition.series_title.clone().map(|title| Series {
+                title,
+                number: edition.series_number.clone(),
+            }),
+            subjects: edition
+                .classifications
+                .iter()
+                .filter(|classification| classification.scheme == ClassificationScheme::Lcsh)
+                .map(|classification| classification.value.clone())
+                .collect(),
+        }
+    }
+}
+
+/// The work that shares an identifier with the edition, or else the work with the preferred
+/// title whose first author is the draft's first author.
+async fn find_work(
+    conn: &mut SqliteConnection,
+    work: &WorkDraft,
+    identifiers: &[Identifier],
+) -> Result<Option<WorkId>, IntakeError> {
+    if let Some(id) = works::find_by_identifier(&mut *conn, identifiers).await? {
+        return Ok(Some(id));
+    }
+    let author = work
+        .contributors
+        .iter()
+        .find(|person| person.role == Some(Role::Author));
+    let creator = match author {
+        Some(person) => match find_agent(conn, person).await? {
+            Some(id) => Some(id),
+            None => return Ok(None),
+        },
+        None => None,
+    };
+    Ok(works::find_by_title(&mut *conn, &work.preferred_title, creator).await?)
+}
+
+async fn create_work(
+    conn: &mut SqliteConnection,
+    config: &Config,
+    draft: &WorkDraft,
+) -> Result<WorkId, IntakeError> {
+    let work = Work {
+        original_language: draft.original_language.clone(),
+        first_published: draft.first_published.clone(),
+        fields: draft.fields.clone(),
+        contributions: contributions(conn, &draft.contributors).await?,
+        ..Work::new(&draft.preferred_title, draft.work_type)
+    };
+    Ok(works::create(&mut *conn, &config.fields, &work).await?)
+}
+
+async fn create_edition(
+    conn: &mut SqliteConnection,
+    config: &Config,
+    work: WorkId,
+    draft: &EditionDraft,
+) -> Result<EditionId, IntakeError> {
+    let mut identifiers = Vec::new();
+    for identifier in &draft.identifiers {
+        if !identifiers.contains(identifier) {
+            identifiers.push(identifier.clone());
+        }
+    }
+    let edition = Edition {
+        subtitle: draft.subtitle.clone(),
+        non_filing: draft.non_filing,
+        language: draft.language.clone(),
+        translated_from: draft.translated_from.clone(),
+        publisher: draft.publisher.clone(),
+        place: draft.place.clone(),
+        year: draft.year,
+        edition_statement: draft.edition_statement.clone(),
+        series_title: draft.series.as_ref().map(|series| series.title.clone()),
+        series_number: draft
+            .series
+            .as_ref()
+            .and_then(|series| series.number.clone()),
+        fields: draft.fields.clone(),
+        identifiers,
+        contributions: contributions(conn, &draft.contributors).await?,
+        classifications: draft.classifications.clone(),
+        ..Edition::new(work, &draft.title_proper)
+    };
+    Ok(editions::create(&mut *conn, &config.fields, &edition).await?)
+}
+
+/// Assigns the subjects that the draft names and sets the form it names, both as chosen by hand.
+async fn assign_by_hand(
+    conn: &mut SqliteConnection,
+    work: WorkId,
+    draft: &WorkDraft,
+) -> Result<(), IntakeError> {
+    for key in &draft.subjects {
+        subjects::assign(&mut *conn, work, key).await?;
+    }
+    if let Some(key) = &draft.form {
+        let form = Form {
+            key: key.clone(),
+            source: AssignmentSource::Manual,
+        };
+        works::set_form(&mut *conn, work, Some(&form)).await?;
+    }
+    Ok(())
+}
+
+async fn part_id(
+    conn: &mut SqliteConnection,
+    edition: EditionId,
+    part: &Part,
+) -> Result<PartId, IntakeError> {
+    let stored = editions::parts(&mut *conn, edition).await?;
+    if let Some((id, _)) = stored
+        .iter()
+        .find(|(_, stored)| stored.designation == part.designation)
+    {
+        return Ok(*id);
+    }
+    Ok(editions::add_part(&mut *conn, edition, part).await?)
+}
+
+async fn contributions(
+    conn: &mut SqliteConnection,
+    people: &[ContributorDraft],
+) -> Result<Vec<Contribution>, IntakeError> {
+    let mut contributions = Vec::with_capacity(people.len());
+    for person in people {
+        let Some(role) = person.role else {
+            return Err(IntakeError::invalid(format!("{} has no role", person.name)));
+        };
+        let agent = match find_agent(conn, person).await? {
+            Some(agent) => agent,
+            None => agents::create(&mut *conn, &new_agent(person)).await?,
+        };
+        contributions.push(Contribution { agent, role });
+    }
+    Ok(contributions)
+}
+
+async fn find_agent(
+    conn: &mut SqliteConnection,
+    person: &ContributorDraft,
+) -> Result<Option<AgentId>, IntakeError> {
+    Ok(agents::find(
+        &mut *conn,
+        person.lc_uri.as_deref(),
+        &authorized_name(person),
+    )
+    .await?)
+}
+
+/// The authorized name of a person: the LC heading, or else the name inverted.
+fn authorized_name(person: &ContributorDraft) -> String {
+    person
+        .authorized_name
+        .clone()
+        .unwrap_or_else(|| inverted(&person.name))
+}
+
+/// An agent for a person with no stored agent, whose name as given is a searchable alias when
+/// it differs from the derived forms.
+fn new_agent(person: &ContributorDraft) -> Agent {
+    let authorized = authorized_name(person);
+    let forms = name_forms(&authorized);
+    let given = person.name.trim().to_owned();
+    let known = [&authorized, &forms.display, &forms.sort];
+    let aliases = if given.is_empty() || known.contains(&&given) {
+        Vec::new()
+    } else {
+        vec![given]
+    };
+    Agent {
+        display_name: forms.display,
+        sort_name: forms.sort,
+        lc_uri: person.lc_uri.clone(),
+        wikidata_id: person.wikidata_id.clone(),
+        original_script_name: None,
+        notes: None,
+        aliases,
+        authorized_name: authorized,
+    }
+}

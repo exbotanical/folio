@@ -1,5 +1,6 @@
 //! The content digests recorded for a file item: SHA-256 of the whole file, and the partial MD5
-//! that `KOReader` identifies a document by.
+//! that `KOReader` identifies a document by; and the MD5 key that `KOReader` sends for a sync
+//! password.
 
 use std::fmt::Write as _;
 use std::fs::File;
@@ -60,6 +61,13 @@ pub fn partial_md5(path: &Path) -> io::Result<String> {
         hasher.update(&sample);
     }
     Ok(hex(&hasher.finalize()))
+}
+
+/// Returns the lowercase hexadecimal MD5 of `password`, the key that `KOReader`'s sync plugin
+/// derives from a password and sends in place of it.
+#[must_use]
+pub fn kosync_key(password: &str) -> String {
+    hex(&Md5::digest(password.as_bytes()))
 }
 
 /// `LuaJIT`'s `bit.lshift` on an unsigned value.
@@ -148,6 +156,17 @@ mod tests {
         for (length, expected) in cases {
             let path = patterned(dir.path(), length);
             assert_eq!(sha256(&path).unwrap(), expected, "{length}");
+        }
+    }
+
+    #[test]
+    fn the_kosync_key_is_the_md5_of_the_password() {
+        let cases = [
+            ("", "d41d8cd98f00b204e9800998ecf8427e"),
+            ("password", "5f4dcc3b5aa765d61d8327deb882cf99"),
+        ];
+        for (password, expected) in cases {
+            assert_eq!(kosync_key(password), expected, "{password}");
         }
     }
 

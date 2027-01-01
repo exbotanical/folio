@@ -1,19 +1,51 @@
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
+
 use super::contribution::Contribution;
 use super::work::WorkId;
 use crate::core::fields::FieldValues;
 
 /// The key of a stored edition.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, sqlx::Type)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    PartialOrd,
+    Ord,
+    sqlx::Type,
+    Serialize,
+    Deserialize,
+    ToSchema,
+)]
 #[sqlx(transparent)]
+#[serde(transparent)]
 pub struct EditionId(pub i64);
 
 /// The key of a stored volume or issue of an edition.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, sqlx::Type)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    PartialOrd,
+    Ord,
+    sqlx::Type,
+    Serialize,
+    Deserialize,
+    ToSchema,
+)]
 #[sqlx(transparent)]
+#[serde(transparent)]
 pub struct PartId(pub i64);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, sqlx::Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, sqlx::Type, Serialize, Deserialize, ToSchema)]
 #[sqlx(rename_all = "snake_case")]
+#[serde(rename_all = "snake_case")]
 pub enum IdentifierScheme {
     Isbn13,
     Isbn10,
@@ -24,14 +56,15 @@ pub enum IdentifierScheme {
     Issn,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct Identifier {
     pub scheme: IdentifierScheme,
     pub value: String,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, sqlx::Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, sqlx::Type, Serialize, Deserialize, ToSchema)]
 #[sqlx(rename_all = "snake_case")]
+#[serde(rename_all = "snake_case")]
 pub enum ClassificationScheme {
     Lcc,
     Lcsh,
@@ -41,7 +74,7 @@ pub enum ClassificationScheme {
 }
 
 /// A classification value that a source assigned, which the genre rules read.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct Classification {
     pub scheme: ClassificationScheme,
     pub value: String,
@@ -50,14 +83,14 @@ pub struct Classification {
 }
 
 /// A series that an edition belongs to, with the edition's number in it as printed.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct Series {
     pub title: String,
     pub number: Option<String>,
 }
 
 /// A volume or issue of an edition, such as `v. 1`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct Part {
     pub designation: String,
     pub title: Option<String>,

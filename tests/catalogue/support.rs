@@ -1,0 +1,295 @@
+//! Fixtures that the integration tests share: a temporary archive with its configuration and
+//! catalogue, the recorded source responses served by a mock server, and small book files.
+
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use axum::Router;
+use axum::body::{Body, Bytes};
+use axum::http::{HeaderMap, Request, StatusCode, header};
+use folio::core::config::Config;
+use folio::core::paths::Dirs;
+use folio::formats::Registry;
+use folio::intake::Intake;
+use folio::interfaces::web::{capture_router, ui_router};
+use folio::sources::{Endpoints, Sources};
+use folio::store;
+use http_body_util::BodyExt;
+use lopdf::content::{Content, Operation};
+use lopdf::{Dictionary, Document, Object, Stream, dictionary};
+use tempfile::TempDir;
+use tower::ServiceExt;
+use wiremock::matchers::{path, query_param};
+use wiremock::{Mock, MockServer, ResponseTemplate};
+use zip::write::SimpleFileOptions;
+use zip::{CompressionMethod, ZipWriter};
+
+pub const ISBN: &str = "9780195066340";
+pub const UI: &str = "127.0.0.1:8350";
+pub const CAPTURE: &str = "127.0.0.1:8351";
+
+/// An archive in a temporary folder: its root, an inbox, a capture folder, and the catalogue,
+/// with the sources pointed at a mock server.
+pub struct Archive {
+    pub dir: TempDir,
+    pub intake: Arc<Intake>,
+    pub server: MockServer,
+}
+
+impl Archive {
+    /// An archive whose configuration file has `extra` appended to the paths.
+    pub async fn new(extra: &str) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        for folder in ["books", "inbox", "captures"] {
+            std::fs::create_dir_all(dir.path().join(folder)).unwrap();
+        }
+        let root = dir.path().display();
+        let text = format!(
+            "[archive]\nroot = \"{root}/books\"\n\n[intake]\ninbox = [\"{root}/inbox\"]\n\
+             captures = \"{root}/captures\"\n\n{extra}\n"
+        );
+        let config_path = dir.path().join("config.toml");
+        std::fs::write(&config_path, text).unwrap();
+        let dirs = Dirs {
+            home: dir.path().display().to_string(),
+            config: dir.path().join("config"),
+            data: dir.path().join("data"),
+        };
+        let config = Config::load(&config_path, &dirs).unwrap();
+        let pool = store::open(&config.archive.database, true).await.unwrap();
+        store::subjects::sync(&pool, &config.genres).await.unwrap();
+        let server = MockServer::start().await;
+        let endpoints = Endpoints {
+            openlibrary: server.uri(),
+            covers: "https://covers.test".into(),
+            loc: server.uri(),
+            locnames: server.uri(),
+            wikidata: server.uri(),
+        };
+        let sources = Sources::new(&config.sources, &endpoints).unwrap();
+        let intake = Arc::new(Intake {
+            pool,
+            config,
+            sources,
+            formats: Registry::default(),
+        });
+        Self {
+            dir,
+            intake,
+            server,
+        }
+    }
+
+    pub fn root(&self) -> PathBuf {
+        self.dir.path().join("books")
+    }
+
+    pub fn inbox(&self) -> PathBuf {
+        self.dir.path().join("inbox")
+    }
+
+    pub fn captures(&self) -> PathBuf {
+        self.dir.path().join("captures")
+    }
+
+    /// The names of the files in the archive root.
+    pub fn files(&self) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(self.root())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .filter(|name| !name.starts_with("catalog.db"))
+            .collect();
+        names.sort();
+        names
+    }
+
+    /// Serves the recorded responses of every source for ISBN 9780195066340.
+    pub async fn mount_sources(&self) {
+        let routes = [
+            (
+                "/isbn/9780195066340.json",
+                "openlibrary-edition-OL1881063M.json",
+            ),
+            (
+                "/books/OL1881063M.json",
+                "openlibrary-edition-OL1881063M.json",
+            ),
+            ("/works/OL3392002W.json", "openlibrary-work-OL3392002W.json"),
+            (
+                "/authors/OL555045A.json",
+                "openlibrary-author-OL555045A.json",
+            ),
+        ];
+        for (route, file) in routes {
+            Mock::given(path(route))
+                .respond_with(ResponseTemplate::new(200).set_body_string(fixture(file)))
+                .mount(&self.server)
+                .await;
+        }
+        let queries = [
+            (
+                "query",
+                "bath.isbn=9780195066340",
+                "loc-sru-isbn-9780195066340.xml",
+            ),
+            ("format", "json", "wikidata-work-Q854921.json"),
+        ];
+        for (key, value, file) in queries {
+            Mock::given(path("/"))
+                .and(query_param(key, value))
+                .respond_with(ResponseTemplate::new(200).set_body_string(fixture(file)))
+                .mount(&self.server)
+                .await;
+        }
+    }
+
+    pub fn ui(&self) -> Router {
+        ui_router(Arc::clone(&self.intake), UI.parse().unwrap())
+    }
+
+    pub fn capture(&self) -> Router {
+        capture_router(Arc::clone(&self.intake), CAPTURE.parse().unwrap())
+    }
+}
+
+/// The recorded response in `testdata/sources`.
+pub fn fixture(name: &str) -> String {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("testdata/sources")
+        .join(name);
+    std::fs::read_to_string(path).unwrap()
+}
+
+/// Sends `request` to `router` and returns the status, the headers, and the body.
+pub async fn send(router: Router, request: Request<Body>) -> (StatusCode, HeaderMap, Bytes) {
+    let response = router.oneshot(request).await.unwrap();
+    let (parts, body) = response.into_parts();
+    (
+        parts.status,
+        parts.headers,
+        body.collect().await.unwrap().to_bytes(),
+    )
+}
+
+/// A request with the Host of the UI listener.
+pub fn request(method: &str, uri: &str) -> axum::http::request::Builder {
+    Request::builder()
+        .method(method)
+        .uri(uri)
+        .header(header::HOST, UI)
+}
+
+pub fn json(body: &Bytes) -> serde_json::Value {
+    serde_json::from_slice(body).unwrap()
+}
+
+/// Writes a PDF with one page per text and the given `/Info` title and author.
+pub fn write_pdf(path: &Path, pages: &[&str], title: Option<&str>, author: Option<&str>) {
+    let mut document = Document::with_version("1.7");
+    let pages_id = document.new_object_id();
+    let font = document.add_object(dictionary! {
+        "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Courier",
+    });
+    let resources = document.add_object(dictionary! { "Font" => dictionary! { "F1" => font } });
+    let kids: Vec<Object> = pages
+        .iter()
+        .map(|text| {
+            let content = Content {
+                operations: vec![
+                    Operation::new("BT", vec![]),
+                    Operation::new("Tf", vec!["F1".into(), 12.into()]),
+                    Operation::new("Td", vec![72.into(), 720.into()]),
+                    Operation::new("Tj", vec![Object::string_literal(*text)]),
+                    Operation::new("ET", vec![]),
+                ],
+            };
+            let contents =
+                document.add_object(Stream::new(Dictionary::new(), content.encode().unwrap()));
+            document
+                .add_object(dictionary! {
+                    "Type" => "Page", "Parent" => pages_id, "Contents" => contents,
+                })
+                .into()
+        })
+        .collect();
+    let count = i64::try_from(kids.len()).unwrap();
+    document.objects.insert(
+        pages_id,
+        Object::Dictionary(dictionary! {
+            "Type" => "Pages", "Kids" => kids, "Count" => count, "Resources" => resources,
+            "MediaBox" => vec![0.into(), 0.into(), 612.into(), 792.into()],
+        }),
+    );
+    let catalog = document.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages_id });
+    document.trailer.set("Root", catalog);
+    let mut info = Dictionary::new();
+    if let Some(title) = title {
+        info.set("Title", Object::string_literal(title));
+    }
+    if let Some(author) = author {
+        info.set("Author", Object::string_literal(author));
+    }
+    let info = document.add_object(info);
+    document.trailer.set("Info", info);
+    document.save(path).unwrap();
+}
+
+/// Adds a signature field whose value is a signature dictionary to the PDF at `path`.
+pub fn sign_pdf(path: &Path) {
+    let mut document = Document::load(path).unwrap();
+    let signature = document.add_object(dictionary! {
+        "Type" => "Sig",
+        "Filter" => "Adobe.PPKLite",
+        "ByteRange" => vec![0.into(), 10.into(), 20.into(), 30.into()],
+        "Contents" => Object::String(vec![0; 16], lopdf::StringFormat::Hexadecimal),
+    });
+    let field = document.add_object(dictionary! { "FT" => "Sig", "V" => signature });
+    document
+        .catalog_mut()
+        .unwrap()
+        .set("AcroForm", dictionary! { "Fields" => vec![field.into()] });
+    document.save(path).unwrap();
+}
+
+/// Writes an EPUB whose package metadata is `metadata`, with one chapter.
+pub fn write_epub(path: &Path, metadata: &str) {
+    let container = r#"<?xml version="1.0"?>
+<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+  <rootfiles>
+    <rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/>
+  </rootfiles>
+</container>"#;
+    let package = format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+{metadata}
+  </metadata>
+  <manifest><item id="c0" href="c0.xhtml" media-type="application/xhtml+xml"/></manifest>
+  <spine><itemref idref="c0"/></spine>
+</package>"#
+    );
+    let chapter = "<html xmlns=\"http://www.w3.org/1999/xhtml\"><body><p>text</p></body></html>";
+    let mut writer = ZipWriter::new(std::fs::File::create(path).unwrap());
+    let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+    writer.start_file("mimetype", stored).unwrap();
+    writer.write_all(b"application/epub+zip").unwrap();
+    for (name, content) in [
+        ("META-INF/container.xml", container),
+        ("OEBPS/content.opf", package.as_str()),
+        ("OEBPS/c0.xhtml", chapter),
+    ] {
+        writer
+            .start_file(name, SimpleFileOptions::default())
+            .unwrap();
+        writer.write_all(content.as_bytes()).unwrap();
+    }
+    writer.finish().unwrap();
+}
+
+/// The package metadata of the abridged Decline of the West, as an EPUB embeds it.
+pub const DECLINE_OPF: &str = r#"    <dc:identifier id="uid">urn:isbn:9780195066340</dc:identifier>
+    <dc:title>The Decline of the West</dc:title>
+    <dc:creator>Oswald Spengler</dc:creator>
+    <dc:date>1991</dc:date>"#;

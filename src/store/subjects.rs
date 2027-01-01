@@ -1,13 +1,21 @@
 use std::collections::HashSet;
 
-use sqlx::{FromRow, SqlitePool};
+use sqlx::{Connection, Executor, FromRow, Sqlite, SqliteConnection, SqlitePool};
 
-use super::{Error, integer};
-use crate::core::genre::Genres;
+use super::{Error, editions, integer, works};
+use crate::core::genre::{Forms, Genres};
 use crate::core::model::subject::{AssignmentSource, Subject, WorkSubject};
-use crate::core::model::work::WorkId;
+use crate::core::model::work::{Form, WorkId};
 
 const ENTITY: &str = "subject";
+
+/// The changes that re-evaluating the genre rules made to one work.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct RulesApplied {
+    /// The count of subjects that the rules assign.
+    pub subjects: usize,
+    pub form_changed: bool,
+}
 
 #[derive(FromRow)]
 struct SubjectRow {
@@ -119,14 +127,18 @@ pub async fn of_work(pool: &SqlitePool, work: WorkId) -> Result<Vec<WorkSubject>
 ///
 /// Returns [`Error::BrokenReference`] when the work or the subject does not exist, and
 /// [`Error::Database`] when a query fails.
-pub async fn assign(pool: &SqlitePool, work: WorkId, key: &str) -> Result<(), Error> {
+pub async fn assign<'c>(
+    db: impl Executor<'c, Database = Sqlite>,
+    work: WorkId,
+    key: &str,
+) -> Result<(), Error> {
     sqlx::query(
         "INSERT INTO work_subjects (work_id, subject_key, source) VALUES (?, ?, 'manual') \
          ON CONFLICT (work_id, subject_key) DO UPDATE SET source = 'manual'",
     )
     .bind(work)
     .bind(key)
-    .execute(pool)
+    .execute(db)
     .await
     .map_err(Error::constraint(ENTITY))?;
     Ok(())
@@ -151,11 +163,11 @@ pub async fn unassign(pool: &SqlitePool, work: WorkId, key: &str) -> Result<(), 
 /// Returns [`Error::BrokenReference`] when the work or a subject does not exist, and
 /// [`Error::Database`] when a query fails.
 pub async fn replace_rule_assignments(
-    pool: &SqlitePool,
+    conn: &mut SqliteConnection,
     work: WorkId,
     keys: &[&str],
 ) -> Result<(), Error> {
-    let mut tx = pool.begin().await?;
+    let mut tx = conn.begin().await?;
     sqlx::query("DELETE FROM work_subjects WHERE work_id = ? AND source = 'rule'")
         .bind(work)
         .execute(&mut *tx)
@@ -173,6 +185,53 @@ pub async fn replace_rule_assignments(
     }
     tx.commit().await?;
     Ok(())
+}
+
+/// Replaces the work's rule subjects with those that its stored classifications match, and sets
+/// its form from them unless a person chose the form.
+///
+/// # Errors
+///
+/// Returns [`Error::BrokenReference`] when a matched subject is not stored, and
+/// [`Error::Database`] when a query fails.
+pub async fn apply_rules(
+    conn: &mut SqliteConnection,
+    genres: &Genres,
+    forms: &Forms,
+    id: WorkId,
+) -> Result<RulesApplied, Error> {
+    let classifications = editions::classifications_of_work(&mut *conn, id).await?;
+    let keys = genres.assign(&classifications);
+    replace_rule_assignments(&mut *conn, id, &keys).await?;
+    let subjects = keys.len();
+    let unchanged = RulesApplied {
+        subjects,
+        form_changed: false,
+    };
+    let Some(work) = works::get(&mut *conn, id).await? else {
+        return Ok(unchanged);
+    };
+    if work
+        .form
+        .as_ref()
+        .is_some_and(|form| form.source == AssignmentSource::Manual)
+    {
+        return Ok(unchanged);
+    }
+    let form = forms
+        .choose(work.work_type, &classifications)
+        .map(|key| Form {
+            key: key.to_owned(),
+            source: AssignmentSource::Rule,
+        });
+    if form == work.form {
+        return Ok(unchanged);
+    }
+    works::set_form(&mut *conn, id, form.as_ref()).await?;
+    Ok(RulesApplied {
+        subjects,
+        form_changed: true,
+    })
 }
 
 #[cfg(test)]
@@ -215,9 +274,13 @@ mod tests {
 
     async fn work(pool: &SqlitePool) -> WorkId {
         let work = Work::new("Edda Sæmundar", WorkType::Monograph);
-        works::create(pool, &FieldDefinitions::default(), &work)
-            .await
-            .unwrap()
+        works::create(
+            &mut pool.acquire().await.unwrap(),
+            &FieldDefinitions::default(),
+            &work,
+        )
+        .await
+        .unwrap()
     }
 
     #[tokio::test]
@@ -259,12 +322,16 @@ mod tests {
         sync(&pool, &tree).await.unwrap();
         let id = work(&pool).await;
 
-        replace_rule_assignments(&pool, id, &["religion/norse", "poetry"])
-            .await
-            .unwrap();
+        replace_rule_assignments(
+            &mut pool.acquire().await.unwrap(),
+            id,
+            &["religion/norse", "poetry"],
+        )
+        .await
+        .unwrap();
         assign(&pool, id, "poetry").await.unwrap();
         assign(&pool, id, "religion").await.unwrap();
-        replace_rule_assignments(&pool, id, &["religion/norse"])
+        replace_rule_assignments(&mut pool.acquire().await.unwrap(), id, &["religion/norse"])
             .await
             .unwrap();
         assert_eq!(
@@ -303,7 +370,7 @@ mod tests {
             Err(Error::BrokenReference { .. })
         ));
         assert!(matches!(
-            replace_rule_assignments(&pool, id, &["missing"]).await,
+            replace_rule_assignments(&mut pool.acquire().await.unwrap(), id, &["missing"]).await,
             Err(Error::BrokenReference { .. })
         ));
     }

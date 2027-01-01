@@ -1,0 +1,130 @@
+use axum::Json;
+use axum::extract::{Multipart, Query, State};
+use axum::http::StatusCode;
+use serde::{Deserialize, Serialize};
+use utoipa::{IntoParams, ToSchema};
+
+use crate::core::model::edition::EditionId;
+use crate::intake::capture::{self, Capture, CaptureAck, Photo};
+use crate::interfaces::web::AppState;
+use crate::interfaces::web::error::{ApiError, ErrorBody};
+use crate::store;
+
+/// The largest capture upload: a handful of phone photos at full resolution.
+pub const BODY_LIMIT: usize = 64 * 1024 * 1024;
+
+/// The most editions that one owned-list response carries.
+const OWNED_PAGE: u32 = 500;
+
+/// The parts of a capture upload: one `capture` part and any number of `photo` parts.
+#[derive(ToSchema)]
+pub struct CaptureUpload {
+    /// The capture's fields as JSON.
+    capture: Capture,
+    /// The photos, each with its image type.
+    #[schema(value_type = Vec<String>, format = Binary)]
+    photo: Vec<Photo>,
+}
+
+impl CaptureUpload {
+    /// Reads the parts of the upload, ignoring parts of other names.
+    async fn read(mut multipart: Multipart) -> Result<Self, ApiError> {
+        let mut capture = None;
+        let mut photo = Vec::new();
+        while let Some(field) = multipart.next_field().await? {
+            match field.name() {
+                Some("capture") => {
+                    let text = field.text().await?;
+                    let parsed = serde_json::from_str(&text)
+                        .map_err(|error| ApiError::new(StatusCode::BAD_REQUEST, &error))?;
+                    capture = Some(parsed);
+                }
+                Some("photo") => {
+                    let content_type = field.content_type().unwrap_or_default().to_owned();
+                    let bytes = field.bytes().await?.to_vec();
+                    photo.push(Photo {
+                        content_type,
+                        bytes,
+                    });
+                }
+                _ => {}
+            }
+        }
+        let capture =
+            capture.ok_or_else(|| ApiError::bad_request("the upload has no capture part"))?;
+        Ok(Self { capture, photo })
+    }
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct OwnedQuery {
+    /// The cursor of the previous response; 0 or absent lists from the start.
+    #[serde(default)]
+    since: i64,
+}
+
+/// The owned editions that changed after a cursor.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct OwnedPage {
+    pub entries: Vec<OwnedEntry>,
+    /// The cursor for the next request, which lists what changes after this response.
+    pub cursor: i64,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct OwnedEntry {
+    pub edition: EditionId,
+    pub title: String,
+    pub isbns: Vec<String>,
+}
+
+/// Records a capture from the phone app. An upload whose UUID is already stored returns the
+/// same acknowledgement and records nothing.
+#[utoipa::path(
+    post,
+    path = "/api/captures",
+    tag = "captures",
+    request_body(content = CaptureUpload, content_type = "multipart/form-data"),
+    responses(
+        (status = OK, body = CaptureAck),
+        (status = BAD_REQUEST, body = ErrorBody, description = "The upload has no valid capture part"),
+        (status = UNSUPPORTED_MEDIA_TYPE, body = ErrorBody, description = "A photo is not an accepted image type"),
+    )
+)]
+pub async fn create(
+    State(state): State<AppState>,
+    multipart: Multipart,
+) -> Result<Json<CaptureAck>, ApiError> {
+    let upload = CaptureUpload::read(multipart).await?;
+    Ok(Json(
+        capture::record(&state.intake, &upload.capture, upload.photo).await?,
+    ))
+}
+
+/// Lists the ISBNs and titles of the owned editions whose copies changed after the cursor.
+#[utoipa::path(
+    get,
+    path = "/api/owned",
+    tag = "captures",
+    params(OwnedQuery),
+    responses((status = OK, body = OwnedPage))
+)]
+pub async fn owned(
+    State(state): State<AppState>,
+    Query(query): Query<OwnedQuery>,
+) -> Result<Json<OwnedPage>, ApiError> {
+    let owned = store::items::owned(&state.intake.pool, query.since, OWNED_PAGE).await?;
+    let cursor = owned.last().map_or(query.since, |entry| entry.cursor);
+    Ok(Json(OwnedPage {
+        entries: owned
+            .into_iter()
+            .map(|entry| OwnedEntry {
+                edition: entry.edition,
+                title: entry.title,
+                isbns: entry.isbns,
+            })
+            .collect(),
+        cursor,
+    }))
+}

@@ -4,6 +4,17 @@ use super::Error;
 use crate::core::model::kosync::Progress;
 
 #[derive(FromRow)]
+struct UserProgressRow {
+    username: String,
+    document: String,
+    progress: String,
+    percentage: f64,
+    device: String,
+    device_id: String,
+    timestamp: i64,
+}
+
+#[derive(FromRow)]
 struct ProgressRow {
     document: String,
     progress: String,
@@ -96,6 +107,38 @@ pub async fn progress(
         device_id: row.device_id,
         timestamp: row.timestamp,
     }))
+}
+
+/// Every user's latest position in a document, in order of username.
+///
+/// # Errors
+///
+/// Returns [`Error::Database`] when a query fails.
+pub async fn progress_of_document(
+    pool: &SqlitePool,
+    document: &str,
+) -> Result<Vec<(String, Progress)>, Error> {
+    let rows = sqlx::query_as::<_, UserProgressRow>(
+        "SELECT username, document, progress, percentage, device, device_id, timestamp \
+         FROM kosync_progress WHERE document = ? ORDER BY username",
+    )
+    .bind(document)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| {
+            let progress = Progress {
+                document: row.document,
+                progress: row.progress,
+                percentage: row.percentage,
+                device: row.device,
+                device_id: row.device_id,
+                timestamp: row.timestamp,
+            };
+            (row.username, progress)
+        })
+        .collect())
 }
 
 #[cfg(test)]

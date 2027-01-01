@@ -11,6 +11,9 @@ use std::fs::File;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
+
 use crate::core::model::edition::{Identifier, IdentifierScheme, Series};
 use crate::core::model::role::Role;
 use crate::core::xml::XmlError;
@@ -62,6 +65,14 @@ impl Sections {
     }
 }
 
+/// Why metadata is not written into a file, which is then filed with its bytes unchanged.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum WriteBlock {
+    /// The file carries a digital signature, which a rewrite would invalidate.
+    Signed,
+}
+
 /// A file that cannot be read or written as its format.
 #[derive(Debug, thiserror::Error)]
 pub enum FormatError {
@@ -82,6 +93,9 @@ pub enum FormatError {
 
     #[error("the PDF is encrypted")]
     Encrypted,
+
+    #[error("the PDF is digitally signed")]
+    Signed,
 }
 
 impl FormatError {
@@ -128,6 +142,13 @@ pub trait Format: Send + Sync {
     /// The front and back sections whose text the ISBN search reads.
     fn isbn_sections(&self) -> Sections;
 
+    /// Why a write must leave the file unchanged, or `None` when it may embed metadata.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError`] when the file cannot be read or is malformed.
+    fn write_block(&self, path: &Path) -> Result<Option<WriteBlock>, FormatError>;
+
     /// Writes a copy of the file at `source` with `metadata` embedded to `target`.
     ///
     /// # Errors
@@ -156,14 +177,15 @@ pub trait Format: Send + Sync {
 }
 
 /// The supported formats, which detection chooses among.
+#[derive(Clone)]
 pub struct Registry {
-    formats: Vec<Box<dyn Format>>,
+    formats: Vec<&'static dyn Format>,
 }
 
 impl Default for Registry {
     fn default() -> Self {
         Self {
-            formats: vec![Box::new(epub::Epub), Box::new(pdf::Pdf)],
+            formats: vec![&epub::Epub, &pdf::Pdf],
         }
     }
 }
@@ -175,7 +197,7 @@ impl Registry {
     /// # Errors
     ///
     /// Returns [`FormatError::Io`] when the file cannot be read.
-    pub fn detect(&self, path: &Path) -> Result<Option<&dyn Format>, FormatError> {
+    pub fn detect(&self, path: &Path) -> Result<Option<&'static dyn Format>, FormatError> {
         let Some(extension) = path
             .extension()
             .and_then(|extension| extension.to_str())
@@ -187,7 +209,7 @@ impl Registry {
         File::open(path)
             .and_then(|file| file.take(HEAD_LENGTH).read_to_end(&mut head))
             .map_err(FormatError::io(path))?;
-        Ok(self.formats.iter().map(AsRef::as_ref).find(|format| {
+        Ok(self.formats.iter().copied().find(|format| {
             format.extensions().contains(&extension.as_str()) && format.has_magic(&head)
         }))
     }
@@ -222,7 +244,7 @@ fn parse_identifier(value: &str, scheme: Option<&str>) -> Option<Identifier> {
 
 /// The form `parse_identifier` reads back: `urn:isbn:` and `urn:issn:` for the schemes with a
 /// registered URN namespace, and `<scheme>:` for the others.
-fn format_identifier(identifier: &Identifier) -> String {
+pub(crate) fn format_identifier(identifier: &Identifier) -> String {
     let prefix = match identifier.scheme {
         IdentifierScheme::Isbn13 | IdentifierScheme::Isbn10 => "urn:isbn",
         IdentifierScheme::Issn => "urn:issn",

@@ -1,43 +1,65 @@
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
+
 /// A MARC relator code that names an agent's part in a work, an edition, or an item.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, sqlx::Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, sqlx::Type, Serialize, Deserialize, ToSchema)]
 pub enum Role {
     #[sqlx(rename = "aut")]
+    #[serde(rename = "aut")]
     Author,
     #[sqlx(rename = "att")]
+    #[serde(rename = "att")]
     AttributedName,
     #[sqlx(rename = "dub")]
+    #[serde(rename = "dub")]
     DubiousAuthor,
     #[sqlx(rename = "com")]
+    #[serde(rename = "com")]
     Compiler,
     #[sqlx(rename = "edc")]
+    #[serde(rename = "edc")]
     EditorOfCompilation,
     #[sqlx(rename = "edt")]
+    #[serde(rename = "edt")]
     Editor,
     #[sqlx(rename = "trl")]
+    #[serde(rename = "trl")]
     Translator,
     #[sqlx(rename = "abr")]
+    #[serde(rename = "abr")]
     Abridger,
     #[sqlx(rename = "win")]
+    #[serde(rename = "win")]
     WriterOfIntroduction,
     #[sqlx(rename = "wpr")]
+    #[serde(rename = "wpr")]
     WriterOfPreface,
     #[sqlx(rename = "wfw")]
+    #[serde(rename = "wfw")]
     WriterOfForeword,
     #[sqlx(rename = "waw")]
+    #[serde(rename = "waw")]
     WriterOfAfterword,
     #[sqlx(rename = "ill")]
+    #[serde(rename = "ill")]
     Illustrator,
     #[sqlx(rename = "pnc")]
+    #[serde(rename = "pnc")]
     Penciller,
     #[sqlx(rename = "ink")]
+    #[serde(rename = "ink")]
     Inker,
     #[sqlx(rename = "clr")]
+    #[serde(rename = "clr")]
     Colorist,
     #[sqlx(rename = "ltr")]
+    #[serde(rename = "ltr")]
     Letterer,
     #[sqlx(rename = "nrt")]
+    #[serde(rename = "nrt")]
     Narrator,
     #[sqlx(rename = "fmo")]
+    #[serde(rename = "fmo")]
     FormerOwner,
 }
 
@@ -99,6 +121,16 @@ impl Role {
             Self::Narrator => "nrt",
             Self::FormerOwner => "fmo",
         }
+    }
+
+    /// Whether the role belongs to a work rather than to an edition: author, compiler,
+    /// attributed name, and dubious author.
+    #[must_use]
+    pub fn is_work_level(self) -> bool {
+        matches!(
+            self,
+            Self::Author | Self::Compiler | Self::AttributedName | Self::DubiousAuthor
+        )
     }
 
     /// The role of a MARC relator code, compared without case.

@@ -1,14 +1,32 @@
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
+
 use super::contribution::Contribution;
 use super::subject::AssignmentSource;
 use crate::core::fields::FieldValues;
 
 /// The key of a stored work.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, sqlx::Type)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    PartialOrd,
+    Ord,
+    sqlx::Type,
+    Serialize,
+    Deserialize,
+    ToSchema,
+)]
 #[sqlx(transparent)]
+#[serde(transparent)]
 pub struct WorkId(pub i64);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, sqlx::Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, sqlx::Type, Serialize, Deserialize, ToSchema)]
 #[sqlx(rename_all = "snake_case")]
+#[serde(rename_all = "snake_case")]
 pub enum WorkType {
     Monograph,
     Serial,

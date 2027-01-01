@@ -6,6 +6,7 @@ pub mod editions;
 pub mod intake;
 pub mod items;
 pub mod kosync;
+pub mod publications;
 pub mod search;
 pub mod subjects;
 #[cfg(test)]
@@ -14,9 +15,10 @@ pub mod works;
 
 use std::path::{Path, PathBuf};
 
-use sqlx::SqlitePool;
 use sqlx::migrate::{MigrateError, Migrator};
+use sqlx::pool::PoolConnection;
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode};
+use sqlx::{Sqlite, SqlitePool};
 
 use crate::core::fields::FieldError;
 
@@ -97,6 +99,15 @@ pub async fn open(path: &Path, create: bool) -> Result<SqlitePool, Error> {
         })?;
     MIGRATOR.run(&pool).await?;
     Ok(pool)
+}
+
+/// A connection of the pool, for the repository functions that run several statements.
+///
+/// # Errors
+///
+/// Returns [`Error::Database`] when no connection can be opened.
+pub async fn acquire(pool: &SqlitePool) -> Result<PoolConnection<Sqlite>, Error> {
+    Ok(pool.acquire().await?)
 }
 
 /// Opens a migrated in-memory database on one connection, which every query shares.

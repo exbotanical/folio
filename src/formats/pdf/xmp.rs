@@ -2,6 +2,7 @@
 //! in the namespaces that calibre reads and writes.
 
 use std::fmt::Write as _;
+use std::ops::Range;
 
 use crate::core::model::edition::{Identifier, IdentifierScheme, Series};
 use crate::core::model::role::Role;
@@ -18,6 +19,22 @@ const PDFX: &str = "http://ns.adobe.com/pdfx/1.3/";
 const CALIBRE: &str = "http://calibre-ebook.com/xmp-namespace";
 const CALIBRE_SI: &str = "http://calibre-ebook.com/xmp-namespace-series-index";
 const PART: &str = "the XMP packet";
+
+/// The properties that folio reads or writes.
+const OWNED: [(&str, &str); 12] = [
+    (DC, "title"),
+    (DC, "creator"),
+    (DC, "subject"),
+    (DC, "language"),
+    (DC, "publisher"),
+    (DC, "date"),
+    (DC, "identifier"),
+    (PDF, "Keywords"),
+    (XMP, "Identifier"),
+    (PRISM, "isbn"),
+    (PDFX, "isbn"),
+    (CALIBRE, "series"),
+];
 
 /// The `rdf:Description` elements of a packet, which carry its properties.
 struct Descriptions<'a>(Vec<&'a Element>);
@@ -88,8 +105,18 @@ pub(super) fn read(packet: &str) -> Result<Metadata, FormatError> {
     })
 }
 
-/// A packet with the values of `metadata`, `title` as the joined title.
-pub(super) fn write(title: Option<&str>, metadata: &Metadata) -> String {
+/// The packet to store with the values of `metadata`, `title` as the joined title. When the
+/// file has a well-formed packet, every property that folio does not own is kept in it, and
+/// folio's properties are written in a new `rdf:Description`; otherwise the packet is new.
+pub(super) fn write(existing: Option<&str>, title: Option<&str>, metadata: &Metadata) -> String {
+    let description = description(title, metadata);
+    existing
+        .and_then(|packet| merged(packet, &description))
+        .unwrap_or_else(|| packet(&description))
+}
+
+/// An `rdf:Description` with the values of `metadata` and its own namespace declarations.
+fn description(title: Option<&str>, metadata: &Metadata) -> String {
     let mut properties = String::new();
     let mut property = |text: String| {
         properties.push_str("\n   ");
@@ -154,16 +181,87 @@ pub(super) fn write(title: Option<&str>, metadata: &Metadata) -> String {
         ));
     }
     format!(
+        r#"<rdf:Description rdf:about="" xmlns:rdf="{RDF}" xmlns:dc="{DC}" xmlns:pdf="{PDF}" xmlns:xmp="{XMP}" xmlns:xmpidq="{XMPIDQ}" xmlns:prism="{PRISM}" xmlns:calibre="{CALIBRE}" xmlns:calibreSI="{CALIBRE_SI}">{properties}
+  </rdf:Description>"#
+    )
+}
+
+/// A new packet that holds only `description`.
+fn packet(description: &str) -> String {
+    format!(
         r#"<?xpacket begin="{bom}" id="W5M0MpCehiHzreSzNTczkc9d"?>
 <x:xmpmeta xmlns:x="adobe:ns:meta/">
  <rdf:RDF xmlns:rdf="{RDF}">
-  <rdf:Description rdf:about="" xmlns:dc="{DC}" xmlns:pdf="{PDF}" xmlns:xmp="{XMP}" xmlns:xmpidq="{XMPIDQ}" xmlns:prism="{PRISM}" xmlns:calibre="{CALIBRE}" xmlns:calibreSI="{CALIBRE_SI}">{properties}
-  </rdf:Description>
+  {description}
  </rdf:RDF>
 </x:xmpmeta>
 <?xpacket end="w"?>"#,
         bom = '\u{feff}'
     )
+}
+
+/// The existing packet with the properties that folio owns removed from each of its
+/// descriptions and `description` appended to its `rdf:RDF`, or `None` when the packet is not
+/// well-formed or has no `rdf:RDF` element with content.
+fn merged(packet: &str, description: &str) -> Option<String> {
+    let root = xml::parse(packet).ok()?;
+    let rdf = root
+        .descendants()
+        .into_iter()
+        .find(|element| element.is(RDF, "RDF"))?;
+    let end_tag = rdf.span.start + packet[rdf.span.clone()].rfind("</")?;
+    let mut edits: Vec<(Range<usize>, String)> = Vec::new();
+    for existing in rdf.elements_named(RDF, "Description") {
+        edits.push((
+            existing.start_tag.clone(),
+            kept_start_tag(packet, existing)?,
+        ));
+        edits.extend(
+            existing
+                .elements()
+                .filter(|property| is_owned(property.namespace.as_deref(), &property.name))
+                .map(|property| (property.span.clone(), String::new())),
+        );
+    }
+    edits.push((end_tag..end_tag, format!("{description}\n ")));
+    edits.sort_by_key(|(range, _)| range.start);
+    let mut merged = String::with_capacity(packet.len() + description.len());
+    let mut copied = 0;
+    for (range, replacement) in edits {
+        merged.push_str(&packet[copied..range.start]);
+        merged.push_str(&replacement);
+        copied = range.end;
+    }
+    merged.push_str(&packet[copied..]);
+    Some(merged)
+}
+
+/// The start tag of a description without the properties that folio owns written as
+/// attributes.
+fn kept_start_tag(packet: &str, description: &Element) -> Option<String> {
+    let source = &packet[description.start_tag.clone()];
+    let mut resolved = description.attributes.iter();
+    let mut tag = format!("<{}", description.qname);
+    for (key, value) in xml::raw_attributes(source).ok()? {
+        let declaration = key == "xmlns" || key.starts_with("xmlns:");
+        if !declaration {
+            let attribute = resolved.next()?;
+            if is_owned(attribute.namespace.as_deref(), &attribute.name) {
+                continue;
+            }
+        }
+        let quote = if value.contains('"') { '\'' } else { '"' };
+        let _ = write!(tag, " {key}={quote}{value}{quote}");
+    }
+    tag.push_str(if source.ends_with("/>") { "/>" } else { ">" });
+    Some(tag)
+}
+
+/// Whether folio reads or writes the property, so that a write replaces it.
+fn is_owned(namespace: Option<&str>, name: &str) -> bool {
+    OWNED.iter().any(|(owned_namespace, owned_name)| {
+        namespace == Some(*owned_namespace) && name == *owned_name
+    })
 }
 
 /// An `xmp:Identifier` bag whose items carry their scheme in `xmpidq:Scheme`.
@@ -338,11 +436,11 @@ mod tests {
             ..Metadata::default()
         };
         assert_eq!(
-            read(&write(metadata.title.as_deref(), &metadata)).unwrap(),
+            read(&write(None, metadata.title.as_deref(), &metadata)).unwrap(),
             metadata
         );
         assert_eq!(
-            read(&write(None, &Metadata::default())).unwrap(),
+            read(&write(None, None, &Metadata::default())).unwrap(),
             Metadata::default()
         );
     }
@@ -357,6 +455,6 @@ mod tests {
             }],
             ..Metadata::default()
         };
-        assert_eq!(read(&write(None, &metadata)).unwrap().creators, []);
+        assert_eq!(read(&write(None, None, &metadata)).unwrap().creators, []);
     }
 }

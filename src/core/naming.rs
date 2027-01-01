@@ -37,6 +37,13 @@ pub struct FileName<'a> {
     pub extension: &'a str,
 }
 
+/// The forms of a name that the catalogue displays and files under.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NameForms {
+    pub display: String,
+    pub sort: String,
+}
+
 /// The `[naming]` options that shape a filename.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NamingOptions {
@@ -114,6 +121,67 @@ pub fn title_case(title: &str) -> String {
         }
     }
     cased.join(" ")
+}
+
+/// The natural-order and sort forms of a name written as an LC authorized access point, with
+/// its fuller forms in parentheses and its dates left out: `Spengler, Oswald, 1880-1936` has the
+/// display form `Oswald Spengler` and the sort form `Spengler, Oswald`, and `Snorri Sturluson,
+/// 1179?-1241` has `Snorri Sturluson` for both.
+#[must_use]
+pub fn name_forms(authorized: &str) -> NameForms {
+    let mut without_fuller = String::new();
+    let mut depth = 0_usize;
+    for c in authorized.chars() {
+        match c {
+            '(' => depth += 1,
+            ')' => depth = depth.saturating_sub(1),
+            _ if depth == 0 => without_fuller.push(c),
+            _ => {}
+        }
+    }
+    let mut segments: Vec<String> = without_fuller
+        .split(',')
+        .map(|segment| segment.split_whitespace().collect::<Vec<_>>().join(" "))
+        .filter(|segment| !segment.is_empty())
+        .collect();
+    while segments.len() > 1
+        && segments
+            .last()
+            .is_some_and(|segment| segment.chars().any(|c| c.is_ascii_digit()))
+    {
+        segments.pop();
+    }
+    let sort = segments.join(", ");
+    let display = match segments.as_slice() {
+        [surname, given] => format!("{given} {surname}"),
+        _ => sort.clone(),
+    };
+    NameForms { display, sort }
+}
+
+/// A name as a source gives it in the inverted form that RDA enters a person under when no
+/// authority record exists: the last word first, as in `Spengler, Oswald` for `Oswald
+/// Spengler`. A name that has a comma or a single word is kept as written.
+#[must_use]
+pub fn inverted(name: &str) -> String {
+    let words: Vec<&str> = name.split_whitespace().collect();
+    match words.split_last() {
+        Some((surname, given)) if !name.contains(',') && !given.is_empty() => {
+            format!("{surname}, {}", given.join(" "))
+        }
+        _ => words.join(" "),
+    }
+}
+
+/// The first run of digits in a part designation as a volume number, such as 1 for `v. 1`.
+#[must_use]
+pub fn volume_number(designation: &str) -> Option<u32> {
+    let digits: String = designation
+        .chars()
+        .skip_while(|c| !c.is_ascii_digit())
+        .take_while(char::is_ascii_digit)
+        .collect();
+    digits.parse().ok()
 }
 
 /// Derives a six-character item ID from 30 bits of `random`.
@@ -345,6 +413,82 @@ mod tests {
         ];
         for (input, expected) in cases {
             assert_eq!(title_case(input), expected, "{input:?}");
+        }
+    }
+
+    #[test]
+    fn name_forms_drop_dates_and_fuller_forms() {
+        let cases = [
+            (
+                "Spengler, Oswald, 1880-1936",
+                "Oswald Spengler",
+                "Spengler, Oswald",
+            ),
+            (
+                "Hughes, H. Stuart (Henry Stuart), 1916-1999",
+                "H. Stuart Hughes",
+                "Hughes, H. Stuart",
+            ),
+            (
+                "Atkinson, Charles Francis, 1880-",
+                "Charles Francis Atkinson",
+                "Atkinson, Charles Francis",
+            ),
+            (
+                "Snorri Sturluson, 1179?-1241",
+                "Snorri Sturluson",
+                "Snorri Sturluson",
+            ),
+            ("Homer", "Homer", "Homer"),
+            (
+                "Oxford University Press",
+                "Oxford University Press",
+                "Oxford University Press",
+            ),
+            ("1984", "1984", "1984"),
+            (
+                "Gregory, of Nyssa, Saint, approximately 335-approximately 394",
+                "Gregory, of Nyssa, Saint",
+                "Gregory, of Nyssa, Saint",
+            ),
+        ];
+        for (authorized, display, sort) in cases {
+            assert_eq!(
+                name_forms(authorized),
+                NameForms {
+                    display: display.into(),
+                    sort: sort.into()
+                },
+                "{authorized}"
+            );
+        }
+    }
+
+    #[test]
+    fn inverted_puts_the_last_word_first_unless_the_name_is_inverted() {
+        let cases = [
+            ("Oswald Spengler", "Spengler, Oswald"),
+            ("H.  Stuart Hughes", "Hughes, H. Stuart"),
+            ("Spengler, Oswald", "Spengler, Oswald"),
+            ("Homer", "Homer"),
+            ("", ""),
+        ];
+        for (name, expected) in cases {
+            assert_eq!(inverted(name), expected, "{name}");
+        }
+    }
+
+    #[test]
+    fn volume_numbers_are_the_first_digits_of_a_designation() {
+        let cases = [
+            ("v. 1", Some(1)),
+            ("Bd. 12", Some(12)),
+            ("v. 2, pt. 3", Some(2)),
+            ("no. 007", Some(7)),
+            ("supplement", None),
+        ];
+        for (designation, expected) in cases {
+            assert_eq!(volume_number(designation), expected, "{designation}");
         }
     }
 

@@ -7,13 +7,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use time::Date;
 use time::macros::format_description;
+use utoipa::ToSchema;
 
 /// The values of an entity's user fields, keyed by field name.
 pub type FieldValues = serde_json::Map<String, Value>;
 
 /// The entities a field can be defined on. `Item` covers every item and `Physical` only
 /// physical items.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum AppliesTo {
     Work,
@@ -66,7 +67,7 @@ pub struct FieldDefinition {
 }
 
 /// The type names of the configuration file's `type` key.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum FieldTypeName {
     Text,
@@ -79,7 +80,7 @@ pub enum FieldTypeName {
 }
 
 /// A `[[fields]]` entry of the configuration file.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FieldEntry {
     pub name: String,
