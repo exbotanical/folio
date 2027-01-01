@@ -3,10 +3,16 @@
 use crate::core::model::edition::{Classification, ClassificationScheme, Identifier, Series};
 use crate::core::model::role::Role;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+/// A metadata source, named in JSON as [`SourceName::as_str`] names it.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize, utoipa::ToSchema,
+)]
 pub enum SourceName {
+    #[serde(rename = "openlibrary")]
     OpenLibrary,
+    #[serde(rename = "loc")]
     Loc,
+    #[serde(rename = "wikidata")]
     Wikidata,
 }
 

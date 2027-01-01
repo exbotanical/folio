@@ -307,7 +307,18 @@ fn openapi_prints_the_document_of_every_api_route() {
         paths.iter().all(|path| path.starts_with("/api/")),
         "{paths:?}"
     );
-    assert_eq!(paths.len(), 31);
+    assert_eq!(paths.len(), 33);
+}
+
+#[test]
+fn the_committed_openapi_document_is_the_one_that_openapi_prints() {
+    let committed =
+        fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/web/openapi.json")).unwrap();
+    let printed = Fixture::new().stdout(&["openapi"]);
+    assert!(
+        printed == committed,
+        "web/openapi.json differs from the document; write it with `folio openapi > web/openapi.json`"
+    );
 }
 
 #[test]

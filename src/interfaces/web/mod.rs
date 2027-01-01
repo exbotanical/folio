@@ -1,7 +1,7 @@
 //! The HTTP server: the UI listener with the manager app, the API, OPDS, `KOReader` sync, and
-//! the archive files, and the capture listener with only the phone capture app and its two
-//! endpoints. Both listeners check the Host of every request and the Origin of every
-//! state-changing request.
+//! the archive files, and the capture listener with only the phone capture app, its two
+//! endpoints, and the copy fields it renders. Both listeners check the Host of every request
+//! and the Origin of every state-changing request.
 
 mod api;
 mod assets;
@@ -65,6 +65,7 @@ pub fn capture_router(intake: Arc<Intake>, listener: SocketAddr) -> Router {
             post(api::captures::create).layer(DefaultBodyLimit::max(api::captures::BODY_LIMIT)),
         )
         .route("/api/owned", get(api::captures::owned))
+        .route("/api/copy-fields", get(api::captures::copy_fields))
         .route("/health", get(health))
         .layer(guard::cross_origin())
         .layer(from_fn_with_state(allowed, guard::require_host))

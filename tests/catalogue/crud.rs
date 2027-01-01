@@ -792,3 +792,88 @@ async fn locations_form_a_tree_without_cycles() {
         )
     );
 }
+
+/// The key and source of each subject of a work view.
+fn subjects(view: &Value) -> Vec<(String, String)> {
+    view["subjects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|subject| {
+            (
+                subject["key"].as_str().unwrap().to_owned(),
+                subject["source"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn manual_subjects_are_set_beside_the_subjects_that_the_rules_assign() {
+    let archive = Archive::new("").await;
+    let author = created(
+        &archive,
+        "/api/agents",
+        agent("Spengler, Oswald, 1880-1936"),
+    )
+    .await;
+    let work = created(&archive, "/api/works", work("Decline", &author)).await;
+    created(
+        &archive,
+        "/api/editions",
+        json!({
+            "work": work["id"],
+            "title_proper": "The Decline of the West",
+            "classifications": [{"scheme": "lcc", "value": "CB83 .S63", "source": "loc"}],
+        }),
+    )
+    .await;
+    let uri = format!("/api/works/{}/subjects", work["id"]);
+    let set = |keys: Value| send_json(&archive, "PUT", &uri, json!({ "keys": keys }));
+    let (status, manual) = set(json!(["religion-myth"])).await;
+    let (_, read) = call(&archive, "GET", &format!("/api/works/{}", work["id"]), None).await;
+    let (_, taken_over) = set(json!(["philosophy/history-culture"])).await;
+    let (_, cleared) = set(json!([])).await;
+    let (unknown, _) = set(json!(["sonnets"])).await;
+    let (missing, _) = send_json(
+        &archive,
+        "PUT",
+        "/api/works/999/subjects",
+        json!({"keys": []}),
+    )
+    .await;
+    let pair = |key: &str, source: &str| (key.to_owned(), source.to_owned());
+    assert_eq!(
+        (
+            status,
+            subjects(&manual),
+            read["subjects"][0]["label"].clone(),
+            subjects(&taken_over),
+            subjects(&cleared),
+            unknown,
+            missing,
+        ),
+        (
+            StatusCode::OK,
+            vec![
+                pair("philosophy/history-culture", "rule"),
+                pair("history", "rule"),
+                pair("history/civilizations", "rule"),
+                pair("religion-myth", "manual"),
+            ],
+            json!("Philosophy of History & Culture"),
+            vec![
+                pair("philosophy/history-culture", "manual"),
+                pair("history", "rule"),
+                pair("history/civilizations", "rule"),
+            ],
+            vec![
+                pair("philosophy/history-culture", "rule"),
+                pair("history", "rule"),
+                pair("history/civilizations", "rule"),
+            ],
+            StatusCode::UNPROCESSABLE_ENTITY,
+            StatusCode::NOT_FOUND,
+        )
+    );
+}

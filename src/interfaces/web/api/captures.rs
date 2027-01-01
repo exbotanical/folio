@@ -6,6 +6,7 @@ use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
+use crate::core::fields::{AppliesTo, FieldEntry};
 use crate::core::model::edition::EditionId;
 use crate::core::report::report;
 use crate::intake::capture::{self, Capture, CaptureAck, Photo};
@@ -138,4 +139,24 @@ pub async fn owned(
             .collect(),
         cursor,
     }))
+}
+
+/// Lists the enabled fields of a physical copy, which the capture form renders: those that
+/// apply to every item and those that apply to physical items only.
+#[utoipa::path(
+    get,
+    path = "/api/copy-fields",
+    tag = "captures",
+    responses((status = OK, body = Vec<FieldEntry>))
+)]
+pub async fn copy_fields(State(state): State<AppState>) -> Json<Vec<FieldEntry>> {
+    let entries = state.intake.config.fields.to_entries();
+    Json(
+        entries
+            .into_iter()
+            .filter(|entry| {
+                entry.enabled && matches!(entry.applies_to, AppliesTo::Item | AppliesTo::Physical)
+            })
+            .collect(),
+    )
 }

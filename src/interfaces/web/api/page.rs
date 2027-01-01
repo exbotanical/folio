@@ -1,8 +1,6 @@
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
-use crate::store::Page;
-
 const DEFAULT_LIMIT: u32 = 50;
 const MAX_LIMIT: u32 = 200;
 
@@ -40,14 +38,4 @@ pub struct PageView<T> {
     /// The count of entries in the whole list.
     pub total: u32,
     pub entries: Vec<T>,
-}
-
-impl<T> PageView<T> {
-    /// The page with each stored entry converted by `view`.
-    pub fn of<S>(page: Page<S>, view: impl FnMut(S) -> T) -> Self {
-        Self {
-            total: page.total,
-            entries: page.entries.into_iter().map(view).collect(),
-        }
-    }
 }

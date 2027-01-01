@@ -3,7 +3,45 @@
 `folio` catalogues books, pamphlets, zines, articles, comics, and audiobooks in a SQLite
 database. It records each work, its editions, and the files and physical copies that carry
 them, names files by one standard, and sorts works into a configured subject tree and form
-vocabulary from their Library of Congress classifications.
+vocabulary from their Library of Congress classifications. It identifies new files and
+physical copies through Open Library, the Library of Congress, and Wikidata, and a person
+reviews each identification in a web app before folio files it. Books reach reading devices
+through OPDS and KOReader sync, and a phone app records physical copies by barcode and photo.
+
+## Install
+
+Each release publishes a static x86_64 Linux binary as
+`folio-vX.Y.Z-x86_64-unknown-linux-musl.tar.gz` with a `.sha256` file beside it:
+
+```bash
+sha256sum --check folio-vX.Y.Z-x86_64-unknown-linux-musl.tar.gz.sha256
+tar -xzf folio-vX.Y.Z-x86_64-unknown-linux-musl.tar.gz
+install -m 755 folio-vX.Y.Z-x86_64-unknown-linux-musl/folio ~/.local/bin/
+folio init
+```
+
+`folio init` writes the default configuration, with every default written out, and creates
+the archive root and the database.
+
+## Configuration
+
+Every command reads `folio/config.toml` in `$XDG_CONFIG_HOME` (default `~/.config`), or the
+file that `--config PATH` names. Each path is absolute or starts with `~/`.
+
+| Section | Keys and defaults |
+| --- | --- |
+| `[archive]` | `root`, the flat folder of the archive's files (`$XDG_DATA_HOME/folio/books`); `database` (`<root>/catalog.db`) |
+| `[intake]` | `inbox`, the folders that a scan reads (none); `captures`, the folder of capture photos (`$XDG_DATA_HOME/folio/captures`); `apply_threshold`, the score from 0 to 1 at which `folio import --apply` files the top candidate (`0.7`) |
+| `[server]` | `ui`, the listener of the manager app, the API, OPDS, and KOReader sync (`127.0.0.1:8350`); `capture`, the listener of the phone capture app (`127.0.0.1:8351`); `hosts`, the further names that a request's `Host` may carry, such as the address a reverse proxy serves under (none) |
+| `[sources]` | `user_agent_contact`, the email address that Open Library and Wikidata ask automated clients for (none); `openlibrary.enabled`, `loc.enabled`, `locnames.enabled`, `wikidata.enabled` (`true`) |
+| `[naming]` | `title_case`, Chicago title case for English titles in file names (`true`); `item_id`, the item ID at the end of each file name (`true`) |
+| `[[fields]]` | User fields, each with `name`, `applies_to` (`work`, `edition`, `item`, or `physical`), `type` (`text`, `integer`, `decimal`, `money`, `boolean`, `date`, or `enum` with `values`), and optional `label` and `enabled`; the defaults are the copy fields of a physical book, such as condition, binding, and price |
+| `[genres]` | `subjects`, the subject tree: each node has a `key` path such as `philosophy/ethics`, a `label`, and the `lcc` ranges and `lcsh` headings that place a work under it |
+| `[forms]` | `vocabulary`, the forms with the `lcgft` terms, `lcsh_subdivisions`, and `wikidata` genres that map to each; `monograph_fallback`, the form of a monograph that no mapping matches (`treatise`) |
+
+A `[[fields]]`, `[genres]`, or `[forms]` section in the file replaces the default list as a
+whole. After a change to the subject tree or the forms, `folio genres apply` sorts the stored
+works again without any lookup.
 
 ## Usage
 
@@ -26,12 +64,114 @@ folio genres apply    Re-evaluates the genre rules for every work from its store
                       classifications
 ```
 
-Both listeners bind `127.0.0.1` unless the configuration names another address. Each accepts
-only requests whose `Host` is a loopback name, its own address, or a name in `server.hosts`,
-such as the address a TLS reverse proxy serves the capture app under.
+Errors exit with status 1, and usage errors with status 2.
 
-Every command reads `folio/config.toml` in `$XDG_CONFIG_HOME` (default `~/.config`), or the
-file that `--config PATH` names. Errors exit with status 1, and usage errors with status 2.
+With the default listeners, `folio serve` serves these URLs:
+
+| URL | Contents |
+| --- | --- |
+| `http://127.0.0.1:8350/` | The manager app: the intake queue with the scan of the inbox folders, the review of each entry's candidates and draft, the entry of a physical copy by typed or scanned ISBN, and the configured fields, subjects, and forms |
+| `http://127.0.0.1:8350/api/openapi.json` | The OpenAPI document of the API under `/api` |
+| `http://127.0.0.1:8350/opds` | The OPDS 2.0 catalogue, with recent additions, subjects, authors, forms, and search |
+| `http://127.0.0.1:8350/kosync` | The KOReader sync server; KOReader's custom sync server setting takes this URL, with an account that `folio kosync add-user` created |
+| `http://127.0.0.1:8351/` | The phone capture app, for a TLS reverse proxy to forward to |
+
+Both listeners bind `127.0.0.1` unless the configuration names another address. Each accepts
+only requests whose `Host` is a loopback name, its own address, or a name in `server.hosts`.
+
+## The capture app on a phone
+
+The capture app runs in the phone's browser as an installed web app. It scans ISBN barcodes
+with the camera where the browser has `BarcodeDetector`, and accepts a typed ISBN in every
+browser. It stores each capture, with its cover and title page photos and copy fields, in the
+browser under its own UUID, and uploads the stored captures while it is open: at launch, when
+the phone comes online, and every 60 seconds while any wait. A capture leaves the phone only
+when folio acknowledges it, and folio records a resent capture once. The app also stores the
+list of owned ISBNs, so that it reports a book that is already owned while offline.
+
+Browsers give camera access and service workers only to pages served over HTTPS, so a TLS
+reverse proxy on the LAN serves the capture listener. The proxy requires a client
+certificate, so only a phone with a certificate from the phones' own authority reaches the
+capture endpoints. The capture listener serves the app's files, `POST /api/captures`,
+`GET /api/owned`, `GET /api/copy-fields`, and `/health`, and no route that changes the archive.
+
+The example below uses Caddy on a machine with the LAN address `192.0.2.10`.
+
+1. Create a certificate authority for the phones, and a certificate for each phone. Android
+   reports a wrong password for a PKCS#12 file in OpenSSL 3's default encryption, so the export
+   uses `-legacy`:
+
+   ```bash
+   openssl req -x509 -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 3650 \
+     -subj '/CN=folio capture clients' -keyout clients-ca.key -out clients-ca.pem
+   openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj '/CN=phone' \
+     -keyout phone.key -out phone.csr
+   openssl x509 -req -in phone.csr -CA clients-ca.pem -CAkey clients-ca.key -days 825 \
+     -out phone.crt
+   openssl pkcs12 -export -legacy -in phone.crt -inkey phone.key -out phone.p12
+   ```
+
+2. Configure Caddy in its JSON form. A TLS client sends no server name for an IP address, so
+   the connection policy has no SNI matcher, `default_sni` names the address, and
+   `strict_sni_host` is `false`: with client authentication, Caddy otherwise compares the
+   missing server name with the `Host` and answers 421. The server has one site and requires
+   a certificate on every connection, so turning the strict check off removes no protection.
+   The internal issuer signs the address's certificate.
+
+   ```json
+   {
+     "apps": {
+       "http": {
+         "servers": {
+           "folio-capture": {
+             "listen": ["192.0.2.10:443"],
+             "automatic_https": { "disable_redirects": true },
+             "strict_sni_host": false,
+             "tls_connection_policies": [
+               {
+                 "default_sni": "192.0.2.10",
+                 "client_authentication": {
+                   "mode": "require_and_verify",
+                   "ca": { "provider": "file", "pem_files": ["/etc/caddy/clients-ca.pem"] }
+                 }
+               }
+             ],
+             "routes": [
+               {
+                 "handle": [
+                   { "handler": "reverse_proxy", "upstreams": [{ "dial": "127.0.0.1:8351" }] }
+                 ]
+               }
+             ]
+           }
+         }
+       },
+       "tls": {
+         "certificates": { "automate": ["192.0.2.10"] },
+         "automation": {
+           "policies": [{ "subjects": ["192.0.2.10"], "issuers": [{ "module": "internal" }] }]
+         }
+       }
+     }
+   }
+   ```
+
+3. Add the address to folio's configuration, so that the capture listener accepts the `Host`
+   that the proxy passes on:
+
+   ```toml
+   [server]
+   hosts = ["192.0.2.10"]
+   ```
+
+4. On the phone, install the root certificate of Caddy's internal issuer
+   (`pki/authorities/local/root.crt` in Caddy's data directory) as a CA certificate, and
+   `phone.p12` as a user certificate. Open `https://192.0.2.10`, choose the certificate when
+   the browser asks for it, and install the app.
+
+The app asks the browser to keep its storage and shows a warning while the browser does not,
+because the browser may otherwise delete waiting captures when the phone runs short of space.
+Installing the app is one of the signals on which Chrome grants the request.
 
 ## Development
 
@@ -42,6 +182,22 @@ Prerequisites: Rust at the version in `rust-toolchain.toml`, Node.js at the vers
 scripts/check.bash
 ```
 
-`check.bash` installs, type-checks, lints, format-checks, tests, and builds the web apps in
+`check.bash` installs the web apps' packages, checks that the generated API client matches
+`web/openapi.json`, and type-checks, lints, format-checks, tests, and builds the web apps in
 `web/`, failing below 90% line coverage. It then checks the lock file, formatting, and lints,
-and runs the Rust tests, failing below 90% line coverage.
+and runs the Rust tests, failing below 90% line coverage. One of the Rust tests fails when
+`web/openapi.json` differs from the server's document.
+
+After a change to the API, regenerate the document and the client:
+
+```bash
+cargo run -- openapi > web/openapi.json
+npm --prefix web run generate
+```
+
+The browser tests run against builds of both apps and answer the API inside the browser:
+
+```bash
+npx --prefix web playwright install chromium
+npm --prefix web run test:e2e -- --workers=4
+```

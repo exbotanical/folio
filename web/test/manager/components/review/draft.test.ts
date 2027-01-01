@@ -1,0 +1,127 @@
+import { describe, expect, it } from 'vitest'
+
+import {
+  assembleDraft,
+  draftForm,
+  withCandidate,
+} from '../../../../src/manager/components/review/draft'
+import { candidate, draft, FIELDS } from '../../../support/data'
+
+import type { DraftForm } from '../../../../src/manager/components/review/draft'
+
+const FORM_KEYS = ['treatise', 'novel']
+
+function form(change: (value: DraftForm) => void = () => undefined): DraftForm {
+  const value = draftForm(draft('physical'), FIELDS)
+  change(value)
+  return value
+}
+
+describe('draftForm', () => {
+  it('reads the year, series, part, and user fields of the draft into text', () => {
+    const stored = draft('physical')
+    stored.edition.series = { title: 'Galaxy Books', number: '12' }
+    stored.edition.part = { designation: 'v. 1', title: 'Form and Actuality' }
+    stored.item.fields = { price: { amount: 1250, currency: 'USD' } }
+    const value = draftForm(stored, FIELDS)
+    expect([
+      value.year,
+      value.seriesTitle,
+      value.seriesNumber,
+      value.partDesignation,
+      value.partTitle,
+      value.fields.item.price,
+      Object.keys(value.fields.item),
+    ]).toEqual([
+      '1991',
+      'Galaxy Books',
+      '12',
+      'v. 1',
+      'Form and Actuality',
+      { text: '12.50', currency: 'USD' },
+      ['condition', 'price', 'signed', 'shelf'],
+    ])
+  })
+
+  it('leaves the stored draft unchanged when the form changes', () => {
+    const stored = draft()
+    draftForm(stored, FIELDS).workContributors.push({ name: 'Extra', role: 'aut' })
+    expect(stored.work.contributors).toHaveLength(1)
+  })
+})
+
+describe('assembleDraft', () => {
+  it('writes the form back into a draft, with empty text as no value', () => {
+    const value = form(change => {
+      change.draft.edition.subtitle = '  '
+      change.draft.edition.publisher = ' Knopf '
+      change.year = ''
+      change.seriesTitle = 'Galaxy Books'
+      change.identifiers.push({ scheme: 'lccn', value: ' ' })
+      change.fields.item = {
+        ...change.fields.item,
+        condition: { text: 'fine', currency: '' },
+        price: { text: '12.50', currency: 'usd' },
+      }
+      change.subjects = ['history']
+    })
+    const { draft: assembled, problems } = assembleDraft(value, FIELDS, FORM_KEYS)
+    expect({
+      problems,
+      subtitle: assembled.edition.subtitle,
+      publisher: assembled.edition.publisher,
+      year: assembled.edition.year,
+      series: assembled.edition.series,
+      part: assembled.edition.part,
+      identifiers: assembled.edition.identifiers?.length,
+      item: assembled.item.fields,
+      subjects: assembled.work.subjects,
+    }).toEqual({
+      problems: [],
+      subtitle: null,
+      publisher: 'Knopf',
+      year: null,
+      series: { title: 'Galaxy Books', number: null },
+      part: null,
+      identifiers: 1,
+      item: { condition: 'fine', price: { amount: 1250, currency: 'USD' } },
+      subjects: ['history'],
+    })
+  })
+
+  it.each<[string, (value: DraftForm) => void]>([
+    ['a year that is not a number', value => (value.year = 'nineteen')],
+    ['a series number without a series', value => (value.seriesNumber = '3')],
+    ['a part title without a designation', value => (value.partTitle = 'Perspectives')],
+    [
+      'an invalid user field',
+      value => (value.fields.item = { signed: { text: 'maybe', currency: '' } }),
+    ],
+    [
+      'a work role on the edition',
+      value => value.editionContributors.push({ name: 'Homer', role: 'aut' }),
+    ],
+    ['an unconfigured form', value => (value.draft.work.form = 'sonnet')],
+  ])('reports %s', (_, change) => {
+    expect(assembleDraft(form(change), FIELDS, FORM_KEYS).problems).toHaveLength(1)
+  })
+})
+
+describe('withCandidate', () => {
+  it('takes the work and edition of the candidate and keeps the item', () => {
+    const value = form(change => {
+      change.draft.item.notes = 'foxed'
+      change.fields.item = {
+        ...change.fields.item,
+        condition: { text: 'good', currency: '' },
+      }
+    })
+    const chosen = withCandidate(value, candidate('Der Untergang', 0.5).draft, FIELDS)
+    expect([
+      chosen.draft.edition.title_proper,
+      chosen.draft.item.kind,
+      chosen.draft.item.notes,
+      chosen.fields.item.condition,
+    ]).toEqual(['Der Untergang', 'physical', 'foxed', { text: 'good', currency: '' }])
+  })
+})

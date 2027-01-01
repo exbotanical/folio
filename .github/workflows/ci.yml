@@ -33,3 +33,21 @@ jobs:
 
       - name: Check
         run: scripts/check.bash
+
+  web-e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: web/.nvmrc
+
+      - name: Install the web apps' packages and browser
+        run: |
+          npm --prefix web ci
+          npx --prefix web playwright install --with-deps chromium
+
+      # The suite runs against builds of both apps and answers their API through page.route.
+      - name: Web end-to-end
+        run: npm --prefix web run test:e2e

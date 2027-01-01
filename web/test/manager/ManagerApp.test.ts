@@ -1,10 +1,35 @@
-import { mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 
-import ManagerApp from '../../src/manager/ManagerApp.vue'
+import { FakeApi, json } from '../support/api'
+import { mountManager, settle } from '../support/manager'
+
+afterEach(() => {
+  document.body.innerHTML = ''
+})
 
 describe('ManagerApp', () => {
-  it('renders the page heading', () => {
-    expect(mount(ManagerApp).get('h1').text()).toBe('folio')
+  it('links to each view and opens the intake queue at the root', async () => {
+    new FakeApi().on('GET', '/api/intake', () => json([])).install()
+    const { wrapper, router } = await mountManager('/')
+    expect({
+      links: wrapper.findAll('nav a').map(link => link.text()),
+      path: router.currentRoute.value.path,
+      current: wrapper.get('nav a[aria-current="page"]').text(),
+    }).toEqual({
+      links: ['Intake', 'Add physical item', 'Settings'],
+      path: '/intake',
+      current: 'Intake',
+    })
+  })
+
+  it('moves the focus to the heading of the view it navigates to and titles the page', async () => {
+    new FakeApi().on('GET', '/api/settings/fields', () => json([])).install()
+    const { router } = await mountManager('/physical')
+    await router.push('/settings')
+    await settle()
+    expect([document.activeElement?.textContent, document.title]).toEqual([
+      'Settings',
+      'Settings · folio',
+    ])
   })
 })

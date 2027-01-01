@@ -138,7 +138,7 @@ async fn an_invalid_upload_is_refused_and_records_nothing() {
 #[tokio::test]
 async fn the_capture_listener_serves_only_the_capture_app_and_its_endpoints() {
     let archive = Archive::new("").await;
-    let served = ["/", "/health", "/api/owned"];
+    let served = ["/", "/health", "/api/owned", "/api/copy-fields"];
     let absent = [
         "/api/intake",
         "/api/intake/1",
@@ -385,5 +385,35 @@ async fn a_capture_photo_is_served_by_entry_and_index() {
     assert_eq!(
         send(archive.capture(), on_capture).await.0,
         StatusCode::NOT_FOUND
+    );
+}
+
+#[tokio::test]
+async fn the_capture_listener_lists_the_enabled_fields_of_a_physical_copy() {
+    let archive = Archive::new(
+        "[[fields]]\nname = \"shelf_mark\"\napplies_to = \"item\"\ntype = \"text\"\n\n\
+         [[fields]]\nname = \"reading_notes\"\napplies_to = \"work\"\ntype = \"text\"\n\n\
+         [[fields]]\nname = \"condition\"\napplies_to = \"physical\"\ntype = \"enum\"\n\
+         values = [\"fine\", \"good\"]\n\n\
+         [[fields]]\nname = \"provenance\"\napplies_to = \"physical\"\ntype = \"text\"\n\
+         enabled = false",
+    )
+    .await;
+    let request = request("GET", "/api/copy-fields")
+        .body(Body::empty())
+        .unwrap();
+    let (status, _, body) = send(archive.capture(), request).await;
+    let names: Vec<Value> = json(&body)
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["name"].clone())
+        .collect();
+    assert_eq!(
+        (status, names),
+        (
+            StatusCode::OK,
+            vec![json!("shelf_mark"), json!("condition")]
+        )
     );
 }

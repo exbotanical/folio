@@ -13,7 +13,7 @@ use crate::core::model::role::Role;
 use crate::core::model::work::WorkType;
 use crate::core::naming;
 use crate::formats::{Creator, Metadata, WriteBlock};
-use crate::sources::{Contributor, year};
+use crate::sources::{Contributor, SourceName, year};
 
 /// What an intake entry proposes to file.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
@@ -88,6 +88,9 @@ impl FileFacts {
 pub struct ScoredCandidate {
     pub score: CandidateScore,
     pub draft: Draft,
+    /// The sources that described the candidate, in order of precedence.
+    #[serde(default)]
+    pub sources: Vec<SourceName>,
 }
 
 /// The components of a score, each from 0 to 1, and their weighted total.
@@ -405,6 +408,7 @@ mod tests {
                 }],
                 ..EditionRecord::default()
             },
+            sources: vec![SourceName::Loc],
         };
         let draft = Draft::from_candidate(&candidate, ItemDraft::new(ItemKind::File));
         assert_eq!(
@@ -455,6 +459,7 @@ mod tests {
                     title: edition_title.map(String::from),
                     ..EditionRecord::default()
                 },
+                sources: vec![],
             };
             let draft = Draft::from_candidate(&candidate, ItemDraft::new(ItemKind::File));
             assert_eq!(
@@ -521,6 +526,7 @@ mod tests {
                     year: 0.0,
                 },
                 draft: draft.clone(),
+                sources: vec![SourceName::Loc, SourceName::OpenLibrary],
             }],
             draft,
             write_block: Some(WriteBlock::Signed),

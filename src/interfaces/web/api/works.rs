@@ -1,16 +1,17 @@
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sqlx::SqliteConnection;
 use utoipa::ToSchema;
 
 use super::page::{ListQuery, PageView};
 use super::rules::{check_form, check_roles, deletion};
+use crate::core::model::subject::WorkSubject;
 use crate::core::model::work::{Work, WorkId};
 use crate::interfaces::web::AppState;
 use crate::interfaces::web::error::{ApiError, ErrorBody};
-use crate::store::{self, works};
+use crate::store::{self, subjects, works};
 
 /// A stored work.
 #[derive(Debug, Serialize, ToSchema)]
@@ -18,6 +19,15 @@ pub struct WorkView {
     pub id: WorkId,
     #[serde(flatten)]
     pub work: Work,
+    /// The subjects in tree order, assigned by the genre rules or by hand.
+    pub subjects: Vec<WorkSubject>,
+}
+
+/// The subjects that a person assigns to a work.
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct ManualSubjects {
+    /// The keys of configured subject nodes.
+    pub keys: Vec<String>,
 }
 
 /// Lists the works in order of preferred title.
@@ -39,7 +49,16 @@ pub async fn list(
         query.limit(),
     )
     .await?;
-    Ok(Json(PageView::of(page, |(id, work)| WorkView { id, work })))
+    let mut conn = store::acquire(&state.intake.pool).await?;
+    let mut entries = Vec::with_capacity(page.entries.len());
+    for (id, work) in page.entries {
+        let subjects = subjects::of_work(&mut *conn, id).await?;
+        entries.push(WorkView { id, work, subjects });
+    }
+    Ok(Json(PageView {
+        total: page.total,
+        entries,
+    }))
 }
 
 #[utoipa::path(
@@ -128,6 +147,33 @@ pub async fn delete(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// Replaces the subjects assigned to the work by hand, then re-evaluates the genre rules for it,
+/// which assign the subjects that its classifications match.
+#[utoipa::path(
+    put,
+    path = "/api/works/{id}/subjects",
+    tag = "catalogue",
+    params(("id" = i64, Path, description = "The work's id")),
+    request_body = ManualSubjects,
+    responses(
+        (status = OK, body = WorkView),
+        (status = NOT_FOUND, body = ErrorBody),
+        (status = UNPROCESSABLE_ENTITY, body = ErrorBody, description = "A key is not a configured subject"),
+    )
+)]
+pub async fn set_subjects(
+    State(state): State<AppState>,
+    Path(id): Path<WorkId>,
+    Json(manual): Json<ManualSubjects>,
+) -> Result<Json<WorkView>, ApiError> {
+    let config = &state.intake.config;
+    let mut conn = store::acquire(&state.intake.pool).await?;
+    view(&mut conn, id).await?;
+    subjects::replace_manual_assignments(&mut conn, id, &manual.keys).await?;
+    subjects::apply_rules(&mut conn, &config.genres, &config.forms, id).await?;
+    Ok(Json(view(&mut conn, id).await?))
+}
+
 fn check(state: &AppState, work: &Work) -> Result<(), ApiError> {
     check_roles(&work.contributions, true)?;
     check_form(
@@ -137,8 +183,9 @@ fn check(state: &AppState, work: &Work) -> Result<(), ApiError> {
 }
 
 async fn view(conn: &mut SqliteConnection, id: WorkId) -> Result<WorkView, ApiError> {
-    let work = works::get(conn, id)
+    let work = works::get(&mut *conn, id)
         .await?
         .ok_or_else(|| ApiError::not_found("the work"))?;
-    Ok(WorkView { id, work })
+    let subjects = subjects::of_work(&mut *conn, id).await?;
+    Ok(WorkView { id, work, subjects })
 }

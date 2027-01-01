@@ -1,0 +1,84 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import { RouterLink } from 'vue-router'
+
+import { messageOf } from '../../../api/client'
+import { useIdentify } from '../../queries/intake'
+
+import { entryTitle, isOpen, originText, percent, statusLabel } from './describe'
+import EntryNotes from './EntryNotes.vue'
+import EntryPhotos from './EntryPhotos.vue'
+
+import type { IntakeEntryView } from '../../../api/generated/types.gen'
+
+const props = defineProps<{ entry: IntakeEntryView }>()
+
+const identify = useIdentify()
+const title = computed(() => entryTitle(props.entry))
+const topScore = computed(() => props.entry.proposal?.candidates?.[0]?.score.total)
+const reviewable = computed(() => isOpen(props.entry) && props.entry.status !== 'pending')
+</script>
+
+<template>
+  <article
+    class="entry panel"
+    :aria-labelledby="`entry-${entry.id}-title`"
+    data-test="entry"
+  >
+    <header class="entry-header">
+      <h3 :id="`entry-${entry.id}-title`">{{ title }}</h3>
+      <span class="badge" :data-status="entry.status">{{
+        statusLabel(entry.status)
+      }}</span>
+    </header>
+    <p class="muted">
+      {{ originText(entry) }}
+      <template v-if="topScore !== undefined">
+        · top candidate {{ percent(topScore) }}</template
+      >
+    </p>
+    <EntryNotes :entry="entry" />
+    <EntryPhotos :entry="entry" />
+    <div v-if="isOpen(entry)" class="actions">
+      <button
+        type="button"
+        :disabled="identify.isLoading.value"
+        :aria-label="`Identify ${title}`"
+        @click="identify.mutate(entry.id)"
+      >
+        {{ identify.isLoading.value ? 'Identifying…' : 'Identify' }}
+      </button>
+      <RouterLink
+        v-if="reviewable"
+        :to="`/intake/${entry.id}`"
+        :aria-label="`Review ${title}`"
+      >
+        Review
+      </RouterLink>
+    </div>
+    <p v-if="identify.error.value" class="error" role="alert">
+      {{ messageOf(identify.error.value) }}
+    </p>
+  </article>
+</template>
+
+<style scoped>
+.entry-header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  align-items: baseline;
+}
+
+.entry-header h3 {
+  margin: 0;
+}
+
+.entry p {
+  margin: 0.25rem 0;
+}
+
+.actions {
+  margin-top: 0.5rem;
+}
+</style>

@@ -296,6 +296,7 @@ async fn propose(
         .map(|(candidate, score)| ScoredCandidate {
             score: (*score).into(),
             draft: Draft::from_candidate(candidate, item.clone()),
+            sources: candidate.sources.clone(),
         })
         .collect();
     let draft = candidates

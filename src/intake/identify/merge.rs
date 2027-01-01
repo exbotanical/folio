@@ -29,9 +29,12 @@ pub fn merge(records: &[SourceRecord]) -> Option<Candidate> {
     }
     let works: Vec<&WorkRecord> = ordered.iter().map(|record| &record.work).collect();
     let editions: Vec<&EditionRecord> = ordered.iter().map(|record| &record.edition).collect();
+    let mut sources: Vec<SourceName> = ordered.iter().map(|record| record.source).collect();
+    sources.dedup();
     Some(Candidate {
         work: merge_work(&works),
         edition: merge_edition(&editions),
+        sources,
     })
 }
 
@@ -375,6 +378,19 @@ mod tests {
                 ("Lattimore, Richmond", Some(Role::Editor), None),
                 ("Richmond Lattimore", Some(Role::Translator), None),
             ]
+        );
+    }
+
+    #[test]
+    fn a_candidate_names_each_source_of_its_records_once_in_order_of_precedence() {
+        let records = [
+            SourceRecord::new(SourceName::OpenLibrary),
+            SourceRecord::new(SourceName::Loc),
+            SourceRecord::new(SourceName::OpenLibrary),
+        ];
+        assert_eq!(
+            merge(&records).unwrap().sources,
+            [SourceName::Loc, SourceName::OpenLibrary]
         );
     }
 

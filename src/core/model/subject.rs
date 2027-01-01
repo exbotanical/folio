@@ -12,9 +12,10 @@ pub enum AssignmentSource {
 }
 
 /// A node of the configured subject tree assigned to a work.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 pub struct WorkSubject {
     pub key: String,
+    pub label: String,
     pub source: AssignmentSource,
 }
 

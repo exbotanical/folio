@@ -27,6 +27,7 @@ struct SubjectRow {
 #[derive(FromRow)]
 struct WorkSubjectRow {
     subject_key: String,
+    label: String,
     source: AssignmentSource,
 }
 
@@ -103,19 +104,23 @@ pub async fn list(pool: &SqlitePool) -> Result<Vec<Subject>, Error> {
 /// # Errors
 ///
 /// Returns [`Error::Database`] when a query fails.
-pub async fn of_work(pool: &SqlitePool, work: WorkId) -> Result<Vec<WorkSubject>, Error> {
+pub async fn of_work<'c>(
+    db: impl Executor<'c, Database = Sqlite>,
+    work: WorkId,
+) -> Result<Vec<WorkSubject>, Error> {
     let rows = sqlx::query_as::<_, WorkSubjectRow>(
-        "SELECT subject_key, source FROM work_subjects \
+        "SELECT subject_key, label, source FROM work_subjects \
          JOIN subjects ON subjects.key = work_subjects.subject_key \
          WHERE work_id = ? ORDER BY subjects.position",
     )
     .bind(work)
-    .fetch_all(pool)
+    .fetch_all(db)
     .await?;
     Ok(rows
         .into_iter()
         .map(|row| WorkSubject {
             key: row.subject_key,
+            label: row.label,
             source: row.source,
         })
         .collect())
@@ -182,6 +187,30 @@ pub async fn replace_rule_assignments(
         .execute(&mut *tx)
         .await
         .map_err(Error::constraint(ENTITY))?;
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Replaces the work's manual assignments with `keys`. A key that the rules assigned becomes a
+/// manual assignment; the other rule assignments are kept.
+///
+/// # Errors
+///
+/// Returns [`Error::BrokenReference`] when the work or a subject does not exist, and
+/// [`Error::Database`] when a query fails; nothing changes in either case.
+pub async fn replace_manual_assignments(
+    conn: &mut SqliteConnection,
+    work: WorkId,
+    keys: &[String],
+) -> Result<(), Error> {
+    let mut tx = conn.begin().await?;
+    sqlx::query("DELETE FROM work_subjects WHERE work_id = ? AND source = 'manual'")
+        .bind(work)
+        .execute(&mut *tx)
+        .await?;
+    for key in keys {
+        assign(&mut *tx, work, key).await?;
     }
     tx.commit().await?;
     Ok(())
@@ -265,9 +294,10 @@ mod tests {
         }
     }
 
-    fn assigned(key: &str, source: AssignmentSource) -> WorkSubject {
+    fn assigned(key: &str, label: &str, source: AssignmentSource) -> WorkSubject {
         WorkSubject {
             key: key.into(),
+            label: label.into(),
             source,
         }
     }
@@ -337,9 +367,9 @@ mod tests {
         assert_eq!(
             of_work(&pool, id).await.unwrap(),
             [
-                assigned("religion", AssignmentSource::Manual),
-                assigned("religion/norse", AssignmentSource::Rule),
-                assigned("poetry", AssignmentSource::Manual),
+                assigned("religion", "Religion", AssignmentSource::Manual),
+                assigned("religion/norse", "Norse", AssignmentSource::Rule),
+                assigned("poetry", "Poetry", AssignmentSource::Manual),
             ]
         );
 
@@ -349,7 +379,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             of_work(&pool, id).await.unwrap(),
-            [assigned("religion", AssignmentSource::Manual)]
+            [assigned("religion", "Religion", AssignmentSource::Manual)]
         );
     }
 
@@ -373,5 +403,44 @@ mod tests {
             replace_rule_assignments(&mut pool.acquire().await.unwrap(), id, &["missing"]).await,
             Err(Error::BrokenReference { .. })
         ));
+    }
+
+    #[tokio::test]
+    async fn replacing_manual_assignments_keeps_the_other_rule_assignments() {
+        let pool = memory().await;
+        let tree = genres(&[
+            ("religion", "Religion"),
+            ("religion/norse", "Norse"),
+            ("poetry", "Poetry"),
+        ]);
+        sync(&pool, &tree).await.unwrap();
+        let id = work(&pool).await;
+        let mut conn = pool.acquire().await.unwrap();
+        replace_rule_assignments(&mut conn, id, &["religion/norse", "poetry"])
+            .await
+            .unwrap();
+        assign(&mut *conn, id, "religion").await.unwrap();
+
+        let keys = ["poetry".to_owned()];
+        replace_manual_assignments(&mut conn, id, &keys)
+            .await
+            .unwrap();
+        let replaced = of_work(&mut *conn, id).await.unwrap();
+        let missing = ["religion".to_owned(), "missing".to_owned()];
+        let refused = replace_manual_assignments(&mut conn, id, &missing).await;
+        assert!(matches!(refused, Err(Error::BrokenReference { .. })));
+        assert_eq!(
+            (replaced, of_work(&mut *conn, id).await.unwrap()),
+            (
+                vec![
+                    assigned("religion/norse", "Norse", AssignmentSource::Rule),
+                    assigned("poetry", "Poetry", AssignmentSource::Manual),
+                ],
+                vec![
+                    assigned("religion/norse", "Norse", AssignmentSource::Rule),
+                    assigned("poetry", "Poetry", AssignmentSource::Manual),
+                ],
+            )
+        );
     }
 }

@@ -14,15 +14,24 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "test": "vitest run --coverage"
+    "test": "vitest run --coverage",
+    "generate": "openapi-ts",
+    "test:e2e": "npm run build && playwright test"
   },
   "dependencies": {
-    "vue": "^3.5.48"
+    "@pinia/colada": "^2.0.4",
+    "pinia": "^4.1.1",
+    "reka-ui": "^2.13.2",
+    "vue": "^3.5.49",
+    "vue-router": "^5.7.7"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@eslint/compat": "^2.1.1",
     "@exbotanical/eslint-config": "^3.0.0",
     "@exbotanical/prettier-config": "^4.0.0",
+    "@hey-api/openapi-ts": "0.99.0",
+    "@playwright/test": "^1.66.1",
     "@types/node": "^26.6.12",
     "@vitejs/plugin-vue": "^6.1.2",
     "@vitest/coverage-v8": "^5.1.2",
@@ -31,6 +40,7 @@
     "eslint": "^10.17.0",
     "eslint-plugin-vue": "^10.14.0",
     "eslint-processor-vue-blocks": "^2.0.0",
+    "fake-indexeddb": "^6.2.9",
     "happy-dom": "^21.0.4",
     "prettier": "^3.10.3",
     "typescript": "~6.0.3",

@@ -1,0 +1,4346 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "folio",
+    "description": "The catalogue API: the catalogue, the intake queue, captures, search, and settings",
+    "license": {
+      "name": "MIT",
+      "identifier": "MIT"
+    },
+    "version": "0.1.0"
+  },
+  "paths": {
+    "/api/agents": {
+      "get": {
+        "tags": [
+          "catalogue"
+        ],
+        "summary": "Lists the agents in order of sort name. A query lists the contributors of the works whose\ncontributors' names it matches.",
+        "operationId": "list",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Lists only the entries of the works whose titles, edition titles, or contributors' names\ncontain every word as a word prefix.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "The count of entries to skip; 0 when absent.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "The most entries to return, at most 200; 50 when absent.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageView_AgentView"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "catalogue"
+        ],
+        "summary": "Stores an agent with its aliases.",
+        "operationId": "create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Agent"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentView"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another agent has the LC URI or Wikidata ID, or an alias repeats",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/agents/{id}": {
+      "get": {
+        "tags": [
+          "catalogue"
+        ],
+        "operationId": "get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The agent's id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentView"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "catalogue"
+        ],
+        "summary": "Replaces an agent's names, identifiers, and aliases.",
+        "operationId": "update",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The agent's id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Agent"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentView"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another agent has the LC URI or Wikidata ID, or an alias repeats",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "catalogue"
+        ],
+        "summary": "Deletes an agent that no work or edition names, with its aliases and links.",
+        "operationId": "delete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The agent's id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A work or edition names the agent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/agents/{id}/links/{other}": {
+      "put": {
+        "tags": [
+          "catalogue"
+        ],
+        "summary": "Records that two agents are identities of one person.",
+        "operationId": "link",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The agent's id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "other",
+            "in": "path",
+            "description": "The linked agent's id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentView"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Either agent does not exist",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The agents are the same",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "catalogue"
+        ],
+        "summary": "Removes the link between two agents.",
+        "operationId": "unlink",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The agent's id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "other",
+            "in": "path",
+            "description": "The linked agent's id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentView"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/captures": {
+      "post": {
+        "tags": [
+          "captures"
+        ],
+        "summary": "Records a capture from the phone app and starts its identification, which the response\ndoes not wait for. An upload whose UUID is already stored returns the same acknowledgement,\nrecords nothing, and retries the identification of a capture that is still pending.",
+        "operationId": "create",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/CaptureUpload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaptureAck"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The upload has no valid capture part",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "A photo is not an accepted image type",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/copy-fields": {
+      "get": {
+        "tags": [
+          "captures"
+        ],
+        "summary": "Lists the enabled fields of a physical copy, which the capture form renders: those that\napply to every item and those that apply to physical items only.",
+        "operationId": "copy_fields",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FieldEntry"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/editions": {
+      "get": {
+        "tags": [
+          "catalogue"
+        ],
+        "summary": "Lists the editions in order of title, without the title's non-filing characters.",
+        "operationId": "list",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Lists only the entries of the works whose titles, edition titles, or contributors' names\ncontain every word as a word prefix.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "The count of entries to skip; 0 when absent.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "The most entries to return, at most 200; 50 when absent.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageView_EditionView"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "catalogue"
+        ],
+        "summary": "Stores an edition of a work. Its contributions have every role but the work's.",
+        "operationId": "create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Edition"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EditionView"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "An identifier repeats",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A role, user field, contributor, or the work is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/editions/{id}": {
+      "get": {
+        "tags": [
+          "catalogue"
+        ],
+        "operationId": "get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The edition's id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EditionView"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "catalogue"
+        ],
+        "summary": "Replaces an edition's values, identifiers, contributions, and classifications; its parts are\nkept.",
+        "operationId": "update",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The edition's id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Edition"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EditionView"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "An identifier repeats",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A role, user field, contributor, or the work is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "catalogue"
+        ],
+        "summary": "Deletes an edition that no item carries, with its parts.",
+        "operationId": "delete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The edition's id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "An item carries the edition",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/editions/{id}/parts": {
+      "post": {
+        "tags": [
+          "catalogue"
+        ],
+        "summary": "Appends a volume or issue to an edition.",
+        "operationId": "add_part",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The edition's id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Part"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EditionView"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/editions/{id}/parts/{part}": {
+      "delete": {
+        "tags": [
+          "catalogue"
+        ],
+        "summary": "Deletes a volume or issue of an edition that no item carries.",
+        "operationId": "remove_part",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The edition's id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "part",
+            "in": "path",
+            "description": "The part's id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "An item carries the part",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/intake": {
+      "get": {
+        "tags": [
+          "intake"
+        ],
+        "summary": "Lists the intake entries, oldest first.",
+        "operationId": "list",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "description": "Lists only the entries with this status.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/IntakeStatus"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/IntakeEntryView"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/intake/physical": {
+      "post": {
+        "tags": [
+          "intake"
+        ],
+        "summary": "Records a physical copy by ISBN and identifies it.",
+        "operationId": "physical",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhysicalEntry"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntakeEntryView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The ISBN is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/intake/scan": {
+      "post": {
+        "tags": [
+          "intake"
+        ],
+        "summary": "Records the new files of the configured inbox folders as pending entries.",
+        "operationId": "scan",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Scanned"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/intake/{id}": {
+      "get": {
+        "tags": [
+          "intake"
+        ],
+        "operationId": "get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The entry's id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntakeEntryView"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/intake/{id}/apply": {
+      "post": {
+        "tags": [
+          "intake"
+        ],
+        "summary": "Files the entry's draft in the catalogue and, for an inbox file, in the archive.",
+        "operationId": "apply",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The entry's id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Applied"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The entry is not identified or reviewed, or the file name is taken",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The draft cannot be filed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/intake/{id}/draft": {
+      "put": {
+        "tags": [
+          "intake"
+        ],
+        "summary": "Replaces the draft of the entry's proposal.",
+        "operationId": "edit",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The entry's id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Draft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntakeEntryView"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The entry is applied or rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/intake/{id}/identify": {
+      "post": {
+        "tags": [
+          "intake"
+        ],
+        "summary": "Looks the entry up in the sources and stores a proposal with ranked candidates.",
+        "operationId": "identify",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The entry's id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntakeEntryView"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The entry is applied or rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/intake/{id}/photos/{index}": {
+      "get": {
+        "tags": [
+          "intake"
+        ],
+        "summary": "Returns a photo of a capture, with the image type it was stored as.",
+        "operationId": "photo",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The entry's id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "index",
+            "in": "path",
+            "description": "The photo's position among the entry's photos, from 0",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoBytes"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The entry has no photo at the index",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/intake/{id}/reject": {
+      "post": {
+        "tags": [
+          "intake"
+        ],
+        "summary": "Rejects the entry, leaving its file or photos in place.",
+        "operationId": "reject",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The entry's id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntakeEntryView"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The entry is applied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/items": {
+      "get": {
+        "tags": [
+          "catalogue"
+        ],
+        "summary": "Lists the items in the order they were stored.",
+        "operationId": "list",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Lists only the entries of the works whose titles, edition titles, or contributors' names\ncontain every word as a word prefix.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "The count of entries to skip; 0 when absent.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "The most entries to return, at most 200; 50 when absent.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageView_ItemView"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "catalogue"
+        ],
+        "summary": "Stores an item of an edition under a new short ID, with the user fields of its kind.",
+        "operationId": "create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ItemInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A user field, the edition, the part, or the location is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/items/{item}": {
+      "get": {
+        "tags": [
+          "catalogue"
+        ],
+        "operationId": "get",
+        "parameters": [
+          {
+            "name": "item",
+            "in": "path",
+            "description": "The item's ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemView"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "catalogue"
+        ],
+        "summary": "Replaces an item's values and its location.",
+        "operationId": "update",
+        "parameters": [
+          {
+            "name": "item",
+            "in": "path",
+            "description": "The item's ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ItemInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemView"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A user field, the edition, the part, or the location is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "catalogue"
+        ],
+        "summary": "Deletes an item with its file record, location, and loans; the archive file stays.",
+        "operationId": "delete",
+        "parameters": [
+          {
+            "name": "item",
+            "in": "path",
+            "description": "The item's ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/items/{item}/loans": {
+      "post": {
+        "tags": [
+          "catalogue"
+        ],
+        "summary": "Lends an item that is not on loan.",
+        "operationId": "lend",
+        "parameters": [
+          {
+            "name": "item",
+            "in": "path",
+            "description": "The item's ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LendRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemView"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The item is on loan",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/items/{item}/progress": {
+      "get": {
+        "tags": [
+          "catalogue"
+        ],
+        "summary": "Lists each sync account's latest position in the item's file, matched by the file's\n`KOReader` partial MD5.",
+        "operationId": "progress",
+        "parameters": [
+          {
+            "name": "item",
+            "in": "path",
+            "description": "The item's ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ReadingProgress"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No file item has the ID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/loans/{id}/return": {
+      "post": {
+        "tags": [
+          "catalogue"
+        ],
+        "summary": "Closes an open loan.",
+        "operationId": "close",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The loan's id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReturnRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoanView"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No open loan has the id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The return date precedes the loan date",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/locations": {
+      "get": {
+        "tags": [
+          "catalogue"
+        ],
+        "summary": "Lists the location tree, each parent before its children.",
+        "operationId": "list",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LocationView"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "catalogue"
+        ],
+        "summary": "Stores a location under its parent, or at the top of the tree.",
+        "operationId": "create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Location"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocationView"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The parent has a location of the name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The parent does not exist",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/locations/{id}": {
+      "get": {
+        "tags": [
+          "catalogue"
+        ],
+        "operationId": "get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The location's id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocationView"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "catalogue"
+        ],
+        "summary": "Renames a location or moves it under another parent.",
+        "operationId": "update",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The location's id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Location"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocationView"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The parent has a location of the name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The parent does not exist, or is the location or one of its descendants",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "catalogue"
+        ],
+        "summary": "Deletes a location that holds no items and no other locations.",
+        "operationId": "delete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The location's id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The location holds items or locations",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/owned": {
+      "get": {
+        "tags": [
+          "captures"
+        ],
+        "summary": "Lists the ISBNs and titles of the owned editions whose copies changed after the cursor.",
+        "operationId": "owned",
+        "parameters": [
+          {
+            "name": "since",
+            "in": "query",
+            "description": "The cursor of the previous response; 0 or absent lists from the start.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnedPage"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/search": {
+      "get": {
+        "tags": [
+          "catalogue"
+        ],
+        "summary": "Finds works by their titles, their editions' titles, and their contributors' names.",
+        "operationId": "search",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "The words to find, each as the prefix of a word in a title or a contributor's name.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "The most works to return, at most 200; 50 when absent.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SearchHit"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/settings/fields": {
+      "get": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Lists the configured user fields.",
+        "operationId": "fields",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FieldEntry"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/settings/forms": {
+      "get": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Returns the configured form vocabulary with its mappings.",
+        "operationId": "forms",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FormsEntry"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/settings/genres": {
+      "get": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Returns the configured subject tree with its seed rules.",
+        "operationId": "genres",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenresEntry"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/works": {
+      "get": {
+        "tags": [
+          "catalogue"
+        ],
+        "summary": "Lists the works in order of preferred title.",
+        "operationId": "list",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Lists only the entries of the works whose titles, edition titles, or contributors' names\ncontain every word as a word prefix.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "The count of entries to skip; 0 when absent.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "The most entries to return, at most 200; 50 when absent.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageView_WorkView"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "catalogue"
+        ],
+        "summary": "Stores a work. Its contributions have work roles and its form is a configured one.",
+        "operationId": "create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Work"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A role, form, user field, contributor, or related work is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/works/{id}": {
+      "get": {
+        "tags": [
+          "catalogue"
+        ],
+        "operationId": "get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The work's id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkView"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "catalogue"
+        ],
+        "summary": "Replaces a work's values, titles, contributions, and relations.",
+        "operationId": "update",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The work's id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Work"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkView"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A role, form, user field, contributor, or related work is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "catalogue"
+        ],
+        "summary": "Deletes a work that has no editions and that no other work relates to.",
+        "operationId": "delete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The work's id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The work has editions or another work relates to it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/works/{id}/subjects": {
+      "put": {
+        "tags": [
+          "catalogue"
+        ],
+        "summary": "Replaces the subjects assigned to the work by hand, then re-evaluates the genre rules for it,\nwhich assign the subjects that its classifications match.",
+        "operationId": "set_subjects",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The work's id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ManualSubjects"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkView"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A key is not a configured subject",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Agent": {
+        "type": "object",
+        "description": "A person, family, or corporate body, named as the LC Name Authority File names it.",
+        "required": [
+          "authorized_name",
+          "display_name",
+          "sort_name"
+        ],
+        "properties": {
+          "aliases": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Variant names, which search matches."
+          },
+          "authorized_name": {
+            "type": "string",
+            "description": "The authorized access point, such as `Spengler, Oswald, 1880-1936`."
+          },
+          "display_name": {
+            "type": "string",
+            "description": "The natural-order form, such as `Oswald Spengler`."
+          },
+          "lc_uri": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "original_script_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sort_name": {
+            "type": "string",
+            "description": "The inverted form without dates that filenames use, such as `Spengler, Oswald`."
+          },
+          "wikidata_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "AgentId": {
+        "type": "integer",
+        "format": "int64",
+        "description": "The key of a stored agent."
+      },
+      "AgentView": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Agent"
+          },
+          {
+            "type": "object",
+            "required": [
+              "id",
+              "links"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/components/schemas/AgentId"
+              },
+              "links": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/AgentId"
+                },
+                "description": "The linked identities, such as the legal name of a pseudonym, in order of id."
+              }
+            }
+          }
+        ],
+        "description": "A stored agent with the agents that are other identities of the same person."
+      },
+      "Applied": {
+        "type": "object",
+        "description": "What an apply filed.",
+        "required": [
+          "entry",
+          "work",
+          "edition",
+          "item",
+          "source_removed"
+        ],
+        "properties": {
+          "edition": {
+            "$ref": "#/components/schemas/EditionId"
+          },
+          "entry": {
+            "$ref": "#/components/schemas/IntakeId"
+          },
+          "file": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name of the file in the archive root; a physical item has none."
+          },
+          "item": {
+            "$ref": "#/components/schemas/ItemId"
+          },
+          "source_removed": {
+            "type": "boolean",
+            "description": "Whether the source file was removed after the catalogue recorded its copy."
+          },
+          "work": {
+            "$ref": "#/components/schemas/WorkId"
+          },
+          "write_block": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WriteBlock",
+                "description": "Why the file was filed without its metadata written."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "AppliesTo": {
+        "type": "string",
+        "description": "The entities a field can be defined on. `Item` covers every item and `Physical` only\nphysical items.",
+        "enum": [
+          "work",
+          "edition",
+          "item",
+          "physical"
+        ]
+      },
+      "AssignmentSource": {
+        "type": "string",
+        "description": "Whether the genre rules or a person assigned a subject or a form. Re-evaluating the rules\nreplaces only rule assignments.",
+        "enum": [
+          "rule",
+          "manual"
+        ]
+      },
+      "CandidateScore": {
+        "type": "object",
+        "description": "The components of a score, each from 0 to 1, and their weighted total.",
+        "required": [
+          "total",
+          "identifier",
+          "title",
+          "creators",
+          "year"
+        ],
+        "properties": {
+          "creators": {
+            "type": "number",
+            "format": "double"
+          },
+          "identifier": {
+            "type": "number",
+            "format": "double"
+          },
+          "title": {
+            "type": "number",
+            "format": "double"
+          },
+          "total": {
+            "type": "number",
+            "format": "double"
+          },
+          "year": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
+      "Capture": {
+        "type": "object",
+        "description": "The fields of a capture as the client sends them.",
+        "required": [
+          "uuid"
+        ],
+        "properties": {
+          "fields": {
+            "type": "object",
+            "description": "The values of the copy fields."
+          },
+          "isbn": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The ISBN that the barcode or the person gave."
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "uuid": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The key that the client generates for the capture."
+          }
+        }
+      },
+      "CaptureAck": {
+        "type": "object",
+        "description": "The acknowledgement of a capture, the same for every upload of one UUID.",
+        "required": [
+          "uuid",
+          "entry"
+        ],
+        "properties": {
+          "entry": {
+            "$ref": "#/components/schemas/IntakeId"
+          },
+          "uuid": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "CaptureUpload": {
+        "type": "object",
+        "description": "The parts of a capture upload: one `capture` part and any number of `photo` parts.",
+        "required": [
+          "capture",
+          "photo"
+        ],
+        "properties": {
+          "capture": {
+            "$ref": "#/components/schemas/Capture",
+            "description": "The capture's fields as JSON."
+          },
+          "photo": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "binary"
+            },
+            "description": "The photos, each with its image type."
+          }
+        }
+      },
+      "Classification": {
+        "type": "object",
+        "description": "A classification value that a source assigned, which the genre rules read.",
+        "required": [
+          "scheme",
+          "value"
+        ],
+        "properties": {
+          "scheme": {
+            "$ref": "#/components/schemas/ClassificationScheme"
+          },
+          "source": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The source the value came from, such as `loc` or `openlibrary`."
+          },
+          "value": {
+            "type": "string"
+          }
+        }
+      },
+      "ClassificationScheme": {
+        "type": "string",
+        "enum": [
+          "lcc",
+          "lcsh",
+          "lcgft",
+          "ddc",
+          "wikidata_genre"
+        ]
+      },
+      "Contribution": {
+        "type": "object",
+        "description": "An agent's part in a work or an edition.",
+        "required": [
+          "agent",
+          "role"
+        ],
+        "properties": {
+          "agent": {
+            "$ref": "#/components/schemas/AgentId"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          }
+        }
+      },
+      "ContributorDraft": {
+        "type": "object",
+        "description": "A person or body to match to a stored agent, or to store as a new one.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "authorized_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The LC authorized access point, such as `Spengler, Oswald, 1880-1936`."
+          },
+          "lc_uri": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "description": "The name as the source or the file gives it."
+          },
+          "role": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Role"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "wikidata_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "Draft": {
+        "type": "object",
+        "description": "A catalogue entry before it is filed: the work, the edition, and the item.",
+        "required": [
+          "work",
+          "edition",
+          "item"
+        ],
+        "properties": {
+          "edition": {
+            "$ref": "#/components/schemas/EditionDraft"
+          },
+          "item": {
+            "$ref": "#/components/schemas/ItemDraft"
+          },
+          "work": {
+            "$ref": "#/components/schemas/WorkDraft"
+          }
+        }
+      },
+      "Edition": {
+        "type": "object",
+        "description": "A published expression of a work: its title as printed, its publication, and its\ncontributors.",
+        "required": [
+          "work",
+          "title_proper"
+        ],
+        "properties": {
+          "classifications": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Classification"
+            },
+            "description": "The classifications in the order the source gave them."
+          },
+          "contributions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Contribution"
+            },
+            "description": "The contributions in order of position; their roles are every role but the work's."
+          },
+          "cover_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The URL of a cover image, such as one that Open Library serves."
+          },
+          "edition_statement": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fields": {
+            "type": "object"
+          },
+          "identifiers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Identifier"
+            }
+          },
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "non_filing": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The count of leading characters that sorting skips, such as 4 for `The `.",
+            "minimum": 0
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "place": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "publisher": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "series_number": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "series_title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "subtitle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title_proper": {
+            "type": "string"
+          },
+          "translated_from": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "work": {
+            "$ref": "#/components/schemas/WorkId"
+          },
+          "year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "EditionDraft": {
+        "type": "object",
+        "required": [
+          "title_proper"
+        ],
+        "properties": {
+          "classifications": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Classification"
+            }
+          },
+          "contributors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ContributorDraft"
+            },
+            "description": "The edition's contributors, whose roles are every role but the work's."
+          },
+          "cover_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The URL of a cover image, such as one that Open Library serves."
+          },
+          "edition_statement": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fields": {
+            "type": "object"
+          },
+          "identifiers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Identifier"
+            }
+          },
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "non_filing": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The count of leading characters that sorting skips.",
+            "minimum": 0
+          },
+          "part": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Part",
+                "description": "The volume or issue that the item carries."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "place": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "publisher": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "series": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Series"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "subtitle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title_proper": {
+            "type": "string",
+            "description": "The title as printed, in the source's case."
+          },
+          "translated_from": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "EditionId": {
+        "type": "integer",
+        "format": "int64",
+        "description": "The key of a stored edition."
+      },
+      "EditionView": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Edition"
+          },
+          {
+            "type": "object",
+            "required": [
+              "id",
+              "parts"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/components/schemas/EditionId"
+              },
+              "parts": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/PartView"
+                },
+                "description": "The volumes or issues in order."
+              }
+            }
+          }
+        ],
+        "description": "A stored edition with its volumes or issues."
+      },
+      "EntrySource": {
+        "type": "string",
+        "description": "Where an intake entry came from.",
+        "enum": [
+          "inbox",
+          "capture"
+        ]
+      },
+      "ErrorBody": {
+        "type": "object",
+        "description": "The body of every error response of the API.",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "string",
+            "description": "The error and its causes."
+          }
+        }
+      },
+      "FieldEntry": {
+        "type": "object",
+        "description": "A `[[fields]]` entry of the configuration file.",
+        "required": [
+          "name",
+          "applies_to",
+          "type"
+        ],
+        "properties": {
+          "applies_to": {
+            "$ref": "#/components/schemas/AppliesTo"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "$ref": "#/components/schemas/FieldTypeName"
+          },
+          "values": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "FieldTypeName": {
+        "type": "string",
+        "description": "The type names of the configuration file's `type` key.",
+        "enum": [
+          "text",
+          "integer",
+          "decimal",
+          "money",
+          "boolean",
+          "date",
+          "enum"
+        ]
+      },
+      "FileFacts": {
+        "type": "object",
+        "description": "The metadata embedded in an inbox file and the ISBNs found in it.",
+        "required": [
+          "format",
+          "creators",
+          "identifiers",
+          "isbns"
+        ],
+        "properties": {
+          "creators": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The names of the creators and contributors in the order the file lists them."
+          },
+          "date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "format": {
+            "type": "string",
+            "description": "The format name, such as `epub`."
+          },
+          "identifiers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Identifier"
+            }
+          },
+          "isbns": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The valid ISBN-13s from the metadata, the file name, or the text."
+          },
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "publisher": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "subtitle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "Form": {
+        "type": "object",
+        "description": "A work's form: a key of the configured form vocabulary, and whether the genre rules or a\nperson chose it.",
+        "required": [
+          "key",
+          "source"
+        ],
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/AssignmentSource"
+          }
+        }
+      },
+      "FormEntry": {
+        "type": "object",
+        "description": "A `[[forms.vocabulary]]` entry with the terms that map to it.",
+        "required": [
+          "key",
+          "label"
+        ],
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "lcgft": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "lcsh_subdivisions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "wikidata": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "FormsEntry": {
+        "type": "object",
+        "description": "The `[forms]` table of the configuration file.",
+        "required": [
+          "monograph_fallback",
+          "vocabulary"
+        ],
+        "properties": {
+          "monograph_fallback": {
+            "type": "string",
+            "description": "The form of a monograph that no mapping matches."
+          },
+          "vocabulary": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FormEntry"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "GenresEntry": {
+        "type": "object",
+        "description": "The `[genres]` table of the configuration file.",
+        "required": [
+          "subjects"
+        ],
+        "properties": {
+          "subjects": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SubjectEntry"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "Identifier": {
+        "type": "object",
+        "required": [
+          "scheme",
+          "value"
+        ],
+        "properties": {
+          "scheme": {
+            "$ref": "#/components/schemas/IdentifierScheme"
+          },
+          "value": {
+            "type": "string"
+          }
+        }
+      },
+      "IdentifierScheme": {
+        "type": "string",
+        "enum": [
+          "isbn13",
+          "isbn10",
+          "lccn",
+          "oclc",
+          "olid",
+          "doi",
+          "issn"
+        ]
+      },
+      "IntakeEntryView": {
+        "type": "object",
+        "description": "An intake entry with its proposal.",
+        "required": [
+          "id",
+          "source",
+          "photos",
+          "status",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "capture": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Capture",
+                "description": "The fields of a capture."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the last identification failed."
+          },
+          "id": {
+            "$ref": "#/components/schemas/IntakeId"
+          },
+          "path": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The path of an inbox file."
+          },
+          "photos": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The stored paths of a capture's photos, relative to the capture folder."
+          },
+          "proposal": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Proposal"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source": {
+            "$ref": "#/components/schemas/EntrySource"
+          },
+          "status": {
+            "$ref": "#/components/schemas/IntakeStatus"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "IntakeId": {
+        "type": "integer",
+        "format": "int64",
+        "description": "The key of a stored intake entry."
+      },
+      "IntakeStatus": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "identified",
+          "review",
+          "applied",
+          "rejected"
+        ]
+      },
+      "Item": {
+        "type": "object",
+        "description": "One copy of an edition, or of one part of it: a file in the archive or a physical copy.",
+        "required": [
+          "edition",
+          "kind"
+        ],
+        "properties": {
+          "edition": {
+            "$ref": "#/components/schemas/EditionId"
+          },
+          "fields": {
+            "type": "object"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ItemKind"
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "part": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PartId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "ItemDraft": {
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "fields": {
+            "type": "object"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ItemKind"
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "ItemFile": {
+        "type": "object",
+        "description": "The file of a file item.",
+        "required": [
+          "path",
+          "format",
+          "byte_size",
+          "sha256",
+          "partial_md5"
+        ],
+        "properties": {
+          "byte_size": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "format": {
+            "type": "string"
+          },
+          "partial_md5": {
+            "type": "string",
+            "description": "The MD5 digest of the sampled blocks that `KOReader` identifies a document by."
+          },
+          "path": {
+            "type": "string",
+            "description": "The path relative to the archive root."
+          },
+          "sha256": {
+            "type": "string"
+          }
+        }
+      },
+      "ItemId": {
+        "type": "string",
+        "description": "The short stable key of an item, which its filename carries."
+      },
+      "ItemInput": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Item"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "location": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/LocationId"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "description": "An item's values and the location that shelves it."
+      },
+      "ItemKind": {
+        "type": "string",
+        "enum": [
+          "file",
+          "physical"
+        ]
+      },
+      "ItemView": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Item"
+          },
+          {
+            "type": "object",
+            "required": [
+              "id",
+              "loans",
+              "created_at",
+              "updated_at"
+            ],
+            "properties": {
+              "created_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "file": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ItemFile",
+                    "description": "The archive file of a file item."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "id": {
+                "$ref": "#/components/schemas/ItemId"
+              },
+              "loans": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/LoanView"
+                },
+                "description": "The loans, oldest first."
+              },
+              "location": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/LocationId"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "updated_at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          }
+        ],
+        "description": "A stored item with its file, its location, and its loans."
+      },
+      "LendRequest": {
+        "type": "object",
+        "description": "A loan of an item to a borrower. Dates are written `YYYY-MM-DD`.",
+        "required": [
+          "borrower",
+          "loaned_at"
+        ],
+        "properties": {
+          "borrower": {
+            "type": "string"
+          },
+          "due_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "loaned_at": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      },
+      "Loan": {
+        "type": "object",
+        "description": "A loan of a physical item to a borrower; it is open until it has a return date. Dates are\nwritten `YYYY-MM-DD`.",
+        "required": [
+          "item",
+          "borrower",
+          "loaned_at"
+        ],
+        "properties": {
+          "borrower": {
+            "type": "string"
+          },
+          "due_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "item": {
+            "$ref": "#/components/schemas/ItemId"
+          },
+          "loaned_at": {
+            "type": "string",
+            "format": "date"
+          },
+          "returned_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          }
+        }
+      },
+      "LoanId": {
+        "type": "integer",
+        "format": "int64",
+        "description": "The key of a stored loan."
+      },
+      "LoanView": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Loan"
+          },
+          {
+            "type": "object",
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/components/schemas/LoanId"
+              }
+            }
+          }
+        ],
+        "description": "A stored loan."
+      },
+      "Location": {
+        "type": "object",
+        "description": "A place that holds physical items, nested under its parent, such as a shelf in a bookcase.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "parent": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LocationId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "LocationId": {
+        "type": "integer",
+        "format": "int64",
+        "description": "The key of a stored location."
+      },
+      "LocationView": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Location"
+          },
+          {
+            "type": "object",
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/components/schemas/LocationId"
+              }
+            }
+          }
+        ],
+        "description": "A stored location."
+      },
+      "ManualSubjects": {
+        "type": "object",
+        "description": "The subjects that a person assigns to a work.",
+        "required": [
+          "keys"
+        ],
+        "properties": {
+          "keys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The keys of configured subject nodes."
+          }
+        }
+      },
+      "OwnedEntry": {
+        "type": "object",
+        "required": [
+          "edition",
+          "title",
+          "isbns"
+        ],
+        "properties": {
+          "edition": {
+            "$ref": "#/components/schemas/EditionId"
+          },
+          "isbns": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "OwnedPage": {
+        "type": "object",
+        "description": "The owned editions that changed after a cursor.",
+        "required": [
+          "entries",
+          "cursor"
+        ],
+        "properties": {
+          "cursor": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The cursor for the next request, which lists what changes after this response."
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OwnedEntry"
+            }
+          }
+        }
+      },
+      "PageView_AgentView": {
+        "type": "object",
+        "description": "One page of a list.",
+        "required": [
+          "total",
+          "entries"
+        ],
+        "properties": {
+          "entries": {
+            "type": "array",
+            "items": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Agent"
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "links"
+                  ],
+                  "properties": {
+                    "id": {
+                      "$ref": "#/components/schemas/AgentId"
+                    },
+                    "links": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/AgentId"
+                      },
+                      "description": "The linked identities, such as the legal name of a pseudonym, in order of id."
+                    }
+                  }
+                }
+              ],
+              "description": "A stored agent with the agents that are other identities of the same person."
+            }
+          },
+          "total": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The count of entries in the whole list.",
+            "minimum": 0
+          }
+        }
+      },
+      "PageView_EditionView": {
+        "type": "object",
+        "description": "One page of a list.",
+        "required": [
+          "total",
+          "entries"
+        ],
+        "properties": {
+          "entries": {
+            "type": "array",
+            "items": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Edition"
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "parts"
+                  ],
+                  "properties": {
+                    "id": {
+                      "$ref": "#/components/schemas/EditionId"
+                    },
+                    "parts": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/PartView"
+                      },
+                      "description": "The volumes or issues in order."
+                    }
+                  }
+                }
+              ],
+              "description": "A stored edition with its volumes or issues."
+            }
+          },
+          "total": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The count of entries in the whole list.",
+            "minimum": 0
+          }
+        }
+      },
+      "PageView_ItemView": {
+        "type": "object",
+        "description": "One page of a list.",
+        "required": [
+          "total",
+          "entries"
+        ],
+        "properties": {
+          "entries": {
+            "type": "array",
+            "items": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Item"
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "loans",
+                    "created_at",
+                    "updated_at"
+                  ],
+                  "properties": {
+                    "created_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "file": {
+                      "oneOf": [
+                        {
+                          "$ref": "#/components/schemas/ItemFile",
+                          "description": "The archive file of a file item."
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "id": {
+                      "$ref": "#/components/schemas/ItemId"
+                    },
+                    "loans": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/LoanView"
+                      },
+                      "description": "The loans, oldest first."
+                    },
+                    "location": {
+                      "oneOf": [
+                        {
+                          "$ref": "#/components/schemas/LocationId"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "updated_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
+                }
+              ],
+              "description": "A stored item with its file, its location, and its loans."
+            }
+          },
+          "total": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The count of entries in the whole list.",
+            "minimum": 0
+          }
+        }
+      },
+      "PageView_WorkView": {
+        "type": "object",
+        "description": "One page of a list.",
+        "required": [
+          "total",
+          "entries"
+        ],
+        "properties": {
+          "entries": {
+            "type": "array",
+            "items": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Work"
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "subjects"
+                  ],
+                  "properties": {
+                    "id": {
+                      "$ref": "#/components/schemas/WorkId"
+                    },
+                    "subjects": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/WorkSubject"
+                      },
+                      "description": "The subjects in tree order, assigned by the genre rules or by hand."
+                    }
+                  }
+                }
+              ],
+              "description": "A stored work."
+            }
+          },
+          "total": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The count of entries in the whole list.",
+            "minimum": 0
+          }
+        }
+      },
+      "Part": {
+        "type": "object",
+        "description": "A volume or issue of an edition, such as `v. 1`.",
+        "required": [
+          "designation"
+        ],
+        "properties": {
+          "designation": {
+            "type": "string"
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "PartId": {
+        "type": "integer",
+        "format": "int64",
+        "description": "The key of a stored volume or issue of an edition."
+      },
+      "PartView": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Part"
+          },
+          {
+            "type": "object",
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/components/schemas/PartId"
+              }
+            }
+          }
+        ]
+      },
+      "PhotoBytes": {
+        "type": "string",
+        "format": "binary",
+        "description": "The bytes of a photo."
+      },
+      "PhysicalEntry": {
+        "type": "object",
+        "description": "A physical copy that the manager enters by ISBN.",
+        "required": [
+          "isbn"
+        ],
+        "properties": {
+          "fields": {
+            "type": "object"
+          },
+          "isbn": {
+            "type": "string",
+            "description": "The ISBN, typed or read by a barcode scanner."
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "Proposal": {
+        "type": "object",
+        "description": "What an intake entry proposes to file.",
+        "required": [
+          "draft"
+        ],
+        "properties": {
+          "candidates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScoredCandidate"
+            },
+            "description": "The candidates that the sources returned, the highest score first."
+          },
+          "draft": {
+            "$ref": "#/components/schemas/Draft",
+            "description": "The entry that apply files: the top candidate, or the file's embedded metadata when no\nsource returned one, as edited."
+          },
+          "file": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FileFacts",
+                "description": "What the file of an inbox entry embeds; a capture has none."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lookup_errors": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The lookups that failed, each as the error and its causes."
+          },
+          "write_block": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WriteBlock",
+                "description": "Why apply files the file without writing metadata into it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "ReadingProgress": {
+        "type": "object",
+        "description": "A sync account's latest position in an item's file.",
+        "required": [
+          "username",
+          "progress",
+          "percentage",
+          "device",
+          "timestamp"
+        ],
+        "properties": {
+          "device": {
+            "type": "string"
+          },
+          "percentage": {
+            "type": "number",
+            "format": "double"
+          },
+          "progress": {
+            "type": "string",
+            "description": "`KOReader`'s position string."
+          },
+          "timestamp": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Seconds since the Unix epoch."
+          },
+          "username": {
+            "type": "string"
+          }
+        }
+      },
+      "RelationKind": {
+        "type": "string",
+        "enum": [
+          "translation_of",
+          "free_translation_of",
+          "adaptation_of",
+          "contains"
+        ]
+      },
+      "ReturnRequest": {
+        "type": "object",
+        "description": "The return of a lent item.",
+        "required": [
+          "returned_at"
+        ],
+        "properties": {
+          "returned_at": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      },
+      "Role": {
+        "type": "string",
+        "description": "A MARC relator code that names an agent's part in a work, an edition, or an item.",
+        "enum": [
+          "aut",
+          "att",
+          "dub",
+          "com",
+          "edc",
+          "edt",
+          "trl",
+          "abr",
+          "win",
+          "wpr",
+          "wfw",
+          "waw",
+          "ill",
+          "pnc",
+          "ink",
+          "clr",
+          "ltr",
+          "nrt",
+          "fmo"
+        ]
+      },
+      "Scanned": {
+        "type": "object",
+        "description": "The entries that a scan recorded.",
+        "required": [
+          "entries"
+        ],
+        "properties": {
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IntakeId"
+            }
+          }
+        }
+      },
+      "ScoredCandidate": {
+        "type": "object",
+        "description": "A candidate with its score against the file.",
+        "required": [
+          "score",
+          "draft"
+        ],
+        "properties": {
+          "draft": {
+            "$ref": "#/components/schemas/Draft"
+          },
+          "score": {
+            "$ref": "#/components/schemas/CandidateScore"
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SourceName"
+            },
+            "description": "The sources that described the candidate, in order of precedence."
+          }
+        }
+      },
+      "SearchHit": {
+        "type": "object",
+        "description": "A work that a search found.",
+        "required": [
+          "work",
+          "preferred_title",
+          "work_type"
+        ],
+        "properties": {
+          "first_published": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "form": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "preferred_title": {
+            "type": "string"
+          },
+          "work": {
+            "$ref": "#/components/schemas/WorkId"
+          },
+          "work_type": {
+            "$ref": "#/components/schemas/WorkType"
+          }
+        }
+      },
+      "Series": {
+        "type": "object",
+        "description": "A series that an edition belongs to, with the edition's number in it as printed.",
+        "required": [
+          "title"
+        ],
+        "properties": {
+          "number": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "SourceName": {
+        "type": "string",
+        "description": "A metadata source, named in JSON as [`SourceName::as_str`] names it.",
+        "enum": [
+          "openlibrary",
+          "loc",
+          "wikidata"
+        ]
+      },
+      "SubjectEntry": {
+        "type": "object",
+        "description": "A `[[genres.subjects]]` entry. The key is a path of segments separated by `/`, and the\nparent of a key is the entry before it in the list whose key is the path without its last\nsegment.",
+        "required": [
+          "key",
+          "label"
+        ],
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "lcc": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "lcsh": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "Work": {
+        "type": "object",
+        "description": "The intellectual content common to every edition of it.",
+        "required": [
+          "preferred_title",
+          "work_type"
+        ],
+        "properties": {
+          "contributions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Contribution"
+            },
+            "description": "The contributions in order of position; their roles are `aut`, `com`, `att`, or `dub`."
+          },
+          "fields": {
+            "type": "object"
+          },
+          "first_published": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The first publication as the source states it, such as `1918-1922`."
+          },
+          "form": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Form"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "original_language": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "preferred_title": {
+            "type": "string",
+            "description": "The preferred title in the original language, without its initial article."
+          },
+          "relations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkRelation"
+            },
+            "description": "The relations in order of position, which orders the works that an anthology contains."
+          },
+          "titles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkTitle"
+            }
+          },
+          "work_type": {
+            "$ref": "#/components/schemas/WorkType"
+          }
+        }
+      },
+      "WorkDraft": {
+        "type": "object",
+        "required": [
+          "preferred_title",
+          "work_type"
+        ],
+        "properties": {
+          "contributors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ContributorDraft"
+            },
+            "description": "The work's contributors, whose roles are `aut`, `com`, `att`, or `dub`."
+          },
+          "fields": {
+            "type": "object"
+          },
+          "first_published": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "form": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A form key chosen by hand; the genre rules choose the form when it is absent."
+          },
+          "original_language": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "preferred_title": {
+            "type": "string",
+            "description": "The preferred title in the original language, without its initial article."
+          },
+          "subjects": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Subject keys assigned by hand, beside those that the genre rules assign."
+          },
+          "work_type": {
+            "$ref": "#/components/schemas/WorkType"
+          }
+        }
+      },
+      "WorkId": {
+        "type": "integer",
+        "format": "int64",
+        "description": "The key of a stored work."
+      },
+      "WorkRelation": {
+        "type": "object",
+        "description": "A relation from a work to another work, such as an anthology that contains it.",
+        "required": [
+          "kind",
+          "target"
+        ],
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/RelationKind"
+          },
+          "target": {
+            "$ref": "#/components/schemas/WorkId"
+          }
+        }
+      },
+      "WorkSubject": {
+        "type": "object",
+        "description": "A node of the configured subject tree assigned to a work.",
+        "required": [
+          "key",
+          "label",
+          "source"
+        ],
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/AssignmentSource"
+          }
+        }
+      },
+      "WorkTitle": {
+        "type": "object",
+        "description": "A variant or translated title of a work.",
+        "required": [
+          "title"
+        ],
+        "properties": {
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "WorkType": {
+        "type": "string",
+        "enum": [
+          "monograph",
+          "serial",
+          "article",
+          "anthology",
+          "comic",
+          "audio"
+        ]
+      },
+      "WorkView": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Work"
+          },
+          {
+            "type": "object",
+            "required": [
+              "id",
+              "subjects"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/components/schemas/WorkId"
+              },
+              "subjects": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/WorkSubject"
+                },
+                "description": "The subjects in tree order, assigned by the genre rules or by hand."
+              }
+            }
+          }
+        ],
+        "description": "A stored work."
+      },
+      "WriteBlock": {
+        "type": "string",
+        "description": "Why metadata is not written into a file, which is then filed with its bytes unchanged.",
+        "enum": [
+          "signed",
+          "encrypted"
+        ]
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "intake",
+      "description": "The queue of files and captures to identify and apply"
+    },
+    {
+      "name": "captures",
+      "description": "The phone capture app's endpoints"
+    },
+    {
+      "name": "catalogue",
+      "description": "The works, editions, items, agents, locations, and loans, with search and reading progress"
+    },
+    {
+      "name": "settings",
+      "description": "The configured fields, subjects, and forms"
+    }
+  ]
+}

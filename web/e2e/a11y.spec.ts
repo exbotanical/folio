@@ -1,0 +1,48 @@
+import AxeBuilder from '@axe-core/playwright'
+
+import { expect, test } from './fixtures'
+import { CAPTURE, MANAGER } from './urls'
+
+import type { Page } from '@playwright/test'
+
+// The tags of the WCAG 2.0, 2.1, and 2.2 A and AA rules.
+const WCAG_A_AA = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']
+
+async function violations(page: Page): Promise<string[]> {
+  const results = await new AxeBuilder({ page }).withTags(WCAG_A_AA).analyze()
+  return results.violations.map(
+    violation => `${violation.id} (${String(violation.nodes.length)})`,
+  )
+}
+
+const MANAGER_PAGES: [name: string, path: string, heading: string][] = [
+  ['intake', '/#/intake', 'Intake'],
+  ['review', '/#/intake/2', 'Review: The Decline of the West'],
+  ['physical item', '/#/physical', 'Add physical item'],
+  ['settings', '/#/settings', 'Settings'],
+]
+
+const SCHEMES: ('dark' | 'light')[] = ['light', 'dark']
+
+for (const colorScheme of SCHEMES) {
+  test.describe(`${colorScheme} appearance`, () => {
+    test.use({ colorScheme })
+
+    for (const [name, path, heading] of MANAGER_PAGES) {
+      test(`the ${name} page meets WCAG A and AA`, async ({ page, manager }) => {
+        expect(manager.entries.length).toBeGreaterThan(0)
+        await page.goto(`${MANAGER}${path}`)
+        await expect(page.getByRole('heading', { level: 1 })).toHaveText(heading)
+        await expect(page.getByText(/^Loading/)).toHaveCount(0)
+        expect(await violations(page)).toEqual([])
+      })
+    }
+
+    test('the capture app meets WCAG A and AA', async ({ page, capture }) => {
+      expect(capture.fields.length).toBeGreaterThan(0)
+      await page.goto(CAPTURE)
+      await expect(page.getByLabel('Condition')).toBeVisible()
+      expect(await violations(page)).toEqual([])
+    })
+  })
+}

@@ -6,13 +6,15 @@ pub mod lookup;
 pub mod merge;
 pub mod score;
 
-use crate::sources::{EditionRecord, WorkRecord};
+use crate::sources::{EditionRecord, SourceName, WorkRecord};
 
 /// The catalogue entry that the sources together describe for one file.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Candidate {
     pub work: WorkRecord,
     pub edition: EditionRecord,
+    /// The sources whose records the candidate merges, in order of precedence.
+    pub sources: Vec<SourceName>,
 }
 
 /// The surname and the given names of a personal name, lowercase and transliterated to ASCII,
