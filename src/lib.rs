@@ -4,4 +4,7 @@
 pub mod cli;
 pub mod commands;
 pub mod core;
+pub mod formats;
+pub mod intake;
+pub mod sources;
 pub mod store;

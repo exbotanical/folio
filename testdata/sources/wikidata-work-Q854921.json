@@ -1,0 +1,64 @@
+{
+  "head" : {
+    "vars" : [ "work", "property", "valueLabel" ]
+  },
+  "results" : {
+    "bindings" : [ {
+      "work" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/Q854921"
+      },
+      "property" : {
+        "type" : "literal",
+        "value" : "genre"
+      },
+      "valueLabel" : {
+        "xml:lang" : "en",
+        "type" : "literal",
+        "value" : "essay"
+      }
+    }, {
+      "work" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/Q854921"
+      },
+      "property" : {
+        "type" : "literal",
+        "value" : "genre"
+      },
+      "valueLabel" : {
+        "xml:lang" : "en",
+        "type" : "literal",
+        "value" : "philosophy of history"
+      }
+    }, {
+      "work" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/Q854921"
+      },
+      "property" : {
+        "type" : "literal",
+        "value" : "genre"
+      },
+      "valueLabel" : {
+        "xml:lang" : "en",
+        "type" : "literal",
+        "value" : "non-fiction"
+      }
+    }, {
+      "work" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/Q854921"
+      },
+      "property" : {
+        "type" : "literal",
+        "value" : "main_subject"
+      },
+      "valueLabel" : {
+        "xml:lang" : "en",
+        "type" : "literal",
+        "value" : "philosophy of history"
+      }
+    } ]
+  }
+}

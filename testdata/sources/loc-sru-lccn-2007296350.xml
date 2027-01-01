@@ -1,0 +1,79 @@
+<?xml version="1.0"?>
+<zs:searchRetrieveResponse xmlns:zs="http://www.loc.gov/zing/srw/"><zs:version>1.1</zs:version><zs:numberOfRecords>1</zs:numberOfRecords><zs:records><zs:record><zs:recordSchema>mods</zs:recordSchema><zs:recordPacking>xml</zs:recordPacking><zs:recordData><mods xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns="http://www.loc.gov/mods/v3" version="3.8" xsi:schemaLocation="http://www.loc.gov/mods/v3 http://www.loc.gov/standards/mods/v3/mods-3-8.xsd">
+  <titleInfo>
+    <nonSort xml:space="preserve">The  </nonSort>
+    <title>prose Edda</title>
+    <subTitle>Norse mythology</subTitle>
+  </titleInfo>
+  <titleInfo type="uniform">
+    <title>Edda Snorra Sturlusonar. English</title>
+  </titleInfo>
+  <name type="personal">
+    <namePart>Snorri Sturluson,</namePart>
+    <namePart type="date">1179?-1241</namePart>
+  </name>
+  <name type="personal">
+    <namePart>Byock, Jesse L.</namePart>
+  </name>
+  <typeOfResource>text</typeOfResource>
+  <genre authority="marcgt">bibliography</genre>
+  <genre authority="rdacontent">text</genre>
+  <originInfo>
+    <place>
+      <placeTerm type="code" authority="marccountry">enk</placeTerm>
+    </place>
+    <issuance>monographic</issuance>
+    <place>
+      <placeTerm type="text">London</placeTerm>
+    </place>
+    <agent>
+      <namePart>Penguin</namePart>
+    </agent>
+    <dateIssued>2005</dateIssued>
+  </originInfo>
+  <language>
+    <languageTerm authority="iso639-2b" type="code">eng</languageTerm>
+  </language>
+  <language objectPart="translation">
+    <languageTerm authority="iso639-2b" type="code">ice</languageTerm>
+  </language>
+  <physicalDescription>
+    <form authority="marcform">print</form>
+    <form type="media" authority="rdamedia">unmediated</form>
+    <form type="carrier" authority="rdacarrier">volume</form>
+    <extent>xxxv, 180 p. : ill., map ; 20 cm.</extent>
+  </physicalDescription>
+  <targetAudience authority="marctarget">adult</targetAudience>
+  <note type="statement of responsibility">Snorri Sturluson ; translated with an introduction and notes by Jesse L. Byock.</note>
+  <note type="language">Translated from the Icelandic.</note>
+  <subject authority="lcsh">
+    <topic>Mythology, Norse</topic>
+  </subject>
+  <subject authority="lcsh">
+    <topic>Scalds and scaldic poetry</topic>
+  </subject>
+  <classification authority="lcc">PT7313.E5 B96 2005</classification>
+  <identifier type="isbn">0140447555</identifier>
+  <identifier type="isbn">9780140447552</identifier>
+  <identifier type="lccn">2007296350</identifier>
+  <identifier type="oclc">59352542</identifier>
+  <relatedItem>
+    <location>
+      <url displayLabel="Publisher description">http://www.loc.gov/catdir/enhancements/fy0726/2007296350-d.html</url>
+    </location>
+  </relatedItem>
+  <relatedItem>
+    <location>
+      <url displayLabel="Contributor biographical information">http://www.loc.gov/catdir/enhancements/fy0729/2007296350-b.html</url>
+    </location>
+  </relatedItem>
+  <recordInfo>
+    <descriptionStandard>aacr</descriptionStandard>
+    <recordContentSource authority="marcorg">UKM</recordContentSource>
+    <recordCreationDate encoding="marc">070524</recordCreationDate>
+    <recordChangeDate encoding="iso8601">20250607020837.5</recordChangeDate>
+    <recordIdentifier>14863913</recordIdentifier>
+    <recordOrigin>Converted from MARCXML to MODS version 3.8 using MARC21slim2MODS3-8_XSLT1-0.xsl
+				(Revision 1.172 20230208)</recordOrigin>
+  </recordInfo>
+</mods></zs:recordData><zs:recordPosition>1</zs:recordPosition></zs:record></zs:records><zs:echoedSearchRetrieveRequest><zs:version>1.1</zs:version><zs:query>bath.lccn=2007296350</zs:query><zs:maximumRecords>5</zs:maximumRecords><zs:recordPacking>xml</zs:recordPacking><zs:recordSchema>mods</zs:recordSchema></zs:echoedSearchRetrieveRequest></zs:searchRetrieveResponse>

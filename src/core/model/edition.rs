@@ -49,6 +49,13 @@ pub struct Classification {
     pub source: Option<String>,
 }
 
+/// A series that an edition belongs to, with the edition's number in it as printed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Series {
+    pub title: String,
+    pub number: Option<String>,
+}
+
 /// A volume or issue of an edition, such as `v. 1`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Part {

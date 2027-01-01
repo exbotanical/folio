@@ -37,6 +37,37 @@ pub fn normalize(input: &str) -> Result<String, InvalidIsbn> {
     }
 }
 
+/// Returns the hyphenated form of a valid ISBN-10 or ISBN-13, such as `978-0-19-506634-0`, or
+/// `None` when the ISBN is invalid or its range is not assigned.
+#[must_use]
+pub fn hyphenate(isbn: &str) -> Option<String> {
+    let parsed = Isbn::from_str(isbn).ok()?;
+    parsed
+        .hyphenate()
+        .ok()
+        .map(|hyphenated| hyphenated.to_string())
+}
+
+/// Returns the ISBN-10 of a valid 13-digit ISBN with the 978 prefix, or `None` for any other
+/// value, since an ISBN-13 with the 979 prefix has no ISBN-10.
+#[must_use]
+pub fn to_isbn10(isbn13: &str) -> Option<String> {
+    normalize(isbn13)
+        .ok()
+        .filter(|normalized| normalized == isbn13)?;
+    let body = isbn13.strip_prefix("978")?;
+    let digits: Vec<u32> = body[..9]
+        .chars()
+        .map(|c| c.to_digit(10))
+        .collect::<Option<_>>()?;
+    let weighted: u32 = digits.iter().zip((2..=10).rev()).map(|(d, w)| d * w).sum();
+    let check = match (11 - weighted % 11) % 11 {
+        10 => 'X',
+        digit => char::from_digit(digit, 10)?,
+    };
+    Some(format!("{}{check}", &body[..9]))
+}
+
 /// Returns each valid ISBN in `text` as 13 digits, in order of first appearance and without
 /// repeats. An ISBN is a group of digits and hyphens, or up to five such groups separated by
 /// single spaces, whose check digit is valid.
@@ -159,6 +190,33 @@ mod tests {
         for (text, expected) in cases {
             assert_eq!(extract(text), expected, "{text}");
         }
+    }
+
+    #[test]
+    fn hyphenate_and_to_isbn10_convert_valid_isbns() {
+        let cases = [
+            (
+                "9780195066340",
+                Some("978-0-19-506634-0"),
+                Some("0195066340"),
+            ),
+            (
+                "9780804429573",
+                Some("978-0-8044-2957-3"),
+                Some("080442957X"),
+            ),
+            ("9791090636071", Some("979-10-90636-07-1"), None),
+            ("9780195066341", None, None),
+            ("97801950663", None, None),
+        ];
+        for (isbn, hyphenated, isbn10) in cases {
+            assert_eq!(
+                (hyphenate(isbn).as_deref(), to_isbn10(isbn).as_deref()),
+                (hyphenated, isbn10),
+                "{isbn}"
+            );
+        }
+        assert_eq!(hyphenate("0195066340").as_deref(), Some("0-19-506634-0"));
     }
 
     #[test]

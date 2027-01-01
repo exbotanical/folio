@@ -1,0 +1,90 @@
+<?xml version="1.0"?>
+<zs:searchRetrieveResponse xmlns:zs="http://www.loc.gov/zing/srw/"><zs:version>1.1</zs:version><zs:numberOfRecords>1</zs:numberOfRecords><zs:records><zs:record><zs:recordSchema>mods</zs:recordSchema><zs:recordPacking>xml</zs:recordPacking><zs:recordData><mods xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns="http://www.loc.gov/mods/v3" version="3.8" xsi:schemaLocation="http://www.loc.gov/mods/v3 http://www.loc.gov/standards/mods/v3/mods-3-8.xsd">
+  <titleInfo>
+    <nonSort xml:space="preserve">The  </nonSort>
+    <title>decline of the West</title>
+  </titleInfo>
+  <titleInfo type="uniform" nameTitleGroup="1">
+    <title>Untergang des Abendlandes. English</title>
+  </titleInfo>
+  <name type="personal" usage="primary" nameTitleGroup="1">
+    <namePart>Spengler, Oswald,</namePart>
+    <namePart type="date">1880-1936</namePart>
+  </name>
+  <name type="personal">
+    <namePart>Werner, Helmut.</namePart>
+  </name>
+  <name type="personal">
+    <namePart>Helps, Arthur.</namePart>
+  </name>
+  <name type="personal">
+    <namePart>Atkinson, Charles Francis,</namePart>
+    <namePart type="date">1880-</namePart>
+  </name>
+  <typeOfResource>text</typeOfResource>
+  <genre authority="marcgt">bibliography</genre>
+  <genre authority="rdacontent">text</genre>
+  <originInfo>
+    <place>
+      <placeTerm type="code" authority="marccountry">nyu</placeTerm>
+    </place>
+    <issuance>monographic</issuance>
+    <place>
+      <placeTerm type="text">New York</placeTerm>
+    </place>
+    <agent>
+      <namePart>Oxford University Press</namePart>
+    </agent>
+    <dateIssued>1991</dateIssued>
+  </originInfo>
+  <language>
+    <languageTerm authority="iso639-2b" type="code">eng</languageTerm>
+  </language>
+  <language objectPart="translation">
+    <languageTerm authority="iso639-2b" type="code">ger</languageTerm>
+  </language>
+  <physicalDescription>
+    <form authority="marcform">print</form>
+    <form type="media" authority="rdamedia">unmediated</form>
+    <form type="carrier" authority="rdacarrier">volume</form>
+    <extent>xxxix, 414, xxviii p. ; 20 cm.</extent>
+  </physicalDescription>
+  <note type="statement of responsibility">Oswald Spengler ; an abridged edition by Helmut Werner ; English abridged edition prepared by Charles Francis Atkinson ;[with a new introduction by H. Stuart Hughes].</note>
+  <note>Translation of: Der Untergang des Abendlandes.</note>
+  <note type="bibliography">Includes bibliographical references and index.</note>
+  <subject authority="lcsh">
+    <topic>Civilization</topic>
+    <topic>History</topic>
+  </subject>
+  <classification authority="lcc">CB83 .S63 1991</classification>
+  <classification authority="ddc" edition="20">909</classification>
+  <relatedItem type="series">
+    <titleInfo>
+      <title>Oxford paperbacks</title>
+    </titleInfo>
+  </relatedItem>
+  <identifier type="isbn">0195067517</identifier>
+  <identifier type="isbn">0195066340</identifier>
+  <identifier type="isbn">9780195067514</identifier>
+  <identifier type="isbn">9780195066340</identifier>
+  <identifier type="lccn">90041662</identifier>
+  <relatedItem>
+    <location>
+      <url displayLabel="Publisher description">http://www.loc.gov/catdir/enhancements/fy0603/90041662-d.html</url>
+    </location>
+  </relatedItem>
+  <relatedItem>
+    <location>
+      <url displayLabel="Contributor biographical information">http://www.loc.gov/catdir/enhancements/fy0725/90041662-b.html</url>
+    </location>
+  </relatedItem>
+  <recordInfo>
+    <descriptionStandard>aacr</descriptionStandard>
+    <recordContentSource authority="marcorg">DLC</recordContentSource>
+    <recordCreationDate encoding="marc">900613</recordCreationDate>
+    <recordChangeDate encoding="iso8601">20250607173317.1</recordChangeDate>
+    <recordIdentifier>4835608</recordIdentifier>
+    <recordOrigin>Converted from MARCXML to MODS version 3.8 using MARC21slim2MODS3-8_XSLT1-0.xsl
+				(Revision 1.172 20230208)</recordOrigin>
+  </recordInfo>
+</mods></zs:recordData><zs:recordPosition>1</zs:recordPosition></zs:record></zs:records><zs:echoedSearchRetrieveRequest><zs:version>1.1</zs:version><zs:query>bath.isbn=9780195066340</zs:query><zs:maximumRecords>5</zs:maximumRecords><zs:recordPacking>xml</zs:recordPacking><zs:recordSchema>mods</zs:recordSchema></zs:echoedSearchRetrieveRequest></zs:searchRetrieveResponse>
