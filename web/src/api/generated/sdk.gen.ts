@@ -2,7 +2,7 @@
 
 import { type Client, type ClientMeta, formDataBodySerializer, type Options as Options2, type RequestResult, type TDataShape } from './client';
 import { client } from './client.gen';
-import type { AddEditionPartData, AddEditionPartErrors, AddEditionPartResponses, AddPhysicalEntryData, AddPhysicalEntryErrors, AddPhysicalEntryResponses, ApplyIntakeEntryData, ApplyIntakeEntryErrors, ApplyIntakeEntryResponses, CreateAgentData, CreateAgentErrors, CreateAgentResponses, CreateCaptureData, CreateCaptureErrors, CreateCaptureResponses, CreateEditionData, CreateEditionErrors, CreateEditionResponses, CreateItemData, CreateItemErrors, CreateItemResponses, CreateLocationData, CreateLocationErrors, CreateLocationResponses, CreateWorkData, CreateWorkErrors, CreateWorkResponses, DeleteAgentData, DeleteAgentErrors, DeleteAgentResponses, DeleteEditionData, DeleteEditionErrors, DeleteEditionResponses, DeleteItemData, DeleteItemErrors, DeleteItemResponses, DeleteLocationData, DeleteLocationErrors, DeleteLocationResponses, DeleteWorkData, DeleteWorkErrors, DeleteWorkResponses, GetAgentData, GetAgentErrors, GetAgentResponses, GetEditionData, GetEditionErrors, GetEditionResponses, GetFormSettingsData, GetFormSettingsResponses, GetGenreSettingsData, GetGenreSettingsResponses, GetIntakeEntryData, GetIntakeEntryErrors, GetIntakeEntryResponses, GetIntakePhotoData, GetIntakePhotoErrors, GetIntakePhotoResponses, GetItemData, GetItemErrors, GetItemResponses, GetLocationData, GetLocationErrors, GetLocationResponses, GetWorkData, GetWorkErrors, GetWorkResponses, IdentifyIntakeEntryData, IdentifyIntakeEntryErrors, IdentifyIntakeEntryResponses, LendItemData, LendItemErrors, LendItemResponses, LinkAgentsData, LinkAgentsErrors, LinkAgentsResponses, ListAgentsData, ListAgentsResponses, ListCopyFieldsData, ListCopyFieldsResponses, ListEditionsData, ListEditionsResponses, ListFieldSettingsData, ListFieldSettingsResponses, ListIntakeEntriesData, ListIntakeEntriesResponses, ListItemProgressData, ListItemProgressErrors, ListItemProgressResponses, ListItemsData, ListItemsResponses, ListLocationsData, ListLocationsResponses, ListOwnedData, ListOwnedResponses, ListWorksData, ListWorksResponses, RejectIntakeEntryData, RejectIntakeEntryErrors, RejectIntakeEntryResponses, RemoveEditionPartData, RemoveEditionPartErrors, RemoveEditionPartResponses, ReturnLoanData, ReturnLoanErrors, ReturnLoanResponses, ScanInboxData, ScanInboxResponses, SearchWorksData, SearchWorksResponses, SetWorkSubjectsData, SetWorkSubjectsErrors, SetWorkSubjectsResponses, UnlinkAgentsData, UnlinkAgentsErrors, UnlinkAgentsResponses, UpdateAgentData, UpdateAgentErrors, UpdateAgentResponses, UpdateEditionData, UpdateEditionErrors, UpdateEditionResponses, UpdateIntakeDraftData, UpdateIntakeDraftErrors, UpdateIntakeDraftResponses, UpdateItemData, UpdateItemErrors, UpdateItemResponses, UpdateLocationData, UpdateLocationErrors, UpdateLocationResponses, UpdateWorkData, UpdateWorkErrors, UpdateWorkResponses } from './types.gen';
+import type { AddEditionPartData, AddEditionPartErrors, AddEditionPartResponses, AddPhysicalEntryData, AddPhysicalEntryErrors, AddPhysicalEntryResponses, ApplyBulkChangeData, ApplyBulkChangeErrors, ApplyBulkChangeResponses, ApplyIntakeEntryData, ApplyIntakeEntryErrors, ApplyIntakeEntryResponses, CreateAgentData, CreateAgentErrors, CreateAgentResponses, CreateCaptureData, CreateCaptureErrors, CreateCaptureResponses, CreateEditionData, CreateEditionErrors, CreateEditionResponses, CreateItemData, CreateItemErrors, CreateItemResponses, CreateLocationData, CreateLocationErrors, CreateLocationResponses, CreateWorkData, CreateWorkErrors, CreateWorkResponses, DeleteAgentData, DeleteAgentErrors, DeleteAgentResponses, DeleteEditionData, DeleteEditionErrors, DeleteEditionResponses, DeleteItemData, DeleteItemErrors, DeleteItemResponses, DeleteLocationData, DeleteLocationErrors, DeleteLocationResponses, DeleteWorkData, DeleteWorkErrors, DeleteWorkResponses, GetAgentData, GetAgentErrors, GetAgentResponses, GetEditionCoverData, GetEditionCoverErrors, GetEditionCoverResponses, GetEditionData, GetEditionErrors, GetEditionResponses, GetFormSettingsData, GetFormSettingsResponses, GetGenreSettingsData, GetGenreSettingsResponses, GetIntakeEntryData, GetIntakeEntryErrors, GetIntakeEntryResponses, GetIntakePhotoData, GetIntakePhotoErrors, GetIntakePhotoResponses, GetItemData, GetItemErrors, GetItemResponses, GetLastBulkChangeData, GetLastBulkChangeErrors, GetLastBulkChangeResponses, GetLibraryTreeData, GetLibraryTreeResponses, GetLocationData, GetLocationErrors, GetLocationResponses, GetWorkData, GetWorkErrors, GetWorkPageData, GetWorkPageErrors, GetWorkPageResponses, GetWorkResponses, GetWorkRevisionData, GetWorkRevisionErrors, GetWorkRevisionResponses, IdentifyIntakeEntryData, IdentifyIntakeEntryErrors, IdentifyIntakeEntryResponses, LendItemData, LendItemErrors, LendItemResponses, LinkAgentsData, LinkAgentsErrors, LinkAgentsResponses, ListAgentsData, ListAgentsResponses, ListCopyFieldsData, ListCopyFieldsResponses, ListEditionsData, ListEditionsResponses, ListFieldSettingsData, ListFieldSettingsResponses, ListIntakeEntriesData, ListIntakeEntriesResponses, ListItemProgressData, ListItemProgressErrors, ListItemProgressResponses, ListItemsData, ListItemsResponses, ListLibraryWorksData, ListLibraryWorksErrors, ListLibraryWorksResponses, ListLocationsData, ListLocationsResponses, ListOwnedData, ListOwnedResponses, ListWorksData, ListWorksResponses, OpenItemData, OpenItemErrors, OpenItemResponses, PreviewBulkChangeData, PreviewBulkChangeErrors, PreviewBulkChangeResponses, RejectIntakeEntryData, RejectIntakeEntryErrors, RejectIntakeEntryResponses, RemoveEditionPartData, RemoveEditionPartErrors, RemoveEditionPartResponses, ReturnLoanData, ReturnLoanErrors, ReturnLoanResponses, ReviseWorkData, ReviseWorkErrors, ReviseWorkResponses, ScanInboxData, ScanInboxResponses, SearchWorksData, SearchWorksResponses, SetWorkSubjectsData, SetWorkSubjectsErrors, SetWorkSubjectsResponses, UndoBulkChangeData, UndoBulkChangeErrors, UndoBulkChangeResponses, UnlinkAgentsData, UnlinkAgentsErrors, UnlinkAgentsResponses, UpdateAgentData, UpdateAgentErrors, UpdateAgentResponses, UpdateEditionData, UpdateEditionErrors, UpdateEditionResponses, UpdateIntakeDraftData, UpdateIntakeDraftErrors, UpdateIntakeDraftResponses, UpdateItemData, UpdateItemErrors, UpdateItemResponses, UpdateLocationData, UpdateLocationErrors, UpdateLocationResponses, UpdateWorkData, UpdateWorkErrors, UpdateWorkResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -66,6 +66,42 @@ export const unlinkAgents = <ThrowOnError extends boolean = false>(options: Opti
 export const linkAgents = <ThrowOnError extends boolean = false>(options: Options<LinkAgentsData, ThrowOnError>): RequestResult<LinkAgentsResponses, LinkAgentsErrors, ThrowOnError> => (options.client ?? client).put<LinkAgentsResponses, LinkAgentsErrors, ThrowOnError>({ url: '/api/agents/{id}/links/{other}', ...options });
 
 /**
+ * Sets each value that the preview lists and records the change, with every changed row's
+ * previous values, as the one that undo reverts.
+ */
+export const applyBulkChange = <ThrowOnError extends boolean = false>(options: Options<ApplyBulkChangeData, ThrowOnError>): RequestResult<ApplyBulkChangeResponses, ApplyBulkChangeErrors, ThrowOnError> => (options.client ?? client).post<ApplyBulkChangeResponses, ApplyBulkChangeErrors, ThrowOnError>({
+    url: '/api/bulk/apply',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Returns the last applied bulk change, which undo reverts.
+ */
+export const getLastBulkChange = <ThrowOnError extends boolean = false>(options?: Options<GetLastBulkChangeData, ThrowOnError>): RequestResult<GetLastBulkChangeResponses, GetLastBulkChangeErrors, ThrowOnError> => (options?.client ?? client).get<GetLastBulkChangeResponses, GetLastBulkChangeErrors, ThrowOnError>({ url: '/api/bulk/last', ...options });
+
+/**
+ * Lists each value that the change would set on the selected works, their editions, and their
+ * items, without setting it.
+ */
+export const previewBulkChange = <ThrowOnError extends boolean = false>(options: Options<PreviewBulkChangeData, ThrowOnError>): RequestResult<PreviewBulkChangeResponses, PreviewBulkChangeErrors, ThrowOnError> => (options.client ?? client).post<PreviewBulkChangeResponses, PreviewBulkChangeErrors, ThrowOnError>({
+    url: '/api/bulk/preview',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Restores the values that the last applied bulk change replaced, and forgets the change.
+ */
+export const undoBulkChange = <ThrowOnError extends boolean = false>(options?: Options<UndoBulkChangeData, ThrowOnError>): RequestResult<UndoBulkChangeResponses, UndoBulkChangeErrors, ThrowOnError> => (options?.client ?? client).post<UndoBulkChangeResponses, UndoBulkChangeErrors, ThrowOnError>({ url: '/api/bulk/undo', ...options });
+
+/**
  * Records a capture from the phone app and starts its identification, which the response
  * does not wait for. An upload whose UUID is already stored returns the same acknowledgement,
  * records nothing, and retries the identification of a capture that is still pending.
@@ -122,6 +158,12 @@ export const updateEdition = <ThrowOnError extends boolean = false>(options: Opt
         ...options.headers
     }
 });
+
+/**
+ * Returns the edition's Open Library cover, which folio fetches once and keeps, so that the
+ * browser requests no image from another site.
+ */
+export const getEditionCover = <ThrowOnError extends boolean = false>(options: Options<GetEditionCoverData, ThrowOnError>): RequestResult<GetEditionCoverResponses, GetEditionCoverErrors, ThrowOnError> => (options.client ?? client).get<GetEditionCoverResponses, GetEditionCoverErrors, ThrowOnError>({ url: '/api/editions/{id}/cover', ...options });
 
 /**
  * Appends a volume or issue to an edition.
@@ -245,10 +287,27 @@ export const lendItem = <ThrowOnError extends boolean = false>(options: Options<
 });
 
 /**
+ * Opens the item's file in the desktop's default application on the machine that folio runs
+ * on, and returns without waiting for it.
+ */
+export const openItem = <ThrowOnError extends boolean = false>(options: Options<OpenItemData, ThrowOnError>): RequestResult<OpenItemResponses, OpenItemErrors, ThrowOnError> => (options.client ?? client).post<OpenItemResponses, OpenItemErrors, ThrowOnError>({ url: '/api/items/{item}/open', ...options });
+
+/**
  * Lists each sync account's latest position in the item's file, matched by the file's
  * `KOReader` partial MD5.
  */
 export const listItemProgress = <ThrowOnError extends boolean = false>(options: Options<ListItemProgressData, ThrowOnError>): RequestResult<ListItemProgressResponses, ListItemProgressErrors, ThrowOnError> => (options.client ?? client).get<ListItemProgressResponses, ListItemProgressErrors, ThrowOnError>({ url: '/api/items/{item}/progress', ...options });
+
+/**
+ * Lists the nodes of an axis with the count of the works under each that the filters and the
+ * search select.
+ */
+export const getLibraryTree = <ThrowOnError extends boolean = false>(options: Options<GetLibraryTreeData, ThrowOnError>): RequestResult<GetLibraryTreeResponses, unknown, ThrowOnError> => (options.client ?? client).get<GetLibraryTreeResponses, unknown, ThrowOnError>({ url: '/api/library/tree/{axis}', ...options });
+
+/**
+ * Lists the works under a node of an axis that the filters and the search select.
+ */
+export const listLibraryWorks = <ThrowOnError extends boolean = false>(options?: Options<ListLibraryWorksData, ThrowOnError>): RequestResult<ListLibraryWorksResponses, ListLibraryWorksErrors, ThrowOnError> => (options?.client ?? client).get<ListLibraryWorksResponses, ListLibraryWorksErrors, ThrowOnError>({ url: '/api/library/works', ...options });
 
 /**
  * Closes an open loan.
@@ -348,10 +407,34 @@ export const deleteWork = <ThrowOnError extends boolean = false>(options: Option
 export const getWork = <ThrowOnError extends boolean = false>(options: Options<GetWorkData, ThrowOnError>): RequestResult<GetWorkResponses, GetWorkErrors, ThrowOnError> => (options.client ?? client).get<GetWorkResponses, GetWorkErrors, ThrowOnError>({ url: '/api/works/{id}', ...options });
 
 /**
- * Replaces a work's values, titles, contributions, and relations.
+ * Replaces a work's values, reading status, titles, contributions, and relations.
  */
 export const updateWork = <ThrowOnError extends boolean = false>(options: Options<UpdateWorkData, ThrowOnError>): RequestResult<UpdateWorkResponses, UpdateWorkErrors, ThrowOnError> => (options.client ?? client).put<UpdateWorkResponses, UpdateWorkErrors, ThrowOnError>({
     url: '/api/works/{id}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Returns the work with its contributors' names, and each edition with its contributors, parts,
+ * and items, each item with its shelf, loans, and latest `KOReader` position.
+ */
+export const getWorkPage = <ThrowOnError extends boolean = false>(options: Options<GetWorkPageData, ThrowOnError>): RequestResult<GetWorkPageResponses, GetWorkPageErrors, ThrowOnError> => (options.client ?? client).get<GetWorkPageResponses, GetWorkPageErrors, ThrowOnError>({ url: '/api/works/{id}/page', ...options });
+
+/**
+ * Returns the work, its editions, and their items as the drafts that the review editor edits.
+ */
+export const getWorkRevision = <ThrowOnError extends boolean = false>(options: Options<GetWorkRevisionData, ThrowOnError>): RequestResult<GetWorkRevisionResponses, GetWorkRevisionErrors, ThrowOnError> => (options.client ?? client).get<GetWorkRevisionResponses, GetWorkRevisionErrors, ThrowOnError>({ url: '/api/works/{id}/revision', ...options });
+
+/**
+ * Saves the drafts of the work, its editions, and their items, checked as apply checks a
+ * draft, and sorts the work again by the genre rules.
+ */
+export const reviseWork = <ThrowOnError extends boolean = false>(options: Options<ReviseWorkData, ThrowOnError>): RequestResult<ReviseWorkResponses, ReviseWorkErrors, ThrowOnError> => (options.client ?? client).put<ReviseWorkResponses, ReviseWorkErrors, ThrowOnError>({
+    url: '/api/works/{id}/revision',
     ...options,
     headers: {
         'Content-Type': 'application/json',

@@ -36,28 +36,28 @@ describe('DraftEditor', () => {
     await wrapper.get('#subject-history').setValue(true)
     await wrapper.get('#work-form').setValue('')
     const value = form(wrapper)
-    expect([value.draft.work.work_type, value.draft.work.form, value.subjects]).toEqual([
-      'anthology',
-      null,
-      ['history'],
-    ])
+    expect([
+      value.work.draft.work_type,
+      value.work.draft.form,
+      value.work.subjects,
+    ]).toEqual(['anthology', null, ['history']])
   })
 
   it('adds, edits, and removes identifiers and classifications', async () => {
     const wrapper = editor()
     const [identifiers, classifications] = wrapper.findAll('.scheme-values')
     await identifiers?.findAll('button').at(-1)?.trigger('click')
-    await wrapper.get('#identifier-1-scheme').setValue('oclc')
-    await wrapper.get('#identifier-1-value').setValue('23823441')
+    await wrapper.get('#edition-identifier-1-scheme').setValue('oclc')
+    await wrapper.get('#edition-identifier-1-value').setValue('23823441')
     await classifications?.findAll('button').at(-1)?.trigger('click')
-    await wrapper.get('#classification-1-scheme').setValue('ddc')
-    await wrapper.get('#classification-1-value').setValue('901')
+    await wrapper.get('#edition-classification-1-scheme').setValue('ddc')
+    await wrapper.get('#edition-classification-1-value').setValue('901')
     await wrapper
       .findAll('.scheme-values')[1]
       ?.findAll('.row button')[0]
       ?.trigger('click')
     const value = form(wrapper)
-    expect([value.identifiers, value.classifications]).toEqual([
+    expect([value.edition.identifiers, value.edition.classifications]).toEqual([
       [
         { scheme: 'isbn13', value: '9780195066340' },
         { scheme: 'oclc', value: '23823441' },

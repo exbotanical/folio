@@ -3,13 +3,14 @@
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use axum::Router;
 use axum::body::{Body, Bytes};
 use axum::http::{HeaderMap, Request, StatusCode, header};
 use folio::core::config::Config;
 use folio::core::paths::Dirs;
+use folio::desktop::Launcher;
 use folio::formats::Registry;
 use folio::intake::Intake;
 use folio::interfaces::web::{capture_router, ui_router};
@@ -18,7 +19,7 @@ use folio::store;
 use http_body_util::BodyExt;
 use lopdf::content::{Content, Operation};
 use lopdf::{Dictionary, Document, Object, Stream, dictionary};
-use serde_json::Value;
+use serde_json::{Value, json};
 use tempfile::TempDir;
 use tower::ServiceExt;
 use wiremock::matchers::{path, query_param};
@@ -30,17 +31,44 @@ pub const ISBN: &str = "9780195066340";
 pub const UI: &str = "127.0.0.1:8350";
 pub const CAPTURE: &str = "127.0.0.1:8351";
 
+/// A launcher that records the paths it is asked to open and starts nothing.
+#[derive(Debug, Default)]
+pub struct Opened(Mutex<Vec<PathBuf>>);
+
+impl Opened {
+    pub fn paths(&self) -> Vec<PathBuf> {
+        self.0.lock().unwrap().clone()
+    }
+}
+
+impl Launcher for Opened {
+    fn open(&self, path: &Path) -> std::io::Result<()> {
+        self.0.lock().unwrap().push(path.to_owned());
+        Ok(())
+    }
+}
+
 /// An archive in a temporary folder: its root, an inbox, a capture folder, and the catalogue,
 /// with the sources pointed at a mock server.
 pub struct Archive {
     pub dir: TempDir,
     pub intake: Arc<Intake>,
     pub server: MockServer,
+    pub opened: Arc<Opened>,
 }
 
 impl Archive {
     /// An archive whose configuration file has `extra` appended to the paths.
     pub async fn new(extra: &str) -> Self {
+        Self::build(extra, "https://covers.test").await
+    }
+
+    /// An archive whose Open Library covers are served under `/covers` of the mock server.
+    pub async fn with_covers() -> Self {
+        Self::build("", "/covers").await
+    }
+
+    async fn build(extra: &str, covers: &str) -> Self {
         let dir = tempfile::tempdir().unwrap();
         for folder in ["books", "inbox", "captures"] {
             std::fs::create_dir_all(dir.path().join(folder)).unwrap();
@@ -61,9 +89,14 @@ impl Archive {
         let pool = store::open(&config.archive.database, true).await.unwrap();
         store::subjects::sync(&pool, &config.genres).await.unwrap();
         let server = MockServer::start().await;
+        let covers = if covers.starts_with('/') {
+            format!("{}{covers}", server.uri())
+        } else {
+            covers.to_owned()
+        };
         let endpoints = Endpoints {
             openlibrary: server.uri(),
-            covers: "https://covers.test".into(),
+            covers,
             loc: server.uri(),
             locnames: server.uri(),
             wikidata: server.uri(),
@@ -79,6 +112,7 @@ impl Archive {
             dir,
             intake,
             server,
+            opened: Arc::new(Opened::default()),
         }
     }
 
@@ -146,12 +180,52 @@ impl Archive {
     }
 
     pub fn ui(&self) -> Router {
-        ui_router(Arc::clone(&self.intake), UI.parse().unwrap())
+        let launcher: Arc<dyn Launcher> = self.opened.clone();
+        ui_router(Arc::clone(&self.intake), launcher, UI.parse().unwrap())
     }
 
     pub fn capture(&self) -> Router {
         capture_router(Arc::clone(&self.intake), CAPTURE.parse().unwrap())
     }
+}
+
+/// A draft of the abridged Decline of the West.
+pub fn draft() -> Value {
+    json!({
+        "work": {
+            "preferred_title": "Untergang des Abendlandes",
+            "work_type": "monograph",
+            "contributors": [{
+                "name": "Oswald Spengler",
+                "role": "aut",
+                "authorized_name": "Spengler, Oswald, 1880-1936",
+            }],
+        },
+        "edition": {
+            "title_proper": "The decline of the West",
+            "language": "eng",
+            "year": 1991,
+            "identifiers": [{"scheme": "isbn13", "value": ISBN}],
+        },
+        "item": {"kind": "file"},
+    })
+}
+
+/// Records the inbox's EPUB, gives it the draft, and applies it through the API; returns the
+/// apply result.
+pub async fn filed(archive: &Archive) -> Value {
+    write_epub(&archive.inbox().join("decline.epub"), DECLINE_OPF);
+    let (_, scanned) = call(archive, "POST", "/api/intake/scan", None).await;
+    let id = scanned["entries"][0].as_i64().unwrap();
+    call(
+        archive,
+        "PUT",
+        &format!("/api/intake/{id}/draft"),
+        Some(draft()),
+    )
+    .await;
+    let (_, applied) = call(archive, "POST", &format!("/api/intake/{id}/apply"), None).await;
+    applied
 }
 
 pub const ORIGIN: &str = "http://127.0.0.1:8350";
@@ -177,6 +251,13 @@ pub async fn call(
         status,
         serde_json::from_slice(&bytes).unwrap_or(Value::Null),
     )
+}
+
+/// Creates the resource at `uri` and returns the created view, which must be stored.
+pub async fn created(archive: &Archive, uri: &str, body: Value) -> Value {
+    let (status, view) = call(archive, "POST", uri, Some(body)).await;
+    assert_eq!(status, StatusCode::CREATED, "{uri}: {view}");
+    view
 }
 
 /// The name of a content-hashed file of the app built into `web/dist/<app>`.

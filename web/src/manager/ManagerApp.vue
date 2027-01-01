@@ -3,6 +3,7 @@ import { nextTick } from 'vue'
 import { RouterLink, RouterView, useRouter } from 'vue-router'
 
 const NAVIGATION = [
+  { to: '/library', label: 'Library' },
   { to: '/intake', label: 'Intake' },
   { to: '/physical', label: 'Add physical item' },
   { to: '/settings', label: 'Settings' },

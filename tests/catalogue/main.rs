@@ -6,5 +6,6 @@ mod capture;
 mod crud;
 mod intake;
 mod kosync;
+mod library;
 mod opds;
 mod support;

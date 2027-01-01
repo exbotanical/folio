@@ -6,7 +6,7 @@
 mod api;
 mod assets;
 mod error;
-mod files;
+pub(crate) mod files;
 mod guard;
 mod kosync;
 mod opds;
@@ -16,15 +16,16 @@ use std::io;
 use std::net::SocketAddr;
 use std::sync::Arc;
 
-use axum::Router;
 use axum::extract::DefaultBodyLimit;
 use axum::middleware::from_fn_with_state;
 use axum::routing::{get, post};
+use axum::{Extension, Router};
 use tokio::net::TcpListener;
 use tokio::sync::watch;
 
 pub use self::api::openapi;
 use self::guard::AllowedHosts;
+use crate::desktop::{Launcher, XdgOpen};
 use crate::intake::Intake;
 
 /// What every handler reads.
@@ -33,8 +34,8 @@ pub struct AppState {
     pub intake: Arc<Intake>,
 }
 
-/// The routes of the UI listener at `listener`.
-pub fn ui_router(intake: Arc<Intake>, listener: SocketAddr) -> Router {
+/// The routes of the UI listener at `listener`, which opens files with `launcher`.
+pub fn ui_router(intake: Arc<Intake>, launcher: Arc<dyn Launcher>, listener: SocketAddr) -> Router {
     let allowed = Arc::new(AllowedHosts::new(listener, &intake.config.server.hosts));
     let (api, document) = api::router().split_for_parts();
     let document = Arc::new(document);
@@ -51,6 +52,7 @@ pub fn ui_router(intake: Arc<Intake>, listener: SocketAddr) -> Router {
         .nest("/kosync", kosync::router())
         .route("/files/{item}", get(files::serve))
         .route("/health", get(health))
+        .layer(Extension(launcher))
         .layer(guard::cross_origin())
         .layer(from_fn_with_state(allowed, guard::require_host))
         .with_state(AppState { intake })
@@ -84,7 +86,7 @@ pub async fn serve(
     capture: TcpListener,
     stop: impl Future<Output = ()> + Send + 'static,
 ) -> io::Result<()> {
-    let ui_router = ui_router(Arc::clone(&intake), ui.local_addr()?);
+    let ui_router = ui_router(Arc::clone(&intake), Arc::new(XdgOpen), ui.local_addr()?);
     let capture_router = capture_router(intake, capture.local_addr()?);
     let (stopping, stopped) = watch::channel(false);
     let shutdown = |mut stopped: watch::Receiver<bool>| async move {

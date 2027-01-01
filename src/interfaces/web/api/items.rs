@@ -1,6 +1,8 @@
-use axum::Json;
+use std::sync::Arc;
+
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
+use axum::{Extension, Json};
 use serde::{Deserialize, Serialize};
 use sqlx::{Connection, SqliteConnection};
 use time::OffsetDateTime;
@@ -11,8 +13,10 @@ use super::page::{ListQuery, PageView};
 use crate::core::model::item::{Item, ItemFile, ItemId, StoredItem};
 use crate::core::model::loan::{Loan, LoanId};
 use crate::core::model::location::LocationId;
+use crate::desktop::Launcher;
 use crate::interfaces::web::AppState;
 use crate::interfaces::web::error::{ApiError, ErrorBody};
+use crate::interfaces::web::files::file_path;
 use crate::store::{self, items};
 
 /// A stored item with its file, its location, and its loans.
@@ -222,6 +226,35 @@ pub async fn progress(
     ))
 }
 
+/// Opens the item's file in the desktop's default application on the machine that folio runs
+/// on, and returns without waiting for it.
+#[utoipa::path(
+    post,
+    operation_id = "openItem",
+    path = "/api/items/{item}/open",
+    tag = "catalogue",
+    params(("item" = String, Path, description = "The item's ID")),
+    responses(
+        (status = NO_CONTENT),
+        (status = NOT_FOUND, body = ErrorBody, description = "No file item has the ID, or its file is missing"),
+        (status = INTERNAL_SERVER_ERROR, body = ErrorBody, description = "The opener did not start"),
+    )
+)]
+pub async fn open(
+    State(state): State<AppState>,
+    Extension(launcher): Extension<Arc<dyn Launcher>>,
+    Path(item): Path<String>,
+) -> Result<StatusCode, ApiError> {
+    let path = file_path(&state, item).await?;
+    if !tokio::fs::try_exists(&path).await.unwrap_or(false) {
+        return Err(ApiError::not_found("the file"));
+    }
+    launcher
+        .open(&path)
+        .map_err(|error| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, &error))?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 /// The view of the stored item `id`, or 404 Not Found.
 pub(super) async fn view(conn: &mut SqliteConnection, id: &ItemId) -> Result<ItemView, ApiError> {
     let stored = items::get(&mut *conn, id)
@@ -231,7 +264,7 @@ pub(super) async fn view(conn: &mut SqliteConnection, id: &ItemId) -> Result<Ite
     Ok(view_of(stored, loans))
 }
 
-fn view_of(stored: StoredItem, loans: Vec<(LoanId, Loan)>) -> ItemView {
+pub(super) fn view_of(stored: StoredItem, loans: Vec<(LoanId, Loan)>) -> ItemView {
     ItemView {
         id: stored.id,
         item: stored.item,

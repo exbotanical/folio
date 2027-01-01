@@ -4,6 +4,8 @@ import IntakeView from './views/IntakeView.vue'
 import PhysicalView from './views/PhysicalView.vue'
 import ReviewView from './views/ReviewView.vue'
 import SettingsView from './views/SettingsView.vue'
+import ShelfView from './views/ShelfView.vue'
+import WorkPageView from './views/WorkPageView.vue'
 
 import type { RouterHistory } from 'vue-router'
 
@@ -12,7 +14,20 @@ export function createManagerRouter(history: RouterHistory = createWebHashHistor
   return createRouter({
     history,
     routes: [
-      { path: '/', redirect: '/intake' },
+      { path: '/', redirect: '/library' },
+      {
+        path: '/library',
+        name: 'library',
+        component: ShelfView,
+        meta: { title: 'Library' },
+      },
+      {
+        path: '/works/:id(\\d+)',
+        name: 'work',
+        component: WorkPageView,
+        props: route => ({ id: Number(route.params.id) }),
+        meta: { title: 'Work' },
+      },
       {
         path: '/intake',
         name: 'intake',

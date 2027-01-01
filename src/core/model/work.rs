@@ -1,7 +1,9 @@
 use serde::{Deserialize, Serialize};
+use time::Date;
 use utoipa::ToSchema;
 
 use super::contribution::Contribution;
+use super::loan::calendar_date;
 use super::subject::AssignmentSource;
 use crate::core::fields::FieldValues;
 
@@ -68,6 +70,29 @@ pub struct WorkRelation {
     pub target: WorkId,
 }
 
+/// Where a person is in reading a work.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, sqlx::Type, Serialize, Deserialize, ToSchema)]
+#[sqlx(rename_all = "snake_case")]
+#[serde(rename_all = "snake_case")]
+pub enum ReadingStatus {
+    Want,
+    Reading,
+    Read,
+    Abandoned,
+}
+
+/// A work's reading status with the dates it was started and finished, written `YYYY-MM-DD`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct Reading {
+    pub status: ReadingStatus,
+    #[serde(default, with = "calendar_date::option")]
+    #[schema(value_type = Option<String>, format = Date)]
+    pub started: Option<Date>,
+    #[serde(default, with = "calendar_date::option")]
+    #[schema(value_type = Option<String>, format = Date)]
+    pub finished: Option<Date>,
+}
+
 /// The intellectual content common to every edition of it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 pub struct Work {
@@ -82,6 +107,9 @@ pub struct Work {
     #[serde(default)]
     #[schema(value_type = Object)]
     pub fields: FieldValues,
+    /// The reading status, absent for a work without one.
+    #[serde(default)]
+    pub reading: Option<Reading>,
     #[serde(default)]
     pub titles: Vec<WorkTitle>,
     /// The contributions in order of position; their roles are `aut`, `com`, `att`, or `dub`.
@@ -104,6 +132,7 @@ impl Work {
             form: None,
             notes: None,
             fields: FieldValues::new(),
+            reading: None,
             titles: Vec::new(),
             contributions: Vec::new(),
             relations: Vec::new(),

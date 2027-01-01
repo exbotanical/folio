@@ -307,7 +307,7 @@ fn openapi_prints_the_document_of_every_api_route() {
         paths.iter().all(|path| path.starts_with("/api/")),
         "{paths:?}"
     );
-    assert_eq!(paths.len(), 33);
+    assert_eq!(paths.len(), 43);
 }
 
 #[test]

@@ -25,13 +25,13 @@ describe('draftForm', () => {
     stored.item.fields = { price: { amount: 1250, currency: 'USD' } }
     const value = draftForm(stored, FIELDS)
     expect([
-      value.year,
-      value.seriesTitle,
-      value.seriesNumber,
-      value.partDesignation,
-      value.partTitle,
-      value.fields.item.price,
-      Object.keys(value.fields.item),
+      value.edition.year,
+      value.edition.seriesTitle,
+      value.edition.seriesNumber,
+      value.edition.partDesignation,
+      value.edition.partTitle,
+      value.item.fields.price,
+      Object.keys(value.item.fields),
     ]).toEqual([
       '1991',
       'Galaxy Books',
@@ -45,7 +45,7 @@ describe('draftForm', () => {
 
   it('leaves the stored draft unchanged when the form changes', () => {
     const stored = draft()
-    draftForm(stored, FIELDS).workContributors.push({ name: 'Extra', role: 'aut' })
+    draftForm(stored, FIELDS).work.contributors.push({ name: 'Extra', role: 'aut' })
     expect(stored.work.contributors).toHaveLength(1)
   })
 })
@@ -53,17 +53,17 @@ describe('draftForm', () => {
 describe('assembleDraft', () => {
   it('writes the form back into a draft, with empty text as no value', () => {
     const value = form(change => {
-      change.draft.edition.subtitle = '  '
-      change.draft.edition.publisher = ' Knopf '
-      change.year = ''
-      change.seriesTitle = 'Galaxy Books'
-      change.identifiers.push({ scheme: 'lccn', value: ' ' })
-      change.fields.item = {
-        ...change.fields.item,
+      change.edition.draft.subtitle = '  '
+      change.edition.draft.publisher = ' Knopf '
+      change.edition.year = ''
+      change.edition.seriesTitle = 'Galaxy Books'
+      change.edition.identifiers.push({ scheme: 'lccn', value: ' ' })
+      change.item.fields = {
+        ...change.item.fields,
         condition: { text: 'fine', currency: '' },
         price: { text: '12.50', currency: 'usd' },
       }
-      change.subjects = ['history']
+      change.work.subjects = ['history']
     })
     const { draft: assembled, problems } = assembleDraft(value, FIELDS, FORM_KEYS)
     expect({
@@ -94,29 +94,32 @@ describe('assembleDraft', () => {
     ['a typed count', ' 0 ', 0],
     ['no count, which the server computes', '', null],
   ])('sends %s as the non-filing count', (_, text, expected) => {
-    const value = form(change => (change.nonFiling = text))
+    const value = form(change => (change.edition.nonFiling = text))
     const { draft: assembled, problems } = assembleDraft(value, FIELDS, FORM_KEYS)
     expect([
-      draftForm(draft(), FIELDS).nonFiling,
+      draftForm(draft(), FIELDS).edition.nonFiling,
       assembled.edition.non_filing,
       problems,
     ]).toEqual(['4', expected, []])
   })
 
   it.each<[string, (value: DraftForm) => void]>([
-    ['a year that is not a number', value => (value.year = 'nineteen')],
-    ['a negative non-filing count', value => (value.nonFiling = '-1')],
-    ['a series number without a series', value => (value.seriesNumber = '3')],
-    ['a part title without a designation', value => (value.partTitle = 'Perspectives')],
+    ['a year that is not a number', value => (value.edition.year = 'nineteen')],
+    ['a negative non-filing count', value => (value.edition.nonFiling = '-1')],
+    ['a series number without a series', value => (value.edition.seriesNumber = '3')],
+    [
+      'a part title without a designation',
+      value => (value.edition.partTitle = 'Perspectives'),
+    ],
     [
       'an invalid user field',
-      value => (value.fields.item = { signed: { text: 'maybe', currency: '' } }),
+      value => (value.item.fields = { signed: { text: 'maybe', currency: '' } }),
     ],
     [
       'a work role on the edition',
-      value => value.editionContributors.push({ name: 'Homer', role: 'aut' }),
+      value => value.edition.contributors.push({ name: 'Homer', role: 'aut' }),
     ],
-    ['an unconfigured form', value => (value.draft.work.form = 'sonnet')],
+    ['an unconfigured form', value => (value.work.draft.form = 'sonnet')],
   ])('reports %s', (_, change) => {
     expect(assembleDraft(form(change), FIELDS, FORM_KEYS).problems).toHaveLength(1)
   })
@@ -125,18 +128,18 @@ describe('assembleDraft', () => {
 describe('withCandidate', () => {
   it('takes the work and edition of the candidate and keeps the item', () => {
     const value = form(change => {
-      change.draft.item.notes = 'foxed'
-      change.fields.item = {
-        ...change.fields.item,
+      change.item.draft.notes = 'foxed'
+      change.item.fields = {
+        ...change.item.fields,
         condition: { text: 'good', currency: '' },
       }
     })
     const chosen = withCandidate(value, candidate('Der Untergang', 0.5).draft, FIELDS)
     expect([
-      chosen.draft.edition.title_proper,
-      chosen.draft.item.kind,
-      chosen.draft.item.notes,
-      chosen.fields.item.condition,
+      chosen.edition.draft.title_proper,
+      chosen.item.draft.kind,
+      chosen.item.draft.notes,
+      chosen.item.fields.condition,
     ]).toEqual(['Der Untergang', 'physical', 'foxed', { text: 'good', currency: '' }])
   })
 })

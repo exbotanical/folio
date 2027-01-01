@@ -5,6 +5,7 @@ use axum::response::{IntoResponse, Response};
 use serde::Serialize;
 use utoipa::ToSchema;
 
+use crate::bulk::BulkError;
 use crate::core::report::report;
 use crate::intake::IntakeError;
 use crate::intake::capture::CaptureError;
@@ -100,6 +101,18 @@ impl From<CaptureError> for ApiError {
             CaptureError::Isbn { .. } => Self::new(StatusCode::UNPROCESSABLE_ENTITY, &error),
             CaptureError::Intake(intake) => intake.into(),
         }
+    }
+}
+
+impl From<BulkError> for ApiError {
+    fn from(error: BulkError) -> Self {
+        let status = match &error {
+            BulkError::Store(store) => store_status(store),
+            BulkError::NotFound { .. } | BulkError::NothingToUndo => StatusCode::NOT_FOUND,
+            BulkError::Changed => StatusCode::CONFLICT,
+            BulkError::Invalid { .. } | BulkError::Fields(_) => StatusCode::UNPROCESSABLE_ENTITY,
+        };
+        Self::new(status, &error)
     }
 }
 

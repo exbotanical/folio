@@ -56,12 +56,25 @@ pub(super) fn filter(query: Option<&str>) -> ListFilter {
 /// Quotes each word of `query` as an FTS5 prefix phrase, so that no character of the query is
 /// read as FTS5 syntax. Words without a letter or digit are dropped.
 pub(super) fn match_expression(query: &str) -> Option<String> {
-    let phrases: Vec<String> = query
+    let phrases = phrases(query);
+    (!phrases.is_empty()).then(|| phrases.join(" "))
+}
+
+/// The phrases of [`match_expression`], each matched only in the index column `column`.
+pub(super) fn column_expression(column: &str, query: &str) -> Option<String> {
+    let phrases: Vec<String> = phrases(query)
+        .into_iter()
+        .map(|phrase| format!("{column} : {phrase}"))
+        .collect();
+    (!phrases.is_empty()).then(|| phrases.join(" AND "))
+}
+
+fn phrases(query: &str) -> Vec<String> {
+    query
         .split_whitespace()
         .filter(|word| word.chars().any(char::is_alphanumeric))
         .map(|word| format!("\"{}\"*", word.replace('"', "\"\"")))
-        .collect();
-    (!phrases.is_empty()).then(|| phrases.join(" "))
+        .collect()
 }
 
 #[cfg(test)]

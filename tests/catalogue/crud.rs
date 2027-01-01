@@ -1,18 +1,11 @@
 use axum::http::StatusCode;
 use serde_json::{Value, json};
 
-use crate::support::{Archive, call};
+use crate::support::{Archive, call, created};
 
 /// Sends the request and returns its status and JSON body.
 async fn send_json(archive: &Archive, method: &str, uri: &str, body: Value) -> (StatusCode, Value) {
     call(archive, method, uri, Some(body)).await
-}
-
-/// Creates the resource at `uri` and returns the created view, which must be stored.
-async fn created(archive: &Archive, uri: &str, body: Value) -> Value {
-    let (status, view) = send_json(archive, "POST", uri, body).await;
-    assert_eq!(status, StatusCode::CREATED, "{uri}: {view}");
-    view
 }
 
 /// The object `base` with the members of `extra` added or replaced.

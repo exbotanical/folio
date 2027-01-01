@@ -237,6 +237,29 @@ pub async fn list(
     })
 }
 
+/// The editions of the work in the order they were stored.
+///
+/// # Errors
+///
+/// Returns [`Error::Database`] when a query fails.
+pub async fn of_work(
+    conn: &mut SqliteConnection,
+    work: WorkId,
+) -> Result<Vec<(EditionId, Edition)>, Error> {
+    let ids: Vec<EditionId> =
+        sqlx::query_scalar("SELECT id FROM editions WHERE work_id = ? ORDER BY id")
+            .bind(work)
+            .fetch_all(&mut *conn)
+            .await?;
+    let mut entries = Vec::with_capacity(ids.len());
+    for id in ids {
+        if let Some(edition) = get(conn, id).await? {
+            entries.push((id, edition));
+        }
+    }
+    Ok(entries)
+}
+
 /// Replaces the edition's values, identifiers, contributions, and classifications. Its parts
 /// are kept, because items refer to them.
 ///

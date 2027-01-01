@@ -16,6 +16,8 @@ async function violations(page: Page): Promise<string[]> {
 }
 
 const MANAGER_PAGES: [name: string, path: string, heading: string][] = [
+  ['library', '/#/library', 'Library'],
+  ['work', '/#/works/1', 'Untergang des Abendlandes'],
   ['intake', '/#/intake', 'Intake'],
   ['review', '/#/intake/2', 'Review: The Decline of the West'],
   ['physical item', '/#/physical', 'Add physical item'],
@@ -37,6 +39,23 @@ for (const colorScheme of SCHEMES) {
         expect(await violations(page)).toEqual([])
       })
     }
+
+    test('the bulk edit panel meets WCAG A and AA', async ({ page, manager }) => {
+      expect(manager.library.last).toBeNull()
+      await page.goto(`${MANAGER}/#/library`)
+      await page.getByLabel('Select every work on the page').check()
+      await page.getByRole('button', { name: 'Preview' }).click()
+      await expect(page.getByRole('alert')).toBeVisible()
+      expect(await violations(page)).toEqual([])
+    })
+
+    test('the work editor meets WCAG A and AA', async ({ page, manager }) => {
+      expect(manager.library.page.id).toBe(1)
+      await page.goto(`${MANAGER}/#/works/1`)
+      await page.getByRole('button', { name: 'Edit' }).click()
+      await expect(page.getByLabel('Preferred title')).toBeVisible()
+      expect(await violations(page)).toEqual([])
+    })
 
     test('the capture app meets WCAG A and AA', async ({ page, capture }) => {
       expect(capture.fields.length).toBeGreaterThan(0)

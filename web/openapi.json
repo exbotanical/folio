@@ -352,6 +352,182 @@
         }
       }
     },
+    "/api/bulk/apply": {
+      "post": {
+        "tags": [
+          "catalogue"
+        ],
+        "summary": "Sets each value that the preview lists and records the change, with every changed row's\nprevious values, as the one that undo reverts.",
+        "operationId": "applyBulkChange",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ValueChange"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "A selected work does not exist",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A form, subject, location, field, or value is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/bulk/last": {
+      "get": {
+        "tags": [
+          "catalogue"
+        ],
+        "summary": "Returns the last applied bulk change, which undo reverts.",
+        "operationId": "getLastBulkChange",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LastBulkChange"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No bulk change is recorded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/bulk/preview": {
+      "post": {
+        "tags": [
+          "catalogue"
+        ],
+        "summary": "Lists each value that the change would set on the selected works, their editions, and their\nitems, without setting it.",
+        "operationId": "previewBulkChange",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ValueChange"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "A selected work does not exist",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A form, subject, location, field, or value is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/bulk/undo": {
+      "post": {
+        "tags": [
+          "catalogue"
+        ],
+        "summary": "Restores the values that the last applied bulk change replaced, and forgets the change.",
+        "operationId": "undoBulkChange",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Undone"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No bulk change is recorded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A row that the change set has changed since; nothing is restored",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/captures": {
       "post": {
         "tags": [
@@ -665,6 +841,48 @@
           },
           "409": {
             "description": "An item carries the edition",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/editions/{id}/cover": {
+      "get": {
+        "tags": [
+          "catalogue"
+        ],
+        "summary": "Returns the edition's Open Library cover, which folio fetches once and keeps, so that the\nbrowser requests no image from another site.",
+        "operationId": "getEditionCover",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The edition's id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoverBytes"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The edition has no Open Library cover, or its fetch failed",
             "content": {
               "application/json": {
                 "schema": {
@@ -1468,6 +1686,49 @@
         }
       }
     },
+    "/api/items/{item}/open": {
+      "post": {
+        "tags": [
+          "catalogue"
+        ],
+        "summary": "Opens the item's file in the desktop's default application on the machine that folio runs\non, and returns without waiting for it.",
+        "operationId": "openItem",
+        "parameters": [
+          {
+            "name": "item",
+            "in": "path",
+            "description": "The item's ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "404": {
+            "description": "No file item has the ID, or its file is missing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The opener did not start",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/items/{item}/progress": {
       "get": {
         "tags": [
@@ -1501,6 +1762,352 @@
           },
           "404": {
             "description": "No file item has the ID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/library/tree/{axis}": {
+      "get": {
+        "tags": [
+          "catalogue"
+        ],
+        "summary": "Lists the nodes of an axis with the count of the works under each that the filters and the\nsearch select.",
+        "operationId": "getLibraryTree",
+        "parameters": [
+          {
+            "name": "axis",
+            "in": "path",
+            "description": "The axis",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Axis"
+            }
+          },
+          {
+            "name": "subject",
+            "in": "query",
+            "description": "A subject key; the works assigned it or one of its descendants.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "form",
+            "in": "query",
+            "description": "A form key.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "contributor",
+            "in": "query",
+            "description": "Words that the names of a contributor in any role, of the work or of an edition, contain\nas word prefixes.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "language",
+            "in": "query",
+            "description": "The language code of an edition, such as `ger`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "year_from",
+            "in": "query",
+            "description": "The first year of the range that an edition's year falls in.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "year_to",
+            "in": "query",
+            "description": "The last year of that range.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "holding",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Holding"
+            }
+          },
+          {
+            "name": "location",
+            "in": "query",
+            "description": "A location id; the works with a copy shelved there or in a location under it.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/LocationId"
+            }
+          },
+          {
+            "name": "condition",
+            "in": "query",
+            "description": "The value of the `condition` field of a physical copy.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "on_loan",
+            "in": "query",
+            "description": "Whether a copy of the work is on loan.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "reading",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ReadingFilter"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Words that the work's titles, its editions' titles, or its contributors' names contain as\nword prefixes.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryTree"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/library/works": {
+      "get": {
+        "tags": [
+          "catalogue"
+        ],
+        "summary": "Lists the works under a node of an axis that the filters and the search select.",
+        "operationId": "listLibraryWorks",
+        "parameters": [
+          {
+            "name": "subject",
+            "in": "query",
+            "description": "A subject key; the works assigned it or one of its descendants.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "form",
+            "in": "query",
+            "description": "A form key.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "contributor",
+            "in": "query",
+            "description": "Words that the names of a contributor in any role, of the work or of an edition, contain\nas word prefixes.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "language",
+            "in": "query",
+            "description": "The language code of an edition, such as `ger`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "year_from",
+            "in": "query",
+            "description": "The first year of the range that an edition's year falls in.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "year_to",
+            "in": "query",
+            "description": "The last year of that range.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "holding",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Holding"
+            }
+          },
+          {
+            "name": "location",
+            "in": "query",
+            "description": "A location id; the works with a copy shelved there or in a location under it.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/LocationId"
+            }
+          },
+          {
+            "name": "condition",
+            "in": "query",
+            "description": "The value of the `condition` field of a physical copy.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "on_loan",
+            "in": "query",
+            "description": "Whether a copy of the work is on loan.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "reading",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ReadingFilter"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Words that the work's titles, its editions' titles, or its contributors' names contain as\nword prefixes.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "axis",
+            "in": "query",
+            "description": "The axis of `node`.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Axis"
+            }
+          },
+          {
+            "name": "node",
+            "in": "query",
+            "description": "The subject key, agent id, form key, or location id of a node of `axis`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "unsorted",
+            "in": "query",
+            "description": "Lists the works without a subject; the axis is `subject` and `node` is absent.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "description": "`title` when absent.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Sort"
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "description": "`asc` when absent.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Order"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "The count of works to skip; 0 when absent.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "The most works to return, at most 200; 50 when absent.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageView_LibraryRow"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The node is not a node of the axis",
             "content": {
               "application/json": {
                 "schema": {
@@ -2069,7 +2676,7 @@
         "tags": [
           "catalogue"
         ],
-        "summary": "Replaces a work's values, titles, contributions, and relations.",
+        "summary": "Replaces a work's values, reading status, titles, contributions, and relations.",
         "operationId": "updateWork",
         "parameters": [
           {
@@ -2155,6 +2762,147 @@
           },
           "409": {
             "description": "The work has editions or another work relates to it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/works/{id}/page": {
+      "get": {
+        "tags": [
+          "catalogue"
+        ],
+        "summary": "Returns the work with its contributors' names, and each edition with its contributors, parts,\nand items, each item with its shelf, loans, and latest `KOReader` position.",
+        "operationId": "getWorkPage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The work's id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkPage"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/works/{id}/revision": {
+      "get": {
+        "tags": [
+          "catalogue"
+        ],
+        "summary": "Returns the work, its editions, and their items as the drafts that the review editor edits.",
+        "operationId": "getWorkRevision",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The work's id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkRevision"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "catalogue"
+        ],
+        "summary": "Saves the drafts of the work, its editions, and their items, checked as apply checks a\ndraft, and sorts the work again by the genre rules.",
+        "operationId": "reviseWork",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The work's id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkRevision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkPage"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A draft, a user field, an edition, or an item is not valid",
             "content": {
               "application/json": {
                 "schema": {
@@ -2381,6 +3129,64 @@
           "manual"
         ]
       },
+      "Axis": {
+        "type": "string",
+        "description": "The axes that the library's tree browses by.",
+        "enum": [
+          "subject",
+          "author",
+          "form",
+          "location"
+        ]
+      },
+      "Badge": {
+        "type": "string",
+        "description": "A mark on a listed work: a kind of copy that it is owned in, or an open loan.",
+        "enum": [
+          "pdf",
+          "epub",
+          "physical",
+          "on_loan"
+        ]
+      },
+      "BulkChange": {
+        "type": "object",
+        "description": "A change to a selection of works. An absent value leaves each row as it is, and `null`\nclears it.",
+        "required": [
+          "works"
+        ],
+        "properties": {
+          "fields": {
+            "type": "object",
+            "description": "User field values by name, each set on the works, editions, or items that its field\napplies to; `null` removes the value."
+          },
+          "form": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A form key to set as chosen by hand, or `null` to clear the form."
+          },
+          "location": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The location to shelve the works' physical items at, or `null` to take them off every\nshelf."
+          },
+          "subjects": {
+            "$ref": "#/components/schemas/SubjectChange"
+          },
+          "works": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkId"
+            },
+            "description": "The ids of the selected works."
+          }
+        }
+      },
       "CandidateScore": {
         "type": "object",
         "description": "The components of a score, each from 0 to 1, and their weighted total.",
@@ -2574,6 +3380,35 @@
             ]
           }
         }
+      },
+      "ContributorView": {
+        "type": "object",
+        "description": "A contribution with the names of its agent.",
+        "required": [
+          "agent",
+          "role",
+          "display_name",
+          "sort_name"
+        ],
+        "properties": {
+          "agent": {
+            "$ref": "#/components/schemas/AgentId"
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          },
+          "sort_name": {
+            "type": "string"
+          }
+        }
+      },
+      "CoverBytes": {
+        "type": "string",
+        "format": "binary",
+        "description": "The bytes of a cover image."
       },
       "Draft": {
         "type": "object",
@@ -2826,6 +3661,70 @@
         "type": "integer",
         "format": "int64",
         "description": "The key of a stored edition."
+      },
+      "EditionPage": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Edition"
+          },
+          {
+            "type": "object",
+            "required": [
+              "id",
+              "contributors",
+              "parts",
+              "items"
+            ],
+            "properties": {
+              "contributors": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ContributorView"
+                },
+                "description": "The edition's contributors in order, with their names."
+              },
+              "id": {
+                "$ref": "#/components/schemas/EditionId"
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ItemPage"
+                },
+                "description": "The items in the order they were stored."
+              },
+              "parts": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/PartView"
+                },
+                "description": "The volumes or issues in order."
+              }
+            }
+          }
+        ]
+      },
+      "EditionRevision": {
+        "type": "object",
+        "required": [
+          "id",
+          "edition"
+        ],
+        "properties": {
+          "edition": {
+            "$ref": "#/components/schemas/EditionDraft",
+            "description": "The edition without a part; its volumes and issues are edited on their own."
+          },
+          "id": {
+            "$ref": "#/components/schemas/EditionId"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ItemRevision"
+            }
+          }
+        }
       },
       "EditionView": {
         "allOf": [
@@ -3081,6 +3980,16 @@
         },
         "additionalProperties": false
       },
+      "Holding": {
+        "type": "string",
+        "description": "The copies that a work is owned in.",
+        "enum": [
+          "pdf",
+          "epub",
+          "physical",
+          "digital_and_physical"
+        ]
+      },
       "Identifier": {
         "type": "object",
         "required": [
@@ -3317,6 +4226,55 @@
           "physical"
         ]
       },
+      "ItemPage": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ItemView"
+          },
+          {
+            "type": "object",
+            "required": [
+              "shelf"
+            ],
+            "properties": {
+              "progress": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/LatestProgress",
+                    "description": "The latest position that a `KOReader` device reported in the item's file."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "shelf": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "The names of the location and of each location above it, outermost first."
+              }
+            }
+          }
+        ]
+      },
+      "ItemRevision": {
+        "type": "object",
+        "required": [
+          "id",
+          "item"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/ItemId"
+          },
+          "item": {
+            "$ref": "#/components/schemas/ItemDraft",
+            "description": "The item's kind, which must be its stored kind, its user fields, and its notes."
+          }
+        }
+      },
       "ItemView": {
         "allOf": [
           {
@@ -3375,6 +4333,49 @@
         ],
         "description": "A stored item with its file, its location, and its loans."
       },
+      "LastBulkChange": {
+        "type": "object",
+        "description": "The last applied bulk change, which undo reverts.",
+        "required": [
+          "applied_at",
+          "rows"
+        ],
+        "properties": {
+          "applied_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "rows": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The count of works, editions, and items it changed.",
+            "minimum": 0
+          }
+        }
+      },
+      "LatestProgress": {
+        "type": "object",
+        "description": "A `KOReader` position in a file.",
+        "required": [
+          "percentage",
+          "device",
+          "timestamp"
+        ],
+        "properties": {
+          "device": {
+            "type": "string"
+          },
+          "percentage": {
+            "type": "number",
+            "format": "double"
+          },
+          "timestamp": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Seconds since the Unix epoch."
+          }
+        }
+      },
       "LendRequest": {
         "type": "object",
         "description": "A loan of an item to a borrower. Dates are written `YYYY-MM-DD`.",
@@ -3396,6 +4397,117 @@
           "loaned_at": {
             "type": "string",
             "format": "date"
+          }
+        }
+      },
+      "LibraryNode": {
+        "type": "object",
+        "description": "A node with the count of the works under it that the filters select.",
+        "required": [
+          "id",
+          "label",
+          "count"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "id": {
+            "type": "string",
+            "description": "The subject key, agent id, form key, or location id."
+          },
+          "label": {
+            "type": "string"
+          },
+          "parent": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "LibraryRow": {
+        "type": "object",
+        "description": "A work as the shelf view lists it.",
+        "required": [
+          "id",
+          "title",
+          "badges"
+        ],
+        "properties": {
+          "author": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The display name of the first author."
+          },
+          "badges": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Badge"
+            },
+            "description": "The kinds of copy that the work is owned in, and whether one is on loan."
+          },
+          "cover": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EditionId",
+                "description": "The edition whose cover `/api/editions/{id}/cover` serves."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "form": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The form key."
+          },
+          "id": {
+            "$ref": "#/components/schemas/WorkId"
+          },
+          "title": {
+            "type": "string",
+            "description": "The preferred title."
+          },
+          "year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The earliest year of the work's editions."
+          }
+        }
+      },
+      "LibraryTree": {
+        "type": "object",
+        "description": "The nodes of an axis in display order, each parent before its children.",
+        "required": [
+          "nodes"
+        ],
+        "properties": {
+          "nodes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LibraryNode"
+            }
+          },
+          "unsorted": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The count of works without a subject; present on the subject axis.",
+            "minimum": 0
           }
         }
       },
@@ -3519,6 +4631,13 @@
             "description": "The keys of configured subject nodes."
           }
         }
+      },
+      "Order": {
+        "type": "string",
+        "enum": [
+          "asc",
+          "desc"
+        ]
       },
       "OwnedEntry": {
         "type": "object",
@@ -3732,6 +4851,83 @@
           }
         }
       },
+      "PageView_LibraryRow": {
+        "type": "object",
+        "description": "One page of a list.",
+        "required": [
+          "total",
+          "entries"
+        ],
+        "properties": {
+          "entries": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "A work as the shelf view lists it.",
+              "required": [
+                "id",
+                "title",
+                "badges"
+              ],
+              "properties": {
+                "author": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The display name of the first author."
+                },
+                "badges": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Badge"
+                  },
+                  "description": "The kinds of copy that the work is owned in, and whether one is on loan."
+                },
+                "cover": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/EditionId",
+                      "description": "The edition whose cover `/api/editions/{id}/cover` serves."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "form": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The form key."
+                },
+                "id": {
+                  "$ref": "#/components/schemas/WorkId"
+                },
+                "title": {
+                  "type": "string",
+                  "description": "The preferred title."
+                },
+                "year": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int32",
+                  "description": "The earliest year of the work's editions."
+                }
+              }
+            }
+          },
+          "total": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The count of entries in the whole list.",
+            "minimum": 0
+          }
+        }
+      },
       "PageView_WorkView": {
         "type": "object",
         "description": "One page of a list.",
@@ -3895,6 +5091,43 @@
           }
         }
       },
+      "Reading": {
+        "type": "object",
+        "description": "A work's reading status with the dates it was started and finished, written `YYYY-MM-DD`.",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "finished": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "started": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ReadingStatus"
+          }
+        }
+      },
+      "ReadingFilter": {
+        "type": "string",
+        "description": "The reading status that the library filters by, or `none` for works without one.",
+        "enum": [
+          "want",
+          "reading",
+          "read",
+          "abandoned",
+          "none"
+        ]
+      },
       "ReadingProgress": {
         "type": "object",
         "description": "A sync account's latest position in an item's file.",
@@ -3926,6 +5159,16 @@
             "type": "string"
           }
         }
+      },
+      "ReadingStatus": {
+        "type": "string",
+        "description": "Where a person is in reading a work.",
+        "enum": [
+          "want",
+          "reading",
+          "read",
+          "abandoned"
+        ]
       },
       "RelationKind": {
         "type": "string",
@@ -4062,6 +5305,16 @@
           }
         }
       },
+      "Sort": {
+        "type": "string",
+        "description": "The column that the library's rows are sorted by.",
+        "enum": [
+          "title",
+          "author",
+          "year",
+          "added"
+        ]
+      },
       "SourceName": {
         "type": "string",
         "description": "A metadata source, named in JSON as [`SourceName::as_str`] names it.",
@@ -4070,6 +5323,24 @@
           "loc",
           "wikidata"
         ]
+      },
+      "SubjectChange": {
+        "type": "object",
+        "description": "The subjects to add to each work by hand and to remove from it; other subjects stay.",
+        "properties": {
+          "add": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "remove": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
       },
       "SubjectEntry": {
         "type": "object",
@@ -4099,6 +5370,66 @@
           }
         },
         "additionalProperties": false
+      },
+      "TargetKind": {
+        "type": "string",
+        "description": "The row that a listed change sets.",
+        "enum": [
+          "work",
+          "edition",
+          "item"
+        ]
+      },
+      "Undone": {
+        "type": "object",
+        "description": "What an undo restored.",
+        "required": [
+          "rows"
+        ],
+        "properties": {
+          "rows": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The count of works, editions, and items whose previous values were restored.",
+            "minimum": 0
+          }
+        }
+      },
+      "ValueChange": {
+        "type": "object",
+        "description": "One value that a bulk change sets on one row, with the value before and after it.",
+        "required": [
+          "work",
+          "title",
+          "target",
+          "id",
+          "field",
+          "before",
+          "after"
+        ],
+        "properties": {
+          "after": {},
+          "before": {},
+          "field": {
+            "type": "string",
+            "description": "`form`, `subjects`, `location`, or the name of a user field."
+          },
+          "id": {
+            "type": "string",
+            "description": "The id of the work, the edition, or the item."
+          },
+          "target": {
+            "$ref": "#/components/schemas/TargetKind"
+          },
+          "title": {
+            "type": "string",
+            "description": "The work's preferred title."
+          },
+          "work": {
+            "$ref": "#/components/schemas/WorkId",
+            "description": "The work that the row belongs to."
+          }
+        }
       },
       "Work": {
         "type": "object",
@@ -4150,6 +5481,17 @@
           "preferred_title": {
             "type": "string",
             "description": "The preferred title in the original language, without its initial article."
+          },
+          "reading": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Reading",
+                "description": "The reading status, absent for a work without one."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "relations": {
             "type": "array",
@@ -4226,6 +5568,37 @@
         "format": "int64",
         "description": "The key of a stored work."
       },
+      "WorkPage": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/WorkView"
+          },
+          {
+            "type": "object",
+            "required": [
+              "contributors",
+              "editions"
+            ],
+            "properties": {
+              "contributors": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ContributorView"
+                },
+                "description": "The work's contributors in order, with their names."
+              },
+              "editions": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/EditionPage"
+                },
+                "description": "The editions in the order they were stored."
+              }
+            }
+          }
+        ],
+        "description": "A work with everything its page shows."
+      },
       "WorkRelation": {
         "type": "object",
         "description": "A relation from a work to another work, such as an anthology that contains it.",
@@ -4239,6 +5612,25 @@
           },
           "target": {
             "$ref": "#/components/schemas/WorkId"
+          }
+        }
+      },
+      "WorkRevision": {
+        "type": "object",
+        "description": "A filed work as drafts: the work with its subjects chosen by hand, and its editions with their\nitems. A saved revision may leave editions and items out, which keeps them as they are.",
+        "required": [
+          "work",
+          "editions"
+        ],
+        "properties": {
+          "editions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EditionRevision"
+            }
+          },
+          "work": {
+            "$ref": "#/components/schemas/WorkDraft"
           }
         }
       },
@@ -4339,7 +5731,7 @@
     },
     {
       "name": "catalogue",
-      "description": "The works, editions, items, agents, locations, and loans, with search and reading progress"
+      "description": "The works, editions, items, agents, locations, and loans, with search, reading progress, the library's shelf view and work pages, and bulk edit"
     },
     {
       "name": "settings",

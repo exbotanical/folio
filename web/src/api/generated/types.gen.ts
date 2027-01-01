@@ -78,6 +78,44 @@ export type AppliesTo = 'work' | 'edition' | 'item' | 'physical';
 export type AssignmentSource = 'rule' | 'manual';
 
 /**
+ * The axes that the library's tree browses by.
+ */
+export type Axis = 'subject' | 'author' | 'form' | 'location';
+
+/**
+ * A mark on a listed work: a kind of copy that it is owned in, or an open loan.
+ */
+export type Badge = 'pdf' | 'epub' | 'physical' | 'on_loan';
+
+/**
+ * A change to a selection of works. An absent value leaves each row as it is, and `null`
+ * clears it.
+ */
+export type BulkChange = {
+    /**
+     * User field values by name, each set on the works, editions, or items that its field
+     * applies to; `null` removes the value.
+     */
+    fields?: {
+        [key: string]: unknown;
+    };
+    /**
+     * A form key to set as chosen by hand, or `null` to clear the form.
+     */
+    form?: string | null;
+    /**
+     * The location to shelve the works' physical items at, or `null` to take them off every
+     * shelf.
+     */
+    location?: number | null;
+    subjects?: SubjectChange;
+    /**
+     * The ids of the selected works.
+     */
+    works: Array<WorkId>;
+};
+
+/**
  * The components of a score, each from 0 to 1, and their weighted total.
  */
 export type CandidateScore = {
@@ -171,6 +209,21 @@ export type ContributorDraft = {
 };
 
 /**
+ * A contribution with the names of its agent.
+ */
+export type ContributorView = {
+    agent: AgentId;
+    display_name: string;
+    role: Role;
+    sort_name: string;
+};
+
+/**
+ * The bytes of a cover image.
+ */
+export type CoverBytes = Blob | File;
+
+/**
  * A catalogue entry before it is filed: the work, the edition, and the item.
  */
 export type Draft = {
@@ -256,6 +309,31 @@ export type EditionDraft = {
  * The key of a stored edition.
  */
 export type EditionId = number;
+
+export type EditionPage = Edition & {
+    /**
+     * The edition's contributors in order, with their names.
+     */
+    contributors: Array<ContributorView>;
+    id: EditionId;
+    /**
+     * The items in the order they were stored.
+     */
+    items: Array<ItemPage>;
+    /**
+     * The volumes or issues in order.
+     */
+    parts: Array<PartView>;
+};
+
+export type EditionRevision = {
+    /**
+     * The edition without a part; its volumes and issues are edited on their own.
+     */
+    edition: EditionDraft;
+    id: EditionId;
+    items?: Array<ItemRevision>;
+};
 
 /**
  * A stored edition with its volumes or issues.
@@ -362,6 +440,11 @@ export type GenresEntry = {
     subjects: Array<SubjectEntry>;
 };
 
+/**
+ * The copies that a work is owned in.
+ */
+export type Holding = 'pdf' | 'epub' | 'physical' | 'digital_and_physical';
+
 export type Identifier = {
     scheme: IdentifierScheme;
     value: string;
@@ -453,6 +536,22 @@ export type ItemInput = Item & {
 
 export type ItemKind = 'file' | 'physical';
 
+export type ItemPage = ItemView & {
+    progress?: LatestProgress | null;
+    /**
+     * The names of the location and of each location above it, outermost first.
+     */
+    shelf: Array<string>;
+};
+
+export type ItemRevision = {
+    id: ItemId;
+    /**
+     * The item's kind, which must be its stored kind, its user fields, and its notes.
+     */
+    item: ItemDraft;
+};
+
 /**
  * A stored item with its file, its location, and its loans.
  */
@@ -469,12 +568,87 @@ export type ItemView = Item & {
 };
 
 /**
+ * The last applied bulk change, which undo reverts.
+ */
+export type LastBulkChange = {
+    applied_at: string;
+    /**
+     * The count of works, editions, and items it changed.
+     */
+    rows: number;
+};
+
+/**
+ * A `KOReader` position in a file.
+ */
+export type LatestProgress = {
+    device: string;
+    percentage: number;
+    /**
+     * Seconds since the Unix epoch.
+     */
+    timestamp: number;
+};
+
+/**
  * A loan of an item to a borrower. Dates are written `YYYY-MM-DD`.
  */
 export type LendRequest = {
     borrower: string;
     due_at?: string | null;
     loaned_at: string;
+};
+
+/**
+ * A node with the count of the works under it that the filters select.
+ */
+export type LibraryNode = {
+    count: number;
+    /**
+     * The subject key, agent id, form key, or location id.
+     */
+    id: string;
+    label: string;
+    parent?: string | null;
+};
+
+/**
+ * A work as the shelf view lists it.
+ */
+export type LibraryRow = {
+    /**
+     * The display name of the first author.
+     */
+    author?: string | null;
+    /**
+     * The kinds of copy that the work is owned in, and whether one is on loan.
+     */
+    badges: Array<Badge>;
+    cover?: EditionId | null;
+    /**
+     * The form key.
+     */
+    form?: string | null;
+    id: WorkId;
+    /**
+     * The preferred title.
+     */
+    title: string;
+    /**
+     * The earliest year of the work's editions.
+     */
+    year?: number | null;
+};
+
+/**
+ * The nodes of an axis in display order, each parent before its children.
+ */
+export type LibraryTree = {
+    nodes: Array<LibraryNode>;
+    /**
+     * The count of works without a subject; present on the subject axis.
+     */
+    unsorted?: number | null;
 };
 
 /**
@@ -530,6 +704,8 @@ export type ManualSubjects = {
      */
     keys: Array<string>;
 };
+
+export type Order = 'asc' | 'desc';
 
 export type OwnedEntry = {
     edition: EditionId;
@@ -615,6 +791,40 @@ export type PageViewItemView = {
 /**
  * One page of a list.
  */
+export type PageViewLibraryRow = {
+    entries: Array<{
+        /**
+         * The display name of the first author.
+         */
+        author?: string | null;
+        /**
+         * The kinds of copy that the work is owned in, and whether one is on loan.
+         */
+        badges: Array<Badge>;
+        cover?: EditionId | null;
+        /**
+         * The form key.
+         */
+        form?: string | null;
+        id: WorkId;
+        /**
+         * The preferred title.
+         */
+        title: string;
+        /**
+         * The earliest year of the work's editions.
+         */
+        year?: number | null;
+    }>;
+    /**
+     * The count of entries in the whole list.
+     */
+    total: number;
+};
+
+/**
+ * One page of a list.
+ */
 export type PageViewWorkView = {
     /**
      * A stored work.
@@ -690,6 +900,20 @@ export type Proposal = {
 };
 
 /**
+ * A work's reading status with the dates it was started and finished, written `YYYY-MM-DD`.
+ */
+export type Reading = {
+    finished?: string | null;
+    started?: string | null;
+    status: ReadingStatus;
+};
+
+/**
+ * The reading status that the library filters by, or `none` for works without one.
+ */
+export type ReadingFilter = 'want' | 'reading' | 'read' | 'abandoned' | 'none';
+
+/**
  * A sync account's latest position in an item's file.
  */
 export type ReadingProgress = {
@@ -705,6 +929,11 @@ export type ReadingProgress = {
     timestamp: number;
     username: string;
 };
+
+/**
+ * Where a person is in reading a work.
+ */
+export type ReadingStatus = 'want' | 'reading' | 'read' | 'abandoned';
 
 export type RelationKind = 'translation_of' | 'free_translation_of' | 'adaptation_of' | 'contains';
 
@@ -759,9 +988,22 @@ export type Series = {
 };
 
 /**
+ * The column that the library's rows are sorted by.
+ */
+export type Sort = 'title' | 'author' | 'year' | 'added';
+
+/**
  * A metadata source, named in JSON as [`SourceName::as_str`] names it.
  */
 export type SourceName = 'openlibrary' | 'loc' | 'wikidata';
+
+/**
+ * The subjects to add to each work by hand and to remove from it; other subjects stay.
+ */
+export type SubjectChange = {
+    add?: Array<string>;
+    remove?: Array<string>;
+};
 
 /**
  * A `[[genres.subjects]]` entry. The key is a path of segments separated by `/`, and the
@@ -773,6 +1015,46 @@ export type SubjectEntry = {
     label: string;
     lcc?: Array<string>;
     lcsh?: Array<string>;
+};
+
+/**
+ * The row that a listed change sets.
+ */
+export type TargetKind = 'work' | 'edition' | 'item';
+
+/**
+ * What an undo restored.
+ */
+export type Undone = {
+    /**
+     * The count of works, editions, and items whose previous values were restored.
+     */
+    rows: number;
+};
+
+/**
+ * One value that a bulk change sets on one row, with the value before and after it.
+ */
+export type ValueChange = {
+    after: unknown;
+    before: unknown;
+    /**
+     * `form`, `subjects`, `location`, or the name of a user field.
+     */
+    field: string;
+    /**
+     * The id of the work, the edition, or the item.
+     */
+    id: string;
+    target: TargetKind;
+    /**
+     * The work's preferred title.
+     */
+    title: string;
+    /**
+     * The work that the row belongs to.
+     */
+    work: WorkId;
 };
 
 /**
@@ -797,6 +1079,7 @@ export type Work = {
      * The preferred title in the original language, without its initial article.
      */
     preferred_title: string;
+    reading?: Reading | null;
     /**
      * The relations in order of position, which orders the works that an anthology contains.
      */
@@ -836,11 +1119,34 @@ export type WorkDraft = {
 export type WorkId = number;
 
 /**
+ * A work with everything its page shows.
+ */
+export type WorkPage = WorkView & {
+    /**
+     * The work's contributors in order, with their names.
+     */
+    contributors: Array<ContributorView>;
+    /**
+     * The editions in the order they were stored.
+     */
+    editions: Array<EditionPage>;
+};
+
+/**
  * A relation from a work to another work, such as an anthology that contains it.
  */
 export type WorkRelation = {
     kind: RelationKind;
     target: WorkId;
+};
+
+/**
+ * A filed work as drafts: the work with its subjects chosen by hand, and its editions with their
+ * items. A saved revision may leave editions and items out, which keeps them as they are.
+ */
+export type WorkRevision = {
+    editions: Array<EditionRevision>;
+    work: WorkDraft;
 };
 
 /**
@@ -1070,6 +1376,106 @@ export type LinkAgentsResponses = {
 
 export type LinkAgentsResponse = LinkAgentsResponses[keyof LinkAgentsResponses];
 
+export type ApplyBulkChangeData = {
+    body: BulkChange;
+    path?: never;
+    query?: never;
+    url: '/api/bulk/apply';
+};
+
+export type ApplyBulkChangeErrors = {
+    /**
+     * A selected work does not exist
+     */
+    404: ErrorBody;
+    /**
+     * A form, subject, location, field, or value is not valid
+     */
+    422: ErrorBody;
+};
+
+export type ApplyBulkChangeError = ApplyBulkChangeErrors[keyof ApplyBulkChangeErrors];
+
+export type ApplyBulkChangeResponses = {
+    200: Array<ValueChange>;
+};
+
+export type ApplyBulkChangeResponse = ApplyBulkChangeResponses[keyof ApplyBulkChangeResponses];
+
+export type GetLastBulkChangeData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/bulk/last';
+};
+
+export type GetLastBulkChangeErrors = {
+    /**
+     * No bulk change is recorded
+     */
+    404: ErrorBody;
+};
+
+export type GetLastBulkChangeError = GetLastBulkChangeErrors[keyof GetLastBulkChangeErrors];
+
+export type GetLastBulkChangeResponses = {
+    200: LastBulkChange;
+};
+
+export type GetLastBulkChangeResponse = GetLastBulkChangeResponses[keyof GetLastBulkChangeResponses];
+
+export type PreviewBulkChangeData = {
+    body: BulkChange;
+    path?: never;
+    query?: never;
+    url: '/api/bulk/preview';
+};
+
+export type PreviewBulkChangeErrors = {
+    /**
+     * A selected work does not exist
+     */
+    404: ErrorBody;
+    /**
+     * A form, subject, location, field, or value is not valid
+     */
+    422: ErrorBody;
+};
+
+export type PreviewBulkChangeError = PreviewBulkChangeErrors[keyof PreviewBulkChangeErrors];
+
+export type PreviewBulkChangeResponses = {
+    200: Array<ValueChange>;
+};
+
+export type PreviewBulkChangeResponse = PreviewBulkChangeResponses[keyof PreviewBulkChangeResponses];
+
+export type UndoBulkChangeData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/bulk/undo';
+};
+
+export type UndoBulkChangeErrors = {
+    /**
+     * No bulk change is recorded
+     */
+    404: ErrorBody;
+    /**
+     * A row that the change set has changed since; nothing is restored
+     */
+    409: ErrorBody;
+};
+
+export type UndoBulkChangeError = UndoBulkChangeErrors[keyof UndoBulkChangeErrors];
+
+export type UndoBulkChangeResponses = {
+    200: Undone;
+};
+
+export type UndoBulkChangeResponse = UndoBulkChangeResponses[keyof UndoBulkChangeResponses];
+
 export type CreateCaptureData = {
     body: CaptureUpload;
     path?: never;
@@ -1245,6 +1651,33 @@ export type UpdateEditionResponses = {
 };
 
 export type UpdateEditionResponse = UpdateEditionResponses[keyof UpdateEditionResponses];
+
+export type GetEditionCoverData = {
+    body?: never;
+    path: {
+        /**
+         * The edition's id
+         */
+        id: number;
+    };
+    query?: never;
+    url: '/api/editions/{id}/cover';
+};
+
+export type GetEditionCoverErrors = {
+    /**
+     * The edition has no Open Library cover, or its fetch failed
+     */
+    404: ErrorBody;
+};
+
+export type GetEditionCoverError = GetEditionCoverErrors[keyof GetEditionCoverErrors];
+
+export type GetEditionCoverResponses = {
+    200: CoverBytes;
+};
+
+export type GetEditionCoverResponse = GetEditionCoverResponses[keyof GetEditionCoverResponses];
 
 export type AddEditionPartData = {
     body: Part;
@@ -1679,6 +2112,37 @@ export type LendItemResponses = {
 
 export type LendItemResponse = LendItemResponses[keyof LendItemResponses];
 
+export type OpenItemData = {
+    body?: never;
+    path: {
+        /**
+         * The item's ID
+         */
+        item: string;
+    };
+    query?: never;
+    url: '/api/items/{item}/open';
+};
+
+export type OpenItemErrors = {
+    /**
+     * No file item has the ID, or its file is missing
+     */
+    404: ErrorBody;
+    /**
+     * The opener did not start
+     */
+    500: ErrorBody;
+};
+
+export type OpenItemError = OpenItemErrors[keyof OpenItemErrors];
+
+export type OpenItemResponses = {
+    204: void;
+};
+
+export type OpenItemResponse = OpenItemResponses[keyof OpenItemResponses];
+
 export type ListItemProgressData = {
     body?: never;
     path: {
@@ -1705,6 +2169,164 @@ export type ListItemProgressResponses = {
 };
 
 export type ListItemProgressResponse = ListItemProgressResponses[keyof ListItemProgressResponses];
+
+export type GetLibraryTreeData = {
+    body?: never;
+    path: {
+        /**
+         * The axis
+         */
+        axis: Axis;
+    };
+    query?: {
+        /**
+         * A subject key; the works assigned it or one of its descendants.
+         */
+        subject?: string;
+        /**
+         * A form key.
+         */
+        form?: string;
+        /**
+         * Words that the names of a contributor in any role, of the work or of an edition, contain
+         * as word prefixes.
+         */
+        contributor?: string;
+        /**
+         * The language code of an edition, such as `ger`.
+         */
+        language?: string;
+        /**
+         * The first year of the range that an edition's year falls in.
+         */
+        year_from?: number;
+        /**
+         * The last year of that range.
+         */
+        year_to?: number;
+        holding?: Holding;
+        /**
+         * A location id; the works with a copy shelved there or in a location under it.
+         */
+        location?: LocationId;
+        /**
+         * The value of the `condition` field of a physical copy.
+         */
+        condition?: string;
+        /**
+         * Whether a copy of the work is on loan.
+         */
+        on_loan?: boolean;
+        reading?: ReadingFilter;
+        /**
+         * Words that the work's titles, its editions' titles, or its contributors' names contain as
+         * word prefixes.
+         */
+        q?: string;
+    };
+    url: '/api/library/tree/{axis}';
+};
+
+export type GetLibraryTreeResponses = {
+    200: LibraryTree;
+};
+
+export type GetLibraryTreeResponse = GetLibraryTreeResponses[keyof GetLibraryTreeResponses];
+
+export type ListLibraryWorksData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * A subject key; the works assigned it or one of its descendants.
+         */
+        subject?: string;
+        /**
+         * A form key.
+         */
+        form?: string;
+        /**
+         * Words that the names of a contributor in any role, of the work or of an edition, contain
+         * as word prefixes.
+         */
+        contributor?: string;
+        /**
+         * The language code of an edition, such as `ger`.
+         */
+        language?: string;
+        /**
+         * The first year of the range that an edition's year falls in.
+         */
+        year_from?: number;
+        /**
+         * The last year of that range.
+         */
+        year_to?: number;
+        holding?: Holding;
+        /**
+         * A location id; the works with a copy shelved there or in a location under it.
+         */
+        location?: LocationId;
+        /**
+         * The value of the `condition` field of a physical copy.
+         */
+        condition?: string;
+        /**
+         * Whether a copy of the work is on loan.
+         */
+        on_loan?: boolean;
+        reading?: ReadingFilter;
+        /**
+         * Words that the work's titles, its editions' titles, or its contributors' names contain as
+         * word prefixes.
+         */
+        q?: string;
+        /**
+         * The axis of `node`.
+         */
+        axis?: Axis;
+        /**
+         * The subject key, agent id, form key, or location id of a node of `axis`.
+         */
+        node?: string;
+        /**
+         * Lists the works without a subject; the axis is `subject` and `node` is absent.
+         */
+        unsorted?: boolean;
+        /**
+         * `title` when absent.
+         */
+        sort?: Sort;
+        /**
+         * `asc` when absent.
+         */
+        order?: Order;
+        /**
+         * The count of works to skip; 0 when absent.
+         */
+        offset?: number;
+        /**
+         * The most works to return, at most 200; 50 when absent.
+         */
+        limit?: number;
+    };
+    url: '/api/library/works';
+};
+
+export type ListLibraryWorksErrors = {
+    /**
+     * The node is not a node of the axis
+     */
+    400: ErrorBody;
+};
+
+export type ListLibraryWorksError = ListLibraryWorksErrors[keyof ListLibraryWorksErrors];
+
+export type ListLibraryWorksResponses = {
+    200: PageViewLibraryRow;
+};
+
+export type ListLibraryWorksResponse = ListLibraryWorksResponses[keyof ListLibraryWorksResponses];
 
 export type ReturnLoanData = {
     body: ReturnRequest;
@@ -2067,6 +2689,82 @@ export type UpdateWorkResponses = {
 };
 
 export type UpdateWorkResponse = UpdateWorkResponses[keyof UpdateWorkResponses];
+
+export type GetWorkPageData = {
+    body?: never;
+    path: {
+        /**
+         * The work's id
+         */
+        id: number;
+    };
+    query?: never;
+    url: '/api/works/{id}/page';
+};
+
+export type GetWorkPageErrors = {
+    404: ErrorBody;
+};
+
+export type GetWorkPageError = GetWorkPageErrors[keyof GetWorkPageErrors];
+
+export type GetWorkPageResponses = {
+    200: WorkPage;
+};
+
+export type GetWorkPageResponse = GetWorkPageResponses[keyof GetWorkPageResponses];
+
+export type GetWorkRevisionData = {
+    body?: never;
+    path: {
+        /**
+         * The work's id
+         */
+        id: number;
+    };
+    query?: never;
+    url: '/api/works/{id}/revision';
+};
+
+export type GetWorkRevisionErrors = {
+    404: ErrorBody;
+};
+
+export type GetWorkRevisionError = GetWorkRevisionErrors[keyof GetWorkRevisionErrors];
+
+export type GetWorkRevisionResponses = {
+    200: WorkRevision;
+};
+
+export type GetWorkRevisionResponse = GetWorkRevisionResponses[keyof GetWorkRevisionResponses];
+
+export type ReviseWorkData = {
+    body: WorkRevision;
+    path: {
+        /**
+         * The work's id
+         */
+        id: number;
+    };
+    query?: never;
+    url: '/api/works/{id}/revision';
+};
+
+export type ReviseWorkErrors = {
+    404: ErrorBody;
+    /**
+     * A draft, a user field, an edition, or an item is not valid
+     */
+    422: ErrorBody;
+};
+
+export type ReviseWorkError = ReviseWorkErrors[keyof ReviseWorkErrors];
+
+export type ReviseWorkResponses = {
+    200: WorkPage;
+};
+
+export type ReviseWorkResponse = ReviseWorkResponses[keyof ReviseWorkResponses];
 
 export type SetWorkSubjectsData = {
     body: ManualSubjects;

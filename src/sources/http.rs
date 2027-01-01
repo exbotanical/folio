@@ -1,6 +1,7 @@
 //! The HTTP client that every source shares: a descriptive User-Agent, timeouts, and a minimum
 //! interval between the requests to each source.
 
+use std::collections::VecDeque;
 use std::future::Future;
 use std::time::Duration;
 
@@ -67,6 +68,39 @@ impl Throttle {
             tokio::time::sleep_until(start).await;
         }
         *next = Some(Instant::now() + self.interval);
+        request.await
+    }
+}
+
+/// Starts at most `limit` requests in any `period`, waiting for the oldest start to leave the
+/// period when the limit is reached; requests may overlap.
+#[derive(Debug)]
+pub struct Window {
+    limit: usize,
+    period: Duration,
+    starts: Mutex<VecDeque<Instant>>,
+}
+
+impl Window {
+    #[must_use]
+    pub fn new(limit: usize, period: Duration) -> Self {
+        Self {
+            limit,
+            period,
+            starts: Mutex::new(VecDeque::with_capacity(limit)),
+        }
+    }
+
+    pub async fn run<T>(&self, request: impl Future<Output = T>) -> T {
+        {
+            let mut starts = self.starts.lock().await;
+            if starts.len() >= self.limit
+                && let Some(oldest) = starts.pop_front()
+            {
+                tokio::time::sleep_until(oldest + self.period).await;
+            }
+            starts.push_back(Instant::now());
+        }
         request.await
     }
 }
@@ -204,6 +238,18 @@ mod tests {
             .collect();
         assert_eq!(starts, [0, 500, 1000, 1500]);
         assert!(spans.windows(2).all(|pair| pair[0].1 <= pair[1].0));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_window_starts_at_most_its_limit_in_any_period() {
+        let window = Window::new(2, Duration::from_secs(10));
+        let origin = Instant::now();
+        let mut starts = Vec::new();
+        for pause in [0, 1, 0, 20, 0, 0] {
+            tokio::time::sleep(Duration::from_secs(pause)).await;
+            starts.push(window.run(async { origin.elapsed().as_secs() }).await);
+        }
+        assert_eq!(starts, [0, 1, 10, 30, 30, 40]);
     }
 
     #[tokio::test(start_paused = true)]

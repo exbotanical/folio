@@ -2,10 +2,12 @@
 //! aggregate.
 
 pub mod agents;
+pub mod bulk;
 pub mod editions;
 pub mod intake;
 pub mod items;
 pub mod kosync;
+pub mod library;
 pub mod publications;
 pub mod search;
 pub mod subjects;
@@ -220,6 +222,7 @@ mod tests {
                 "agent_aliases",
                 "agent_links",
                 "agents",
+                "bulk_operations",
                 "capture_photos",
                 "edition_classifications",
                 "edition_contributions",

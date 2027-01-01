@@ -6,9 +6,11 @@ use sqlx::SqliteConnection;
 use utoipa::ToSchema;
 
 use super::page::{ListQuery, PageView};
+use super::pages::{self, WorkPage};
 use super::rules::{check_form, check_roles, deletion};
 use crate::core::model::subject::WorkSubject;
 use crate::core::model::work::{Work, WorkId};
+use crate::intake::revise::{self, WorkRevision};
 use crate::interfaces::web::AppState;
 use crate::interfaces::web::error::{ApiError, ErrorBody};
 use crate::store::{self, subjects, works};
@@ -81,6 +83,71 @@ pub async fn get(
     Ok(Json(view(&mut conn, id).await?))
 }
 
+/// Returns the work with its contributors' names, and each edition with its contributors, parts,
+/// and items, each item with its shelf, loans, and latest `KOReader` position.
+#[utoipa::path(
+    get,
+    operation_id = "getWorkPage",
+    path = "/api/works/{id}/page",
+    tag = "catalogue",
+    params(("id" = i64, Path, description = "The work's id")),
+    responses(
+        (status = OK, body = WorkPage),
+        (status = NOT_FOUND, body = ErrorBody),
+    )
+)]
+pub async fn page(
+    State(state): State<AppState>,
+    Path(id): Path<WorkId>,
+) -> Result<Json<WorkPage>, ApiError> {
+    let mut conn = store::acquire(&state.intake.pool).await?;
+    Ok(Json(pages::page(&mut conn, id).await?))
+}
+
+/// Returns the work, its editions, and their items as the drafts that the review editor edits.
+#[utoipa::path(
+    get,
+    operation_id = "getWorkRevision",
+    path = "/api/works/{id}/revision",
+    tag = "catalogue",
+    params(("id" = i64, Path, description = "The work's id")),
+    responses(
+        (status = OK, body = WorkRevision),
+        (status = NOT_FOUND, body = ErrorBody),
+    )
+)]
+pub async fn revision(
+    State(state): State<AppState>,
+    Path(id): Path<WorkId>,
+) -> Result<Json<WorkRevision>, ApiError> {
+    Ok(Json(revise::read(&state.intake, id).await?))
+}
+
+/// Saves the drafts of the work, its editions, and their items, checked as apply checks a
+/// draft, and sorts the work again by the genre rules.
+#[utoipa::path(
+    put,
+    operation_id = "reviseWork",
+    path = "/api/works/{id}/revision",
+    tag = "catalogue",
+    params(("id" = i64, Path, description = "The work's id")),
+    request_body = WorkRevision,
+    responses(
+        (status = OK, body = WorkPage),
+        (status = NOT_FOUND, body = ErrorBody),
+        (status = UNPROCESSABLE_ENTITY, body = ErrorBody, description = "A draft, a user field, an edition, or an item is not valid"),
+    )
+)]
+pub async fn save_revision(
+    State(state): State<AppState>,
+    Path(id): Path<WorkId>,
+    Json(revision): Json<WorkRevision>,
+) -> Result<Json<WorkPage>, ApiError> {
+    revise::save(&state.intake, id, &revision).await?;
+    let mut conn = store::acquire(&state.intake.pool).await?;
+    Ok(Json(pages::page(&mut conn, id).await?))
+}
+
 /// Stores a work. Its contributions have work roles and its form is a configured one.
 #[utoipa::path(
     post,
@@ -104,7 +171,7 @@ pub async fn create(
     Ok((StatusCode::CREATED, Json(view(&mut conn, id).await?)))
 }
 
-/// Replaces a work's values, titles, contributions, and relations.
+/// Replaces a work's values, reading status, titles, contributions, and relations.
 #[utoipa::path(
     put,
     operation_id = "updateWork",
@@ -188,7 +255,7 @@ fn check(state: &AppState, work: &Work) -> Result<(), ApiError> {
     )
 }
 
-async fn view(conn: &mut SqliteConnection, id: WorkId) -> Result<WorkView, ApiError> {
+pub(super) async fn view(conn: &mut SqliteConnection, id: WorkId) -> Result<WorkView, ApiError> {
     let work = works::get(&mut *conn, id)
         .await?
         .ok_or_else(|| ApiError::not_found("the work"))?;

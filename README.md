@@ -30,7 +30,7 @@ file that `--config PATH` names. Each path is absolute or starts with `~/`.
 
 | Section | Keys and defaults |
 | --- | --- |
-| `[archive]` | `root`, the flat folder of the archive's files (`$XDG_DATA_HOME/folio/books`); `database` (`<root>/catalog.db`) |
+| `[archive]` | `root`, the flat folder of the archive's files (`$XDG_DATA_HOME/folio/books`); `database` (`<root>/catalog.db`); `covers`, the folder of the Open Library cover images that folio fetches once each (`$XDG_DATA_HOME/folio/covers`) |
 | `[intake]` | `inbox`, the folders that a scan reads (none); `captures`, the folder of capture photos (`$XDG_DATA_HOME/folio/captures`); `apply_threshold`, the score from 0 to 1 at which `folio import --apply` files the top candidate (`0.7`) |
 | `[server]` | `ui`, the listener of the manager app, the API, OPDS, and KOReader sync (`127.0.0.1:8350`); `capture`, the listener of the phone capture app (`127.0.0.1:8351`); `hosts`, the further names that a request's `Host` may carry, such as the address a reverse proxy serves under (none) |
 | `[sources]` | `user_agent_contact`, the email address that Open Library and Wikidata ask automated clients for (none); `openlibrary.enabled`, `loc.enabled`, `locnames.enabled`, `wikidata.enabled` (`true`) |
@@ -70,7 +70,7 @@ With the default listeners, `folio serve` serves these URLs:
 
 | URL | Contents |
 | --- | --- |
-| `http://127.0.0.1:8350/` | The manager app: the intake queue with the scan of the inbox folders, the review of each entry's candidates and draft, the entry of a physical copy by typed or scanned ISBN, and the configured fields, subjects, and forms |
+| `http://127.0.0.1:8350/` | The manager app: the library, the intake queue with the scan of the inbox folders, the review of each entry's candidates and draft, the entry of a physical copy by typed or scanned ISBN, and the configured fields, subjects, and forms |
 | `http://127.0.0.1:8350/api/openapi.json` | The OpenAPI document of the API under `/api` |
 | `http://127.0.0.1:8350/opds` | The OPDS 2.0 catalogue, with recent additions, subjects, authors, forms, and search |
 | `http://127.0.0.1:8350/kosync` | The KOReader sync server; KOReader's custom sync server setting takes this URL, with an account that `folio kosync add-user` created |
@@ -78,6 +78,32 @@ With the default listeners, `folio serve` serves these URLs:
 
 Both listeners bind `127.0.0.1` unless the configuration names another address. Each accepts
 only requests whose `Host` is a loopback name, its own address, or a name in `server.hosts`.
+
+## The library
+
+The manager app opens on the library. Its tree browses the works by subject, with an Unsorted
+node for the works without one, by author, by form, or by shelf location, and counts the works
+under each node that the filters select. The filters narrow the works by subject, form,
+contributor in any role, edition language, publication year, format and copy, shelf location,
+condition, loan, and reading status, and the search box matches titles and names within them.
+The page's URL carries the node, the filters, the search, the sort, and the page, so that a
+view can be bookmarked. The tree takes the arrow keys, Home, End, and Enter; the rows take
+Shift with a click, Space, or an arrow key to select a range.
+
+A work's page shows the work, each edition, and each item. Open starts the default desktop
+reader on a file through `xdg-open`, on the machine that folio runs on, so it serves a browser
+on that machine only; Download saves the file. A physical copy is lent and returned from its
+item, and the reading status and dates are set per work. KOReader's latest position shows
+beside a file that a sync account has read. Edit turns the page into the review screen's
+editor, and Save files the changes through the same checks as an apply.
+
+Selecting rows opens the bulk edit panel, which sets or clears the form, the shelf location of
+the physical copies, and user fields, and adds or removes subjects. Preview lists each value
+that the change sets, with its value before, and Apply sets them. Undo restores the values that
+the last applied change replaced, also after a restart, unless one of them has changed since.
+
+Covers come from Open Library once per edition, under its limit of 100 cover requests per 5
+minutes, and the browser loads them from folio only.
 
 ## The capture app on a phone
 

@@ -3,6 +3,8 @@ import { test as base } from '@playwright/test'
 import { fieldsOf } from '../src/lib/fields/owners'
 import { entry, FIELDS, FORMS, GENRES } from '../test/support/data'
 
+import { LibraryApi } from './library'
+
 import type {
   Applied,
   CaptureAck,
@@ -41,6 +43,7 @@ export class ManagerApi {
     }),
   ]
   readonly sent: Sent[] = []
+  readonly library = new LibraryApi()
 
   async install(page: Page): Promise<void> {
     await page.route('**/api/**', async route => this.answer(route))
@@ -48,10 +51,14 @@ export class ManagerApi {
 
   private async answer(route: Route): Promise<void> {
     const request = route.request()
-    const { pathname } = new URL(request.url())
+    const url = new URL(request.url())
+    const { pathname } = url
     const method = request.method()
     const body = method === 'GET' ? null : bodyOf(request)
     this.sent.push({ method, path: pathname, body })
+    if (await this.library.answer(route, method, url, body)) {
+      return
+    }
     const id = Number(/^\/api\/intake\/(\d+)/.exec(pathname)?.[1])
     const key = `${method} ${pathname.replace(/\/\d+(?=\/|$)/, '/:id')}`
     switch (key) {

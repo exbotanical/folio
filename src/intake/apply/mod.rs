@@ -5,7 +5,9 @@
 mod archive;
 mod catalogue;
 
-pub(super) use self::catalogue::validate;
+pub(super) use self::catalogue::{
+    contributions, edition_of, validate, validate_edition, validate_work,
+};
 
 use std::fs;
 use std::path::{Path, PathBuf};

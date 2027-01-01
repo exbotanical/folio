@@ -2,50 +2,11 @@ use axum::body::Body;
 use axum::http::{StatusCode, header};
 use folio::formats::digest::kosync_key;
 use folio::store;
-use serde_json::{Value, json};
+use serde_json::json;
 
 use crate::support::{
-    Archive, DECLINE_OPF, ISBN, ORIGIN, call, hashed_file, request, send, write_epub,
+    Archive, DECLINE_OPF, ISBN, ORIGIN, call, draft, filed, hashed_file, request, send, write_epub,
 };
-
-/// A draft of the abridged Decline of the West.
-fn draft() -> Value {
-    json!({
-        "work": {
-            "preferred_title": "Untergang des Abendlandes",
-            "work_type": "monograph",
-            "contributors": [{
-                "name": "Oswald Spengler",
-                "role": "aut",
-                "authorized_name": "Spengler, Oswald, 1880-1936",
-            }],
-        },
-        "edition": {
-            "title_proper": "The decline of the West",
-            "language": "eng",
-            "year": 1991,
-            "identifiers": [{"scheme": "isbn13", "value": ISBN}],
-        },
-        "item": {"kind": "file"},
-    })
-}
-
-/// Records the inbox's EPUB, gives it the draft, and applies it through the API; returns the
-/// apply result.
-async fn filed(archive: &Archive) -> Value {
-    write_epub(&archive.inbox().join("decline.epub"), DECLINE_OPF);
-    let (_, scanned) = call(archive, "POST", "/api/intake/scan", None).await;
-    let id = scanned["entries"][0].as_i64().unwrap();
-    call(
-        archive,
-        "PUT",
-        &format!("/api/intake/{id}/draft"),
-        Some(draft()),
-    )
-    .await;
-    let (_, applied) = call(archive, "POST", &format!("/api/intake/{id}/apply"), None).await;
-    applied
-}
 
 #[tokio::test]
 async fn an_inbox_file_goes_through_the_queue_into_the_archive() {

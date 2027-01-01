@@ -6,6 +6,7 @@ use sqlx::{Connection, Executor, FromRow, Sqlite, SqliteConnection, SqlitePool};
 use super::search::ListFilter;
 use super::{Error, Page, Transaction, integer, search};
 use crate::core::model::agent::{Agent, AgentId};
+use crate::core::model::contribution::Contribution;
 
 const ENTITY: &str = "agent";
 
@@ -74,6 +75,26 @@ pub async fn get(conn: &mut SqliteConnection, id: AgentId) -> Result<Option<Agen
         notes: row.notes,
         aliases,
     }))
+}
+
+/// The stored agents that the contributions name, each once.
+///
+/// # Errors
+///
+/// Returns [`Error::Database`] when a query fails.
+pub async fn named(
+    conn: &mut SqliteConnection,
+    contributions: &[Contribution],
+) -> Result<HashMap<AgentId, Agent>, Error> {
+    let mut agents = HashMap::new();
+    for contribution in contributions {
+        if !agents.contains_key(&contribution.agent)
+            && let Some(agent) = get(conn, contribution.agent).await?
+        {
+            agents.insert(contribution.agent, agent);
+        }
+    }
+    Ok(agents)
 }
 
 /// The agent with the LC URI, or else the agent with the authorized name.

@@ -19,6 +19,7 @@ const DEFAULT_UI_PORT: u16 = 8350;
 const DEFAULT_CAPTURE_PORT: u16 = 8351;
 const DEFAULT_ROOT: &str = "folio/books";
 const DEFAULT_CAPTURES: &str = "folio/captures";
+const DEFAULT_COVERS: &str = "folio/covers";
 const DATABASE_NAME: &str = "catalog.db";
 /// The score at or above which `folio import --apply` files the top candidate: a matching ISBN
 /// and a matching title reach it, and title, creators, and year without an ISBN do not.
@@ -42,6 +43,8 @@ pub struct Archive {
     /// The flat folder that holds every file item.
     pub root: PathBuf,
     pub database: PathBuf,
+    /// The folder that keeps the cover images fetched from Open Library.
+    pub covers: PathBuf,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -153,6 +156,7 @@ impl Config {
             archive: ArchiveFile {
                 root: Some(path_text(&self.archive.root)?),
                 database: Some(path_text(&self.archive.database)?),
+                covers: Some(path_text(&self.archive.covers)?),
             },
             intake: IntakeFile {
                 inbox: self
@@ -210,6 +214,8 @@ struct ArchiveFile {
     root: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     database: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    covers: Option<String>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -261,6 +267,10 @@ fn resolve(file: ConfigFile, dirs: &Dirs) -> Result<Config, ConfigError> {
         Some(database) => absolute("archive.database", dirs, &database)?,
         None => root.join(DATABASE_NAME),
     };
+    let covers = match file.archive.covers {
+        Some(covers) => absolute("archive.covers", dirs, &covers)?,
+        None => dirs.data.join(DEFAULT_COVERS),
+    };
     let captures = match file.intake.captures {
         Some(captures) => absolute("intake.captures", dirs, &captures)?,
         None => dirs.data.join(DEFAULT_CAPTURES),
@@ -282,7 +292,11 @@ fn resolve(file: ConfigFile, dirs: &Dirs) -> Result<Config, ConfigError> {
     }
     let loopback = |port| SocketAddr::from((Ipv4Addr::LOCALHOST, port));
     Ok(Config {
-        archive: Archive { root, database },
+        archive: Archive {
+            root,
+            database,
+            covers,
+        },
         intake: Intake {
             inbox,
             captures,
@@ -368,6 +382,7 @@ mod tests {
                 Archive {
                     root: "/home/u/.local/share/folio/books".into(),
                     database: "/home/u/.local/share/folio/books/catalog.db".into(),
+                    covers: "/home/u/.local/share/folio/covers".into(),
                 },
                 Intake {
                     inbox: vec![],
@@ -405,6 +420,7 @@ mod tests {
             [archive]
             root = "~/books"
             database = "/var/lib/folio/catalog.db"
+            covers = "/var/cache/folio/covers"
 
             [intake]
             inbox = ["~/Downloads", "/srv/inbox"]
@@ -451,6 +467,7 @@ mod tests {
                 Archive {
                     root: "/home/u/books".into(),
                     database: "/var/lib/folio/catalog.db".into(),
+                    covers: "/var/cache/folio/covers".into(),
                 },
                 vec!["/home/u/Downloads".into(), "/srv/inbox".into()],
                 "/srv/captures".into(),

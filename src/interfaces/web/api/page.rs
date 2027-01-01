@@ -28,8 +28,13 @@ impl ListQuery {
     }
 
     pub fn limit(&self) -> u32 {
-        self.limit.unwrap_or(DEFAULT_LIMIT).min(MAX_LIMIT)
+        limit(self.limit)
     }
+}
+
+/// The most entries of a page: `requested`, at most 200, or 50 when absent.
+pub fn limit(requested: Option<u32>) -> u32 {
+    requested.unwrap_or(DEFAULT_LIMIT).min(MAX_LIMIT)
 }
 
 /// One page of a list.

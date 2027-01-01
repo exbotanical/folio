@@ -1,4 +1,7 @@
-use sqlx::{FromRow, SqlitePool};
+use std::collections::HashMap;
+
+use sqlx::types::Json;
+use sqlx::{Executor, FromRow, Sqlite, SqlitePool};
 
 use super::Error;
 use crate::core::model::kosync::Progress;
@@ -139,6 +142,38 @@ pub async fn progress_of_document(
             (row.username, progress)
         })
         .collect())
+}
+
+/// The latest position that any user reported in each of the documents, under each document
+/// that has one.
+///
+/// # Errors
+///
+/// Returns [`Error::Database`] when a query fails.
+pub async fn latest_of_documents<'c>(
+    db: impl Executor<'c, Database = Sqlite>,
+    documents: &[String],
+) -> Result<HashMap<String, Progress>, Error> {
+    let rows = sqlx::query_as::<_, ProgressRow>(
+        "SELECT document, progress, percentage, device, device_id, timestamp \
+         FROM kosync_progress WHERE document IN (SELECT value FROM json_each(?)) \
+         ORDER BY timestamp DESC, username",
+    )
+    .bind(Json(documents))
+    .fetch_all(db)
+    .await?;
+    let mut latest = HashMap::new();
+    for row in rows {
+        latest.entry(row.document.clone()).or_insert(Progress {
+            document: row.document,
+            progress: row.progress,
+            percentage: row.percentage,
+            device: row.device,
+            device_id: row.device_id,
+            timestamp: row.timestamp,
+        });
+    }
+    Ok(latest)
 }
 
 #[cfg(test)]

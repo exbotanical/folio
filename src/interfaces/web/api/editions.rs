@@ -1,6 +1,7 @@
 use axum::Json;
 use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
+use axum::http::{StatusCode, header};
+use axum::response::{IntoResponse, Response};
 use serde::Serialize;
 use sqlx::SqliteConnection;
 use utoipa::ToSchema;
@@ -27,6 +28,17 @@ pub struct PartView {
     pub id: PartId,
     #[serde(flatten)]
     pub part: Part,
+}
+
+/// The bytes of a cover image.
+#[derive(ToSchema)]
+#[schema(value_type = String, format = Binary)]
+pub struct CoverBytes(Vec<u8>);
+
+impl IntoResponse for CoverBytes {
+    fn into_response(self) -> Response {
+        self.0.into_response()
+    }
 }
 
 /// Lists the editions in order of title, without the title's non-filing characters.
@@ -78,6 +90,43 @@ pub async fn get(
 ) -> Result<Json<EditionView>, ApiError> {
     let mut conn = store::acquire(&state.intake.pool).await?;
     Ok(Json(view(&mut conn, id).await?))
+}
+
+/// Returns the edition's Open Library cover, which folio fetches once and keeps, so that the
+/// browser requests no image from another site.
+#[utoipa::path(
+    get,
+    operation_id = "getEditionCover",
+    path = "/api/editions/{id}/cover",
+    tag = "catalogue",
+    params(("id" = i64, Path, description = "The edition's id")),
+    responses(
+        (status = OK, body = CoverBytes, content_type = "image/*"),
+        (status = NOT_FOUND, body = ErrorBody, description = "The edition has no Open Library cover, or its fetch failed"),
+    )
+)]
+pub async fn cover(
+    State(state): State<AppState>,
+    Path(id): Path<EditionId>,
+) -> Result<Response, ApiError> {
+    let intake = &state.intake;
+    let missing = || ApiError::not_found("the cover");
+    let mut conn = store::acquire(&intake.pool).await?;
+    let url = editions::get(&mut conn, id)
+        .await?
+        .and_then(|edition| edition.cover_url)
+        .ok_or_else(missing)?;
+    let covers = intake.sources.covers.as_ref().ok_or_else(missing)?;
+    let cover = covers
+        .get(&intake.config.archive.covers, &url)
+        .await
+        .map_err(|error| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, &error))?
+        .ok_or_else(missing)?;
+    Ok((
+        [(header::CONTENT_TYPE, cover.content_type)],
+        CoverBytes(cover.bytes),
+    )
+        .into_response())
 }
 
 /// Stores an edition of a work. Its contributions have every role but the work's.

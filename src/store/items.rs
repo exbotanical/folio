@@ -199,6 +199,30 @@ pub async fn list(
     })
 }
 
+/// The items of the editions in the order they were stored.
+///
+/// # Errors
+///
+/// Returns [`Error::Database`] when a query fails.
+pub async fn of_editions(
+    conn: &mut SqliteConnection,
+    editions: &[EditionId],
+) -> Result<Vec<StoredItem>, Error> {
+    let ids: Vec<ItemId> = sqlx::query_scalar(
+        "SELECT id FROM items WHERE edition_id IN (SELECT value FROM json_each(?)) ORDER BY rowid",
+    )
+    .bind(Json(editions))
+    .fetch_all(&mut *conn)
+    .await?;
+    let mut entries = Vec::with_capacity(ids.len());
+    for id in ids {
+        if let Some(item) = get(conn, &id).await? {
+            entries.push(item);
+        }
+    }
+    Ok(entries)
+}
+
 /// Replaces the item's values and records the time of the change.
 ///
 /// # Errors
@@ -376,10 +400,12 @@ pub async fn update_location(
 /// # Errors
 ///
 /// Returns [`Error::Database`] when a query fails.
-pub async fn locations(pool: &SqlitePool) -> Result<Vec<(LocationId, Location)>, Error> {
+pub async fn locations<'c>(
+    db: impl Executor<'c, Database = Sqlite>,
+) -> Result<Vec<(LocationId, Location)>, Error> {
     let rows =
         sqlx::query_as::<_, LocationRow>("SELECT id, parent_id, name FROM locations ORDER BY id")
-            .fetch_all(pool)
+            .fetch_all(db)
             .await?;
     Ok(rows
         .into_iter()

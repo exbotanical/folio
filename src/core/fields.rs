@@ -32,7 +32,9 @@ pub enum FieldOwner {
 }
 
 impl FieldOwner {
-    fn accepts(self, applies_to: AppliesTo) -> bool {
+    /// Whether a field defined on `applies_to` belongs to this owner.
+    #[must_use]
+    pub fn accepts(self, applies_to: AppliesTo) -> bool {
         matches!(
             (self, applies_to),
             (Self::Work, AppliesTo::Work)

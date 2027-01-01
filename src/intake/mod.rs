@@ -1,11 +1,13 @@
 //! The intake workflow: scanning inboxes and recording captures, identifying each file or
-//! capture into a proposal, editing the proposal, and applying or rejecting it.
+//! capture into a proposal, editing the proposal, and applying or rejecting it; and the revision
+//! of a filed work in the draft shape that review edits.
 
 pub mod apply;
 pub mod capture;
 pub mod identify;
 pub mod proposal;
 pub mod review;
+pub mod revise;
 pub mod scan;
 
 use std::io;

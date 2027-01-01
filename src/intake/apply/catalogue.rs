@@ -39,39 +39,55 @@ pub(super) struct Described {
 /// Checks the draft: both titles are present, every contributor has a role of their level, and
 /// a chosen form is in the vocabulary.
 pub(in crate::intake) fn validate(draft: &Draft, config: &Config) -> Result<(), IntakeError> {
-    if draft.work.preferred_title.trim().is_empty() {
+    validate_work(&draft.work, config)?;
+    validate_edition(&draft.edition)
+}
+
+/// Checks the work of a draft: its title is present, every contributor has a work role, and a
+/// chosen form is in the vocabulary.
+pub(in crate::intake) fn validate_work(
+    work: &WorkDraft,
+    config: &Config,
+) -> Result<(), IntakeError> {
+    if work.preferred_title.trim().is_empty() {
         return Err(IntakeError::invalid("the work has no preferred title"));
     }
-    if draft.edition.title_proper.trim().is_empty() {
-        return Err(IntakeError::invalid("the edition has no title"));
-    }
-    let levels = [
-        (&draft.work.contributors, true, "work"),
-        (&draft.edition.contributors, false, "edition"),
-    ];
-    for (people, work_level, level) in levels {
-        for person in people {
-            match person.role {
-                None => {
-                    return Err(IntakeError::invalid(format!("{} has no role", person.name)));
-                }
-                Some(role) if role.is_work_level() != work_level => {
-                    return Err(IntakeError::invalid(format!(
-                        "the role {} of {} does not belong to the {level}",
-                        role.code(),
-                        person.name
-                    )));
-                }
-                Some(_) => {}
-            }
-        }
-    }
-    if let Some(form) = &draft.work.form
+    check_people(&work.contributors, true)?;
+    if let Some(form) = &work.form
         && !config.forms.iter().any(|rule| rule.key == *form)
     {
         return Err(IntakeError::invalid(format!(
             "{form} is not a configured form"
         )));
+    }
+    Ok(())
+}
+
+/// Checks the edition of a draft: its title is present and every contributor has an edition
+/// role.
+pub(in crate::intake) fn validate_edition(edition: &EditionDraft) -> Result<(), IntakeError> {
+    if edition.title_proper.trim().is_empty() {
+        return Err(IntakeError::invalid("the edition has no title"));
+    }
+    check_people(&edition.contributors, false)
+}
+
+fn check_people(people: &[ContributorDraft], work_level: bool) -> Result<(), IntakeError> {
+    let level = if work_level { "work" } else { "edition" };
+    for person in people {
+        match person.role {
+            None => {
+                return Err(IntakeError::invalid(format!("{} has no role", person.name)));
+            }
+            Some(role) if role.is_work_level() != work_level => {
+                return Err(IntakeError::invalid(format!(
+                    "the role {} of {} does not belong to the {level}",
+                    role.code(),
+                    person.name
+                )));
+            }
+            Some(_) => {}
+        }
     }
     Ok(())
 }
@@ -254,13 +270,24 @@ async fn create_edition(
     work: WorkId,
     draft: &EditionDraft,
 ) -> Result<EditionId, IntakeError> {
+    let contributions = contributions(conn, &draft.contributors).await?;
+    let edition = edition_of(work, draft, contributions);
+    Ok(editions::create(&mut *conn, &config.fields, &edition).await?)
+}
+
+/// The edition of `work` that the draft describes, with each identifier once.
+pub(in crate::intake) fn edition_of(
+    work: WorkId,
+    draft: &EditionDraft,
+    contributions: Vec<Contribution>,
+) -> Edition {
     let mut identifiers = Vec::new();
     for identifier in &draft.identifiers {
         if !identifiers.contains(identifier) {
             identifiers.push(identifier.clone());
         }
     }
-    let edition = Edition {
+    Edition {
         subtitle: draft.subtitle.clone(),
         non_filing: draft.non_filing_count(),
         language: draft.language.clone(),
@@ -276,12 +303,11 @@ async fn create_edition(
             .and_then(|series| series.number.clone()),
         fields: draft.fields.clone(),
         identifiers,
-        contributions: contributions(conn, &draft.contributors).await?,
+        contributions,
         classifications: draft.classifications.clone(),
         cover_url: draft.cover_url.clone(),
         ..Edition::new(work, &draft.title_proper)
-    };
-    Ok(editions::create(&mut *conn, &config.fields, &edition).await?)
+    }
 }
 
 /// Assigns the subjects that the draft names and sets the form it names, both as chosen by hand.
@@ -318,7 +344,9 @@ async fn part_id(
     Ok(editions::add_part(&mut *conn, edition, part).await?)
 }
 
-async fn contributions(
+/// The contributions of the people: each matched to a stored agent by LC URI or authorized
+/// name, or stored as a new agent.
+pub(in crate::intake) async fn contributions(
     conn: &mut SqliteConnection,
     people: &[ContributorDraft],
 ) -> Result<Vec<Contribution>, IntakeError> {

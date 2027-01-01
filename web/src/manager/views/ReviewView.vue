@@ -93,8 +93,8 @@ async function submit(apply: boolean): Promise<void> {
   saved.value = !apply
   applied.value = result.applied
   const counted = result.saved.proposal?.draft.edition.non_filing
-  if (form.value?.nonFiling === '' && counted != null) {
-    form.value.nonFiling = String(counted)
+  if (form.value?.edition.nonFiling === '' && counted != null) {
+    form.value.edition.nonFiling = String(counted)
   }
 }
 

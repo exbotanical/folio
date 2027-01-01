@@ -1,6 +1,11 @@
 import { roleLabel, roleLevel } from './roles'
 
-import type { ContributorDraft, Draft } from '../../api/generated/types.gen'
+import type {
+  ContributorDraft,
+  Draft,
+  EditionDraft,
+  WorkDraft,
+} from '../../api/generated/types.gen'
 import type { Level } from './roles'
 
 /**
@@ -8,21 +13,30 @@ import type { Level } from './roles'
  * present, every contributor has a role of their level, and a chosen form is configured.
  */
 export function draftProblems(draft: Draft, formKeys: readonly string[]): string[] {
+  return [...workProblems(draft.work, formKeys), ...editionProblems(draft.edition)]
+}
+
+/** Returns why the server would refuse the work of a draft. */
+export function workProblems(work: WorkDraft, formKeys: readonly string[]): string[] {
   const problems: string[] = []
-  if (draft.work.preferred_title.trim() === '') {
+  if (work.preferred_title.trim() === '') {
     problems.push('The work has no preferred title.')
   }
-  if (draft.edition.title_proper.trim() === '') {
-    problems.push('The edition has no title.')
-  }
-  problems.push(
-    ...contributorProblems(draft.work.contributors ?? [], 'work'),
-    ...contributorProblems(draft.edition.contributors ?? [], 'edition'),
-  )
-  const form = draft.work.form
+  problems.push(...contributorProblems(work.contributors ?? [], 'work'))
+  const form = work.form
   if (form != null && !formKeys.includes(form)) {
     problems.push(`${form} is not a configured form.`)
   }
+  return problems
+}
+
+/** Returns why the server would refuse the edition of a draft. */
+export function editionProblems(edition: EditionDraft): string[] {
+  const problems: string[] = []
+  if (edition.title_proper.trim() === '') {
+    problems.push('The edition has no title.')
+  }
+  problems.push(...contributorProblems(edition.contributors ?? [], 'edition'))
   return problems
 }
 

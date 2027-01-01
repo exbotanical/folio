@@ -8,17 +8,19 @@ afterEach(() => {
 })
 
 describe('ManagerApp', () => {
-  it('links to each view and opens the intake queue at the root', async () => {
-    new FakeApi().on('GET', '/api/intake', () => json([])).install()
+  it('links to each view and opens the library at the root', async () => {
+    new FakeApi()
+      .on('GET', '/api/library/works', () => json({ total: 0, entries: [] }))
+      .install()
     const { wrapper, router } = await mountManager('/')
     expect({
       links: wrapper.findAll('nav a').map(link => link.text()),
       path: router.currentRoute.value.path,
       current: wrapper.get('nav a[aria-current="page"]').text(),
     }).toEqual({
-      links: ['Intake', 'Add physical item', 'Settings'],
-      path: '/intake',
-      current: 'Intake',
+      links: ['Library', 'Intake', 'Add physical item', 'Settings'],
+      path: '/library',
+      current: 'Library',
     })
   })
 

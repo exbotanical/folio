@@ -1,7 +1,9 @@
 //! Metadata lookups: bibliographic sources behind one trait (Open Library, the Library of
-//! Congress catalogue over SRU), and the authority lookups that enrich their records (id.loc.gov
-//! names, Wikidata), all on one HTTP client with a minimum interval per source.
+//! Congress catalogue over SRU), the authority lookups that enrich their records (id.loc.gov
+//! names, Wikidata), and Open Library's cover images, all on one HTTP client with a rate limit
+//! per source.
 
+pub mod covers;
 pub mod http;
 pub mod loc;
 pub mod locnames;
@@ -79,6 +81,8 @@ impl Default for Endpoints {
 #[derive(Debug)]
 pub struct Sources {
     pub openlibrary: Option<openlibrary::OpenLibrary>,
+    /// Open Library's covers, enabled with Open Library.
+    pub covers: Option<covers::Covers>,
     pub loc: Option<loc::Loc>,
     pub locnames: Option<locnames::LocNames>,
     pub wikidata: Option<wikidata::Wikidata>,
@@ -103,6 +107,10 @@ impl Sources {
                     identified,
                 )
             }),
+            covers: config
+                .openlibrary
+                .enabled
+                .then(|| covers::Covers::new(client.clone(), &endpoints.covers)),
             loc: config
                 .loc
                 .enabled
@@ -225,11 +233,12 @@ mod tests {
         assert_eq!(
             (
                 sources.openlibrary.is_some(),
+                sources.covers.is_some(),
                 sources.loc.is_some(),
                 sources.locnames.is_some(),
                 sources.wikidata.is_some(),
             ),
-            (true, false, true, false)
+            (true, true, false, true, false)
         );
     }
 }

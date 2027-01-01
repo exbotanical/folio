@@ -1,13 +1,16 @@
 //! The JSON API under `/api`, with its `OpenAPI` document.
 
 mod agents;
+mod bulk;
 pub mod captures;
 mod editions;
 mod intake;
 mod items;
+mod library;
 mod loans;
 mod locations;
 mod page;
+mod pages;
 mod rules;
 mod search;
 mod settings;
@@ -19,6 +22,7 @@ use utoipa_axum::router::{OpenApiRouter, UtoipaMethodRouterExt};
 use utoipa_axum::routes;
 
 use super::AppState;
+use crate::core::model::library::{Axis, Holding, Order, ReadingFilter, Sort};
 
 #[derive(OpenApi)]
 #[openapi(
@@ -29,9 +33,10 @@ use super::AppState;
     tags(
         (name = "intake", description = "The queue of files and captures to identify and apply"),
         (name = "captures", description = "The phone capture app's endpoints"),
-        (name = "catalogue", description = "The works, editions, items, agents, locations, and loans, with search and reading progress"),
+        (name = "catalogue", description = "The works, editions, items, agents, locations, and loans, with search, reading progress, the library's shelf view and work pages, and bulk edit"),
         (name = "settings", description = "The configured fields, subjects, and forms"),
-    )
+    ),
+    components(schemas(Axis, Holding, Order, ReadingFilter, Sort))
 )]
 struct ApiDoc;
 
@@ -54,13 +59,23 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(works::list, works::create))
         .routes(routes!(works::get, works::update, works::delete))
         .routes(routes!(works::set_subjects))
+        .routes(routes!(works::page))
+        .routes(routes!(works::revision, works::save_revision))
+        .routes(routes!(library::works))
+        .routes(routes!(library::tree))
+        .routes(routes!(bulk::preview))
+        .routes(routes!(bulk::apply))
+        .routes(routes!(bulk::undo))
+        .routes(routes!(bulk::last))
         .routes(routes!(editions::list, editions::create))
         .routes(routes!(editions::get, editions::update, editions::delete))
         .routes(routes!(editions::add_part))
         .routes(routes!(editions::remove_part))
+        .routes(routes!(editions::cover))
         .routes(routes!(items::list, items::create))
         .routes(routes!(items::get, items::update, items::delete))
         .routes(routes!(items::progress))
+        .routes(routes!(items::open))
         .routes(routes!(loans::lend))
         .routes(routes!(loans::close))
         .routes(routes!(agents::list, agents::create))
