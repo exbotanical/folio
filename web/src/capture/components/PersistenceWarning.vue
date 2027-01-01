@@ -6,7 +6,17 @@ defineProps<{ persistence: null | Persistence }>()
 
 <template>
   <p
-    v-if="persistence === 'transient' || persistence === 'unsupported'"
+    v-if="persistence === 'unavailable'"
+    class="notice"
+    role="alert"
+    data-test="no-storage"
+  >
+    Captures cannot be stored on this device, because the browser does not let the app
+    keep data, as in a private window. A capture uploads while the phone is online; a
+    capture that waits to upload is lost when the app closes.
+  </p>
+  <p
+    v-else-if="persistence === 'transient' || persistence === 'unsupported'"
     class="notice"
     role="status"
     data-test="persistence-warning"

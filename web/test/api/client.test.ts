@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { ApiError, errorText, messageOf, NO_RESPONSE } from '../../src/api/client'
 import { client } from '../../src/api/generated/client.gen'
-import { getIntake } from '../../src/api/generated/sdk.gen'
+import { listIntakeEntries } from '../../src/api/generated/sdk.gen'
 import { failure, FakeApi, ORIGIN } from '../support/api'
 
 describe('ApiError', () => {
@@ -38,7 +38,7 @@ describe('errorText', () => {
 describe('configureClient', () => {
   it('raises an ApiError with the response status', async () => {
     new FakeApi().on('GET', '/api/intake', () => failure(503)).install()
-    const error: unknown = await getIntake({ throwOnError: true }).catch(
+    const error: unknown = await listIntakeEntries({ throwOnError: true }).catch(
       (error_: unknown) => error_,
     )
     expect(error instanceof ApiError ? error.status : null).toBe(503)
@@ -52,7 +52,7 @@ describe('configureClient', () => {
         throw new TypeError('Failed to fetch')
       },
     })
-    const error: unknown = await getIntake({ throwOnError: true }).catch(
+    const error: unknown = await listIntakeEntries({ throwOnError: true }).catch(
       (error_: unknown) => error_,
     )
     expect(error instanceof ApiError ? [error.status, error.retryable] : null).toEqual([

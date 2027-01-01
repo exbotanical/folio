@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use sqlx::types::Json;
 use sqlx::{Connection, Executor, FromRow, Sqlite, SqliteConnection, SqlitePool};
 
@@ -57,6 +59,7 @@ impl From<ClassificationRow> for Classification {
 #[derive(FromRow)]
 struct PartRow {
     id: PartId,
+    edition_id: EditionId,
     designation: String,
     title: Option<String>,
 }
@@ -340,22 +343,40 @@ pub async fn parts<'c>(
     db: impl Executor<'c, Database = Sqlite>,
     edition: EditionId,
 ) -> Result<Vec<(PartId, Part)>, Error> {
+    Ok(parts_of(db, &[edition])
+        .await?
+        .remove(&edition)
+        .unwrap_or_default())
+}
+
+/// The parts of each of the editions in order, under each edition that has any.
+///
+/// # Errors
+///
+/// Returns [`Error::Database`] when a query fails.
+pub async fn parts_of<'c>(
+    db: impl Executor<'c, Database = Sqlite>,
+    editions: &[EditionId],
+) -> Result<HashMap<EditionId, Vec<(PartId, Part)>>, Error> {
     let rows = sqlx::query_as::<_, PartRow>(
-        "SELECT id, designation, title FROM edition_parts WHERE edition_id = ? ORDER BY position",
+        "SELECT id, edition_id, designation, title FROM edition_parts \
+         WHERE edition_id IN (SELECT value FROM json_each(?)) ORDER BY position",
     )
-    .bind(edition)
+    .bind(Json(editions))
     .fetch_all(db)
     .await?;
-    Ok(rows
-        .into_iter()
-        .map(|row| {
-            let part = Part {
-                designation: row.designation,
-                title: row.title,
-            };
-            (row.id, part)
-        })
-        .collect())
+    let mut parts: HashMap<EditionId, Vec<(PartId, Part)>> = HashMap::new();
+    for row in rows {
+        let part = Part {
+            designation: row.designation,
+            title: row.title,
+        };
+        parts
+            .entry(row.edition_id)
+            .or_default()
+            .push((row.id, part));
+    }
+    Ok(parts)
 }
 
 /// Deletes a part that no item carries.

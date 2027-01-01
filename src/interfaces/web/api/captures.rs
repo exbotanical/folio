@@ -89,6 +89,7 @@ pub struct OwnedEntry {
 /// records nothing, and retries the identification of a capture that is still pending.
 #[utoipa::path(
     post,
+    operation_id = "createCapture",
     path = "/api/captures",
     tag = "captures",
     request_body(content = CaptureUpload, content_type = "multipart/form-data"),
@@ -117,6 +118,7 @@ pub async fn create(
 /// Lists the ISBNs and titles of the owned editions whose copies changed after the cursor.
 #[utoipa::path(
     get,
+    operation_id = "listOwned",
     path = "/api/owned",
     tag = "captures",
     params(OwnedQuery),
@@ -145,6 +147,7 @@ pub async fn owned(
 /// apply to every item and those that apply to physical items only.
 #[utoipa::path(
     get,
+    operation_id = "listCopyFields",
     path = "/api/copy-fields",
     tag = "captures",
     responses((status = OK, body = Vec<FieldEntry>))

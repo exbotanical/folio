@@ -31,6 +31,23 @@ export class IndexedDbOwnedStore implements OwnedStore {
   }
 }
 
+/** The owned list in memory, for a browser without IndexedDB; it lasts as long as the page. */
+export class MemoryOwnedStore implements OwnedStore {
+  private readonly entries = new Map<number, OwnedEntry>()
+  private cursor = 0
+
+  async load(): Promise<OwnedSnapshot> {
+    return { cursor: this.cursor, entries: [...this.entries.values()] }
+  }
+
+  async save(page: OwnedPage): Promise<void> {
+    for (const entry of page.entries) {
+      this.entries.set(entry.edition, entry)
+    }
+    this.cursor = page.cursor
+  }
+}
+
 function isOwnedEntry(value: unknown): value is OwnedEntry {
   return (
     typeof value === 'object' &&

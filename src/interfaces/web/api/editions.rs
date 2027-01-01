@@ -32,6 +32,7 @@ pub struct PartView {
 /// Lists the editions in order of title, without the title's non-filing characters.
 #[utoipa::path(
     get,
+    operation_id = "listEditions",
     path = "/api/editions",
     tag = "catalogue",
     params(ListQuery),
@@ -43,12 +44,17 @@ pub async fn list(
 ) -> Result<Json<PageView<EditionView>>, ApiError> {
     let pool = &state.intake.pool;
     let page = editions::list(pool, query.query(), query.offset(), query.limit()).await?;
-    let mut conn = store::acquire(pool).await?;
-    let mut entries = Vec::with_capacity(page.entries.len());
-    for (id, edition) in page.entries {
-        let parts = parts(&mut conn, id).await?;
-        entries.push(EditionView { id, edition, parts });
-    }
+    let ids: Vec<EditionId> = page.entries.iter().map(|(id, _)| *id).collect();
+    let mut parts = editions::parts_of(pool, &ids).await?;
+    let entries = page
+        .entries
+        .into_iter()
+        .map(|(id, edition)| EditionView {
+            id,
+            edition,
+            parts: part_views(parts.remove(&id).unwrap_or_default()),
+        })
+        .collect();
     Ok(Json(PageView {
         total: page.total,
         entries,
@@ -57,6 +63,7 @@ pub async fn list(
 
 #[utoipa::path(
     get,
+    operation_id = "getEdition",
     path = "/api/editions/{id}",
     tag = "catalogue",
     params(("id" = i64, Path, description = "The edition's id")),
@@ -76,6 +83,7 @@ pub async fn get(
 /// Stores an edition of a work. Its contributions have every role but the work's.
 #[utoipa::path(
     post,
+    operation_id = "createEdition",
     path = "/api/editions",
     tag = "catalogue",
     request_body = Edition,
@@ -100,6 +108,7 @@ pub async fn create(
 /// kept.
 #[utoipa::path(
     put,
+    operation_id = "updateEdition",
     path = "/api/editions/{id}",
     tag = "catalogue",
     params(("id" = i64, Path, description = "The edition's id")),
@@ -126,6 +135,7 @@ pub async fn update(
 /// Deletes an edition that no item carries, with its parts.
 #[utoipa::path(
     delete,
+    operation_id = "deleteEdition",
     path = "/api/editions/{id}",
     tag = "catalogue",
     params(("id" = i64, Path, description = "The edition's id")),
@@ -147,6 +157,7 @@ pub async fn delete(
 /// Appends a volume or issue to an edition.
 #[utoipa::path(
     post,
+    operation_id = "addEditionPart",
     path = "/api/editions/{id}/parts",
     tag = "catalogue",
     params(("id" = i64, Path, description = "The edition's id")),
@@ -174,6 +185,7 @@ pub async fn add_part(
 /// Deletes a volume or issue of an edition that no item carries.
 #[utoipa::path(
     delete,
+    operation_id = "removeEditionPart",
     path = "/api/editions/{id}/parts/{part}",
     tag = "catalogue",
     params(
@@ -211,9 +223,12 @@ async fn view(conn: &mut SqliteConnection, id: EditionId) -> Result<EditionView,
 }
 
 async fn parts(conn: &mut SqliteConnection, id: EditionId) -> Result<Vec<PartView>, ApiError> {
-    let stored = editions::parts(conn, id).await?;
-    Ok(stored
+    Ok(part_views(editions::parts(conn, id).await?))
+}
+
+fn part_views(stored: Vec<(PartId, Part)>) -> Vec<PartView> {
+    stored
         .into_iter()
         .map(|(id, part)| PartView { id, part })
-        .collect())
+        .collect()
 }

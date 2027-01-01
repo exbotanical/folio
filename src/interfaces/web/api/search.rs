@@ -33,6 +33,7 @@ pub struct SearchHit {
 /// Finds works by their titles, their editions' titles, and their contributors' names.
 #[utoipa::path(
     get,
+    operation_id = "searchWorks",
     path = "/api/search",
     tag = "catalogue",
     params(SearchQuery),

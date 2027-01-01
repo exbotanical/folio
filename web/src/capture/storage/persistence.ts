@@ -1,5 +1,8 @@
-/** Whether the browser keeps the app's storage when the device runs short of space. */
-export type Persistence = 'persisted' | 'transient' | 'unsupported'
+/**
+ * Whether the browser keeps the app's storage when the device runs short of space, or
+ * `unavailable` when the app has no storage.
+ */
+export type Persistence = 'persisted' | 'transient' | 'unavailable' | 'unsupported'
 
 /**
  * Asks the browser to keep the app's storage unless it already does, and returns whether it

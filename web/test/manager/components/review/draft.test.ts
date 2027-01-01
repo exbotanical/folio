@@ -89,8 +89,23 @@ describe('assembleDraft', () => {
     })
   })
 
+  it.each([
+    ['the stored count', '4', 4],
+    ['a typed count', ' 0 ', 0],
+    ['no count, which the server computes', '', null],
+  ])('sends %s as the non-filing count', (_, text, expected) => {
+    const value = form(change => (change.nonFiling = text))
+    const { draft: assembled, problems } = assembleDraft(value, FIELDS, FORM_KEYS)
+    expect([
+      draftForm(draft(), FIELDS).nonFiling,
+      assembled.edition.non_filing,
+      problems,
+    ]).toEqual(['4', expected, []])
+  })
+
   it.each<[string, (value: DraftForm) => void]>([
     ['a year that is not a number', value => (value.year = 'nineteen')],
+    ['a negative non-filing count', value => (value.nonFiling = '-1')],
     ['a series number without a series', value => (value.seriesNumber = '3')],
     ['a part title without a designation', value => (value.partTitle = 'Perspectives')],
     [

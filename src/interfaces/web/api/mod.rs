@@ -82,3 +82,36 @@ pub fn router() -> OpenApiRouter<AppState> {
 pub fn openapi() -> utoipa::openapi::OpenApi {
     router().into_openapi()
 }
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use super::*;
+
+    const METHODS: [&str; 9] = [
+        "get", "put", "post", "delete", "options", "head", "patch", "trace", "query",
+    ];
+
+    #[test]
+    fn every_operation_has_an_id_that_no_other_operation_shares() {
+        let document = serde_json::to_value(openapi()).unwrap();
+        let mut operations: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+        for (path, item) in document["paths"].as_object().unwrap() {
+            for method in METHODS {
+                if let Some(operation) = item.get(method) {
+                    let id = operation["operationId"].as_str().unwrap_or_default();
+                    operations
+                        .entry(id)
+                        .or_default()
+                        .push(format!("{method} {path}"));
+                }
+            }
+        }
+        let shared: Vec<_> = operations
+            .iter()
+            .filter(|(id, named)| id.is_empty() || named.len() > 1)
+            .collect();
+        assert!(shared.is_empty(), "{shared:?}");
+    }
+}

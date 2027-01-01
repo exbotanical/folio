@@ -86,6 +86,7 @@ impl IntoResponse for PhotoBytes {
 /// Lists the intake entries, oldest first.
 #[utoipa::path(
     get,
+    operation_id = "listIntakeEntries",
     path = "/api/intake",
     tag = "intake",
     params(ListQuery),
@@ -105,6 +106,7 @@ pub async fn list(
 
 #[utoipa::path(
     get,
+    operation_id = "getIntakeEntry",
     path = "/api/intake/{id}",
     tag = "intake",
     params(("id" = i64, Path, description = "The entry's id")),
@@ -126,6 +128,7 @@ pub async fn get(
 /// Returns a photo of a capture, with the image type it was stored as.
 #[utoipa::path(
     get,
+    operation_id = "getIntakePhoto",
     path = "/api/intake/{id}/photos/{index}",
     tag = "intake",
     params(
@@ -159,6 +162,7 @@ pub async fn photo(
 /// Records the new files of the configured inbox folders as pending entries.
 #[utoipa::path(
     post,
+    operation_id = "scanInbox",
     path = "/api/intake/scan",
     tag = "intake",
     responses((status = OK, body = Scanned))
@@ -172,6 +176,7 @@ pub async fn scan(State(state): State<AppState>) -> Result<Json<Scanned>, ApiErr
 /// Records a physical copy by ISBN and identifies it.
 #[utoipa::path(
     post,
+    operation_id = "addPhysicalEntry",
     path = "/api/intake/physical",
     tag = "intake",
     request_body = PhysicalEntry,
@@ -191,6 +196,7 @@ pub async fn physical(
 /// Looks the entry up in the sources and stores a proposal with ranked candidates.
 #[utoipa::path(
     post,
+    operation_id = "identifyIntakeEntry",
     path = "/api/intake/{id}/identify",
     tag = "intake",
     params(("id" = i64, Path, description = "The entry's id")),
@@ -211,6 +217,7 @@ pub async fn identify(
 /// Replaces the draft of the entry's proposal.
 #[utoipa::path(
     put,
+    operation_id = "updateIntakeDraft",
     path = "/api/intake/{id}/draft",
     tag = "intake",
     params(("id" = i64, Path, description = "The entry's id")),
@@ -233,6 +240,7 @@ pub async fn edit(
 /// Files the entry's draft in the catalogue and, for an inbox file, in the archive.
 #[utoipa::path(
     post,
+    operation_id = "applyIntakeEntry",
     path = "/api/intake/{id}/apply",
     tag = "intake",
     params(("id" = i64, Path, description = "The entry's id")),
@@ -253,6 +261,7 @@ pub async fn apply(
 /// Rejects the entry, leaving its file or photos in place.
 #[utoipa::path(
     post,
+    operation_id = "rejectIntakeEntry",
     path = "/api/intake/{id}/reject",
     tag = "intake",
     params(("id" = i64, Path, description = "The entry's id")),

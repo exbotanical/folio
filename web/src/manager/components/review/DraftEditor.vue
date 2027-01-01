@@ -81,6 +81,11 @@ function setWorkType(event: Event): void {
   }
 }
 
+// A changed title or language makes the stored count stale, so the server counts it again.
+function recountNonFiling(): void {
+  form.value.nonFiling = ''
+}
+
 function setForm(event: Event): void {
   if (event.target instanceof HTMLSelectElement) {
     form.value.draft.work.form = event.target.value === '' ? null : event.target.value
@@ -148,6 +153,13 @@ function setForm(event: Event): void {
         v-model="form.draft.edition.title_proper"
         label="Title proper"
         required
+        @update:model-value="recountNonFiling"
+      />
+      <TextField
+        id="edition-non-filing"
+        v-model="form.nonFiling"
+        label="Non-filing characters, counted on save when empty"
+        inputmode="numeric"
       />
       <TextField
         id="edition-subtitle"
@@ -158,6 +170,7 @@ function setForm(event: Event): void {
         id="edition-language"
         v-model="form.draft.edition.language"
         label="Language"
+        @update:model-value="recountNonFiling"
       />
       <TextField
         id="edition-translated-from"

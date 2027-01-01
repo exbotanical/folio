@@ -43,6 +43,7 @@ pub struct ReturnRequest {
 /// Lends an item that is not on loan.
 #[utoipa::path(
     post,
+    operation_id = "lendItem",
     path = "/api/items/{item}/loans",
     tag = "catalogue",
     params(("item" = String, Path, description = "The item's ID")),
@@ -79,6 +80,7 @@ pub async fn lend(
 /// Closes an open loan.
 #[utoipa::path(
     post,
+    operation_id = "returnLoan",
     path = "/api/loans/{id}/return",
     tag = "catalogue",
     params(("id" = i64, Path, description = "The loan's id")),

@@ -262,7 +262,7 @@ async fn create_edition(
     }
     let edition = Edition {
         subtitle: draft.subtitle.clone(),
-        non_filing: draft.non_filing,
+        non_filing: draft.non_filing_count(),
         language: draft.language.clone(),
         translated_from: draft.translated_from.clone(),
         publisher: draft.publisher.clone(),

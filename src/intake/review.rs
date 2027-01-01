@@ -94,7 +94,8 @@ pub async fn identify_pending(intake: &Intake, id: IntakeId) -> Result<(), Intak
 }
 
 /// Replaces the draft of the entry's proposal, creating the proposal of a pending entry, which
-/// then goes to review.
+/// then goes to review. A draft without a non-filing count is stored with the count of its
+/// title's leading article.
 ///
 /// # Errors
 ///
@@ -104,10 +105,11 @@ pub async fn identify_pending(intake: &Intake, id: IntakeId) -> Result<(), Intak
 pub async fn edit(
     intake: &Intake,
     id: IntakeId,
-    draft: Draft,
+    mut draft: Draft,
 ) -> Result<StoredIntakeEntry, IntakeError> {
     let stored = entry(intake, id).await?;
     ensure_open(&stored)?;
+    draft.edition.non_filing = Some(draft.edition.non_filing_count());
     let proposal = match stored.entry.proposal {
         Some(value) => Proposal {
             draft,

@@ -21,6 +21,7 @@ pub struct LocationView {
 /// Lists the location tree, each parent before its children.
 #[utoipa::path(
     get,
+    operation_id = "listLocations",
     path = "/api/locations",
     tag = "catalogue",
     responses((status = OK, body = Vec<LocationView>))
@@ -37,6 +38,7 @@ pub async fn list(State(state): State<AppState>) -> Result<Json<Vec<LocationView
 
 #[utoipa::path(
     get,
+    operation_id = "getLocation",
     path = "/api/locations/{id}",
     tag = "catalogue",
     params(("id" = i64, Path, description = "The location's id")),
@@ -58,6 +60,7 @@ pub async fn get(
 /// Stores a location under its parent, or at the top of the tree.
 #[utoipa::path(
     post,
+    operation_id = "createLocation",
     path = "/api/locations",
     tag = "catalogue",
     request_body = Location,
@@ -78,6 +81,7 @@ pub async fn create(
 /// Renames a location or moves it under another parent.
 #[utoipa::path(
     put,
+    operation_id = "updateLocation",
     path = "/api/locations/{id}",
     tag = "catalogue",
     params(("id" = i64, Path, description = "The location's id")),
@@ -101,6 +105,7 @@ pub async fn update(
 /// Deletes a location that holds no items and no other locations.
 #[utoipa::path(
     delete,
+    operation_id = "deleteLocation",
     path = "/api/locations/{id}",
     tag = "catalogue",
     params(("id" = i64, Path, description = "The location's id")),

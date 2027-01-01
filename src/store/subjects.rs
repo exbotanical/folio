@@ -1,5 +1,6 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
+use sqlx::types::Json;
 use sqlx::{Connection, Executor, FromRow, Sqlite, SqliteConnection, SqlitePool};
 
 use super::{Error, editions, integer, works};
@@ -26,6 +27,7 @@ struct SubjectRow {
 
 #[derive(FromRow)]
 struct WorkSubjectRow {
+    work_id: WorkId,
     subject_key: String,
     label: String,
     source: AssignmentSource,
@@ -108,22 +110,38 @@ pub async fn of_work<'c>(
     db: impl Executor<'c, Database = Sqlite>,
     work: WorkId,
 ) -> Result<Vec<WorkSubject>, Error> {
+    Ok(of_works(db, &[work])
+        .await?
+        .remove(&work)
+        .unwrap_or_default())
+}
+
+/// The subjects of each of the works in tree order, under each work that has any.
+///
+/// # Errors
+///
+/// Returns [`Error::Database`] when a query fails.
+pub async fn of_works<'c>(
+    db: impl Executor<'c, Database = Sqlite>,
+    works: &[WorkId],
+) -> Result<HashMap<WorkId, Vec<WorkSubject>>, Error> {
     let rows = sqlx::query_as::<_, WorkSubjectRow>(
-        "SELECT subject_key, label, source FROM work_subjects \
+        "SELECT work_id, subject_key, label, source FROM work_subjects \
          JOIN subjects ON subjects.key = work_subjects.subject_key \
-         WHERE work_id = ? ORDER BY subjects.position",
+         WHERE work_id IN (SELECT value FROM json_each(?)) ORDER BY subjects.position",
     )
-    .bind(work)
+    .bind(Json(works))
     .fetch_all(db)
     .await?;
-    Ok(rows
-        .into_iter()
-        .map(|row| WorkSubject {
+    let mut subjects: HashMap<WorkId, Vec<WorkSubject>> = HashMap::new();
+    for row in rows {
+        subjects.entry(row.work_id).or_default().push(WorkSubject {
             key: row.subject_key,
             label: row.label,
             source: row.source,
-        })
-        .collect())
+        });
+    }
+    Ok(subjects)
 }
 
 /// Assigns a subject by hand, which turns a rule assignment of it into a manual one.

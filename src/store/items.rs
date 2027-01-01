@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use sqlx::types::Json;
 use sqlx::{Executor, FromRow, Sqlite, SqliteConnection, SqlitePool};
 use time::{Date, OffsetDateTime};
@@ -473,14 +475,36 @@ pub async fn loans<'c>(
     db: impl Executor<'c, Database = Sqlite>,
     item: &ItemId,
 ) -> Result<Vec<(LoanId, Loan)>, Error> {
+    Ok(loans_of(db, std::slice::from_ref(item))
+        .await?
+        .remove(item)
+        .unwrap_or_default())
+}
+
+/// The loans of each of the items, oldest first, under each item that has any.
+///
+/// # Errors
+///
+/// Returns [`Error::Database`] when a query fails.
+pub async fn loans_of<'c>(
+    db: impl Executor<'c, Database = Sqlite>,
+    items: &[ItemId],
+) -> Result<HashMap<ItemId, Vec<(LoanId, Loan)>>, Error> {
     let rows = sqlx::query_as::<_, LoanRow>(
         "SELECT id, item_id, borrower, loaned_at, due_at, returned_at FROM loans \
-         WHERE item_id = ? ORDER BY loaned_at, id",
+         WHERE item_id IN (SELECT value FROM json_each(?)) ORDER BY loaned_at, id",
     )
-    .bind(item)
+    .bind(Json(items))
     .fetch_all(db)
     .await?;
-    Ok(rows.into_iter().map(|row| (row.id, row.into())).collect())
+    let mut loans: HashMap<ItemId, Vec<(LoanId, Loan)>> = HashMap::new();
+    for row in rows {
+        loans
+            .entry(row.item_id.clone())
+            .or_default()
+            .push((row.id, row.into()));
+    }
+    Ok(loans)
 }
 
 /// Every recorded file with the ID of its item, in order of path.

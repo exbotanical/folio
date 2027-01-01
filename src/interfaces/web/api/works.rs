@@ -33,6 +33,7 @@ pub struct ManualSubjects {
 /// Lists the works in order of preferred title.
 #[utoipa::path(
     get,
+    operation_id = "listWorks",
     path = "/api/works",
     tag = "catalogue",
     params(ListQuery),
@@ -42,19 +43,19 @@ pub async fn list(
     State(state): State<AppState>,
     Query(query): Query<ListQuery>,
 ) -> Result<Json<PageView<WorkView>>, ApiError> {
-    let page = works::list(
-        &state.intake.pool,
-        query.query(),
-        query.offset(),
-        query.limit(),
-    )
-    .await?;
-    let mut conn = store::acquire(&state.intake.pool).await?;
-    let mut entries = Vec::with_capacity(page.entries.len());
-    for (id, work) in page.entries {
-        let subjects = subjects::of_work(&mut *conn, id).await?;
-        entries.push(WorkView { id, work, subjects });
-    }
+    let pool = &state.intake.pool;
+    let page = works::list(pool, query.query(), query.offset(), query.limit()).await?;
+    let ids: Vec<WorkId> = page.entries.iter().map(|(id, _)| *id).collect();
+    let mut subjects = subjects::of_works(pool, &ids).await?;
+    let entries = page
+        .entries
+        .into_iter()
+        .map(|(id, work)| WorkView {
+            id,
+            work,
+            subjects: subjects.remove(&id).unwrap_or_default(),
+        })
+        .collect();
     Ok(Json(PageView {
         total: page.total,
         entries,
@@ -63,6 +64,7 @@ pub async fn list(
 
 #[utoipa::path(
     get,
+    operation_id = "getWork",
     path = "/api/works/{id}",
     tag = "catalogue",
     params(("id" = i64, Path, description = "The work's id")),
@@ -82,6 +84,7 @@ pub async fn get(
 /// Stores a work. Its contributions have work roles and its form is a configured one.
 #[utoipa::path(
     post,
+    operation_id = "createWork",
     path = "/api/works",
     tag = "catalogue",
     request_body = Work,
@@ -104,6 +107,7 @@ pub async fn create(
 /// Replaces a work's values, titles, contributions, and relations.
 #[utoipa::path(
     put,
+    operation_id = "updateWork",
     path = "/api/works/{id}",
     tag = "catalogue",
     params(("id" = i64, Path, description = "The work's id")),
@@ -129,6 +133,7 @@ pub async fn update(
 /// Deletes a work that has no editions and that no other work relates to.
 #[utoipa::path(
     delete,
+    operation_id = "deleteWork",
     path = "/api/works/{id}",
     tag = "catalogue",
     params(("id" = i64, Path, description = "The work's id")),
@@ -151,6 +156,7 @@ pub async fn delete(
 /// which assign the subjects that its classifications match.
 #[utoipa::path(
     put,
+    operation_id = "setWorkSubjects",
     path = "/api/works/{id}/subjects",
     tag = "catalogue",
     params(("id" = i64, Path, description = "The work's id")),

@@ -16,7 +16,7 @@
           "catalogue"
         ],
         "summary": "Lists the agents in order of sort name. A query lists the contributors of the works whose\ncontributors' names it matches.",
-        "operationId": "list",
+        "operationId": "listAgents",
         "parameters": [
           {
             "name": "q",
@@ -67,7 +67,7 @@
           "catalogue"
         ],
         "summary": "Stores an agent with its aliases.",
-        "operationId": "create",
+        "operationId": "createAgent",
         "requestBody": {
           "content": {
             "application/json": {
@@ -106,7 +106,7 @@
         "tags": [
           "catalogue"
         ],
-        "operationId": "get",
+        "operationId": "getAgent",
         "parameters": [
           {
             "name": "id",
@@ -145,7 +145,7 @@
           "catalogue"
         ],
         "summary": "Replaces an agent's names, identifiers, and aliases.",
-        "operationId": "update",
+        "operationId": "updateAgent",
         "parameters": [
           {
             "name": "id",
@@ -204,7 +204,7 @@
           "catalogue"
         ],
         "summary": "Deletes an agent that no work or edition names, with its aliases and links.",
-        "operationId": "delete",
+        "operationId": "deleteAgent",
         "parameters": [
           {
             "name": "id",
@@ -247,7 +247,7 @@
           "catalogue"
         ],
         "summary": "Records that two agents are identities of one person.",
-        "operationId": "link",
+        "operationId": "linkAgents",
         "parameters": [
           {
             "name": "id",
@@ -307,7 +307,7 @@
           "catalogue"
         ],
         "summary": "Removes the link between two agents.",
-        "operationId": "unlink",
+        "operationId": "unlinkAgents",
         "parameters": [
           {
             "name": "id",
@@ -358,7 +358,7 @@
           "captures"
         ],
         "summary": "Records a capture from the phone app and starts its identification, which the response\ndoes not wait for. An upload whose UUID is already stored returns the same acknowledgement,\nrecords nothing, and retries the identification of a capture that is still pending.",
-        "operationId": "create",
+        "operationId": "createCapture",
         "requestBody": {
           "content": {
             "multipart/form-data": {
@@ -408,7 +408,7 @@
           "captures"
         ],
         "summary": "Lists the enabled fields of a physical copy, which the capture form renders: those that\napply to every item and those that apply to physical items only.",
-        "operationId": "copy_fields",
+        "operationId": "listCopyFields",
         "responses": {
           "200": {
             "content": {
@@ -431,7 +431,7 @@
           "catalogue"
         ],
         "summary": "Lists the editions in order of title, without the title's non-filing characters.",
-        "operationId": "list",
+        "operationId": "listEditions",
         "parameters": [
           {
             "name": "q",
@@ -482,7 +482,7 @@
           "catalogue"
         ],
         "summary": "Stores an edition of a work. Its contributions have every role but the work's.",
-        "operationId": "create",
+        "operationId": "createEdition",
         "requestBody": {
           "content": {
             "application/json": {
@@ -531,7 +531,7 @@
         "tags": [
           "catalogue"
         ],
-        "operationId": "get",
+        "operationId": "getEdition",
         "parameters": [
           {
             "name": "id",
@@ -570,7 +570,7 @@
           "catalogue"
         ],
         "summary": "Replaces an edition's values, identifiers, contributions, and classifications; its parts are\nkept.",
-        "operationId": "update",
+        "operationId": "updateEdition",
         "parameters": [
           {
             "name": "id",
@@ -639,7 +639,7 @@
           "catalogue"
         ],
         "summary": "Deletes an edition that no item carries, with its parts.",
-        "operationId": "delete",
+        "operationId": "deleteEdition",
         "parameters": [
           {
             "name": "id",
@@ -682,7 +682,7 @@
           "catalogue"
         ],
         "summary": "Appends a volume or issue to an edition.",
-        "operationId": "add_part",
+        "operationId": "addEditionPart",
         "parameters": [
           {
             "name": "id",
@@ -733,7 +733,7 @@
           "catalogue"
         ],
         "summary": "Deletes a volume or issue of an edition that no item carries.",
-        "operationId": "remove_part",
+        "operationId": "removeEditionPart",
         "parameters": [
           {
             "name": "id",
@@ -786,7 +786,7 @@
           "intake"
         ],
         "summary": "Lists the intake entries, oldest first.",
-        "operationId": "list",
+        "operationId": "listIntakeEntries",
         "parameters": [
           {
             "name": "status",
@@ -820,7 +820,7 @@
           "intake"
         ],
         "summary": "Records a physical copy by ISBN and identifies it.",
-        "operationId": "physical",
+        "operationId": "addPhysicalEntry",
         "requestBody": {
           "content": {
             "application/json": {
@@ -860,7 +860,7 @@
           "intake"
         ],
         "summary": "Records the new files of the configured inbox folders as pending entries.",
-        "operationId": "scan",
+        "operationId": "scanInbox",
         "responses": {
           "200": {
             "content": {
@@ -879,7 +879,7 @@
         "tags": [
           "intake"
         ],
-        "operationId": "get",
+        "operationId": "getIntakeEntry",
         "parameters": [
           {
             "name": "id",
@@ -920,7 +920,7 @@
           "intake"
         ],
         "summary": "Files the entry's draft in the catalogue and, for an inbox file, in the archive.",
-        "operationId": "apply",
+        "operationId": "applyIntakeEntry",
         "parameters": [
           {
             "name": "id",
@@ -981,7 +981,7 @@
           "intake"
         ],
         "summary": "Replaces the draft of the entry's proposal.",
-        "operationId": "edit",
+        "operationId": "updateIntakeDraft",
         "parameters": [
           {
             "name": "id",
@@ -1042,7 +1042,7 @@
           "intake"
         ],
         "summary": "Looks the entry up in the sources and stores a proposal with ranked candidates.",
-        "operationId": "identify",
+        "operationId": "identifyIntakeEntry",
         "parameters": [
           {
             "name": "id",
@@ -1093,7 +1093,7 @@
           "intake"
         ],
         "summary": "Returns a photo of a capture, with the image type it was stored as.",
-        "operationId": "photo",
+        "operationId": "getIntakePhoto",
         "parameters": [
           {
             "name": "id",
@@ -1145,7 +1145,7 @@
           "intake"
         ],
         "summary": "Rejects the entry, leaving its file or photos in place.",
-        "operationId": "reject",
+        "operationId": "rejectIntakeEntry",
         "parameters": [
           {
             "name": "id",
@@ -1196,7 +1196,7 @@
           "catalogue"
         ],
         "summary": "Lists the items in the order they were stored.",
-        "operationId": "list",
+        "operationId": "listItems",
         "parameters": [
           {
             "name": "q",
@@ -1247,7 +1247,7 @@
           "catalogue"
         ],
         "summary": "Stores an item of an edition under a new short ID, with the user fields of its kind.",
-        "operationId": "create",
+        "operationId": "createItem",
         "requestBody": {
           "content": {
             "application/json": {
@@ -1286,7 +1286,7 @@
         "tags": [
           "catalogue"
         ],
-        "operationId": "get",
+        "operationId": "getItem",
         "parameters": [
           {
             "name": "item",
@@ -1324,7 +1324,7 @@
           "catalogue"
         ],
         "summary": "Replaces an item's values and its location.",
-        "operationId": "update",
+        "operationId": "updateItem",
         "parameters": [
           {
             "name": "item",
@@ -1382,7 +1382,7 @@
           "catalogue"
         ],
         "summary": "Deletes an item with its file record, location, and loans; the archive file stays.",
-        "operationId": "delete",
+        "operationId": "deleteItem",
         "parameters": [
           {
             "name": "item",
@@ -1414,7 +1414,7 @@
           "catalogue"
         ],
         "summary": "Lends an item that is not on loan.",
-        "operationId": "lend",
+        "operationId": "lendItem",
         "parameters": [
           {
             "name": "item",
@@ -1474,7 +1474,7 @@
           "catalogue"
         ],
         "summary": "Lists each sync account's latest position in the item's file, matched by the file's\n`KOReader` partial MD5.",
-        "operationId": "progress",
+        "operationId": "listItemProgress",
         "parameters": [
           {
             "name": "item",
@@ -1518,7 +1518,7 @@
           "catalogue"
         ],
         "summary": "Closes an open loan.",
-        "operationId": "close",
+        "operationId": "returnLoan",
         "parameters": [
           {
             "name": "id",
@@ -1580,7 +1580,7 @@
           "catalogue"
         ],
         "summary": "Lists the location tree, each parent before its children.",
-        "operationId": "list",
+        "operationId": "listLocations",
         "responses": {
           "200": {
             "content": {
@@ -1601,7 +1601,7 @@
           "catalogue"
         ],
         "summary": "Stores a location under its parent, or at the top of the tree.",
-        "operationId": "create",
+        "operationId": "createLocation",
         "requestBody": {
           "content": {
             "application/json": {
@@ -1650,7 +1650,7 @@
         "tags": [
           "catalogue"
         ],
-        "operationId": "get",
+        "operationId": "getLocation",
         "parameters": [
           {
             "name": "id",
@@ -1689,7 +1689,7 @@
           "catalogue"
         ],
         "summary": "Renames a location or moves it under another parent.",
-        "operationId": "update",
+        "operationId": "updateLocation",
         "parameters": [
           {
             "name": "id",
@@ -1758,7 +1758,7 @@
           "catalogue"
         ],
         "summary": "Deletes a location that holds no items and no other locations.",
-        "operationId": "delete",
+        "operationId": "deleteLocation",
         "parameters": [
           {
             "name": "id",
@@ -1801,7 +1801,7 @@
           "captures"
         ],
         "summary": "Lists the ISBNs and titles of the owned editions whose copies changed after the cursor.",
-        "operationId": "owned",
+        "operationId": "listOwned",
         "parameters": [
           {
             "name": "since",
@@ -1833,7 +1833,7 @@
           "catalogue"
         ],
         "summary": "Finds works by their titles, their editions' titles, and their contributors' names.",
-        "operationId": "search",
+        "operationId": "searchWorks",
         "parameters": [
           {
             "name": "q",
@@ -1878,7 +1878,7 @@
           "settings"
         ],
         "summary": "Lists the configured user fields.",
-        "operationId": "fields",
+        "operationId": "listFieldSettings",
         "responses": {
           "200": {
             "content": {
@@ -1901,7 +1901,7 @@
           "settings"
         ],
         "summary": "Returns the configured form vocabulary with its mappings.",
-        "operationId": "forms",
+        "operationId": "getFormSettings",
         "responses": {
           "200": {
             "content": {
@@ -1921,7 +1921,7 @@
           "settings"
         ],
         "summary": "Returns the configured subject tree with its seed rules.",
-        "operationId": "genres",
+        "operationId": "getGenreSettings",
         "responses": {
           "200": {
             "content": {
@@ -1941,7 +1941,7 @@
           "catalogue"
         ],
         "summary": "Lists the works in order of preferred title.",
-        "operationId": "list",
+        "operationId": "listWorks",
         "parameters": [
           {
             "name": "q",
@@ -1992,7 +1992,7 @@
           "catalogue"
         ],
         "summary": "Stores a work. Its contributions have work roles and its form is a configured one.",
-        "operationId": "create",
+        "operationId": "createWork",
         "requestBody": {
           "content": {
             "application/json": {
@@ -2031,7 +2031,7 @@
         "tags": [
           "catalogue"
         ],
-        "operationId": "get",
+        "operationId": "getWork",
         "parameters": [
           {
             "name": "id",
@@ -2070,7 +2070,7 @@
           "catalogue"
         ],
         "summary": "Replaces a work's values, titles, contributions, and relations.",
-        "operationId": "update",
+        "operationId": "updateWork",
         "parameters": [
           {
             "name": "id",
@@ -2129,7 +2129,7 @@
           "catalogue"
         ],
         "summary": "Deletes a work that has no editions and that no other work relates to.",
-        "operationId": "delete",
+        "operationId": "deleteWork",
         "parameters": [
           {
             "name": "id",
@@ -2172,7 +2172,7 @@
           "catalogue"
         ],
         "summary": "Replaces the subjects assigned to the work by hand, then re-evaluates the genre rules for it,\nwhich assign the subjects that its classifications match.",
-        "operationId": "set_subjects",
+        "operationId": "setWorkSubjects",
         "parameters": [
           {
             "name": "id",
@@ -2756,9 +2756,12 @@
             ]
           },
           "non_filing": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "format": "int32",
-            "description": "The count of leading characters that sorting skips.",
+            "description": "The count of leading characters that sorting skips. Without one, saving the draft counts\nthe leading article of the title proper in the edition's language.",
             "minimum": 0
           },
           "part": {

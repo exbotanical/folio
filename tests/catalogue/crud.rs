@@ -877,3 +877,127 @@ async fn manual_subjects_are_set_beside_the_subjects_that_the_rules_assign() {
         )
     );
 }
+
+/// Each entry of the list at `uri`, named by its string member `name`, with the `key` member
+/// of each element of its array member `relation`.
+async fn listed(
+    archive: &Archive,
+    uri: &str,
+    name: &str,
+    relation: &str,
+    key: &str,
+) -> Vec<(String, Vec<String>)> {
+    let (_, page) = call(archive, "GET", uri, None).await;
+    page["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| {
+            let related = entry[relation].as_array().unwrap().iter();
+            let values = related.map(|value| match key {
+                "" => value.to_string(),
+                key => value[key].as_str().unwrap().to_owned(),
+            });
+            (entry[name].as_str().unwrap().to_owned(), values.collect())
+        })
+        .collect()
+}
+
+fn named(pairs: &[(&str, &[&str])]) -> Vec<(String, Vec<String>)> {
+    pairs
+        .iter()
+        .map(|(name, values)| {
+            let values = values.iter().map(|value| (*value).to_owned());
+            ((*name).to_owned(), values.collect())
+        })
+        .collect()
+}
+
+/// A title with the subject keys of its work, the part designations of its edition, and the
+/// borrowers of its item.
+type Shelved<'a> = (&'a str, &'a [&'a str], &'a [&'a str], &'a [&'a str]);
+
+#[tokio::test]
+async fn each_entry_of_a_listed_page_carries_its_own_relations() {
+    let archive = Archive::new("").await;
+    let author = created(&archive, "/api/agents", agent("Author")).await;
+    let pseudonym = created(&archive, "/api/agents", agent("Pseudonym")).await;
+    created(&archive, "/api/agents", agent("Unlinked")).await;
+    let links = format!("/api/agents/{}/links/{}", author["id"], pseudonym["id"]);
+    call(&archive, "PUT", &links, None).await;
+    let shelved: [Shelved; 3] = [
+        ("Alpha", &["history"], &["v. 1", "v. 2"], &["A. Reader"]),
+        ("Beta", &[], &[], &[]),
+        (
+            "Gamma",
+            &["religion-myth"],
+            &["no. 3"],
+            &["C. Reader", "D. Reader"],
+        ),
+    ];
+    for (title, keys, parts, borrowers) in shelved {
+        let work = created(&archive, "/api/works", work(title, &author)).await;
+        let uri = format!("/api/works/{}/subjects", work["id"]);
+        send_json(&archive, "PUT", &uri, json!({ "keys": keys })).await;
+        let edition = json!({"work": work["id"], "title_proper": title});
+        let edition = created(&archive, "/api/editions", edition).await;
+        for designation in parts {
+            let uri = format!("/api/editions/{}/parts", edition["id"]);
+            created(&archive, &uri, json!({ "designation": designation })).await;
+        }
+        let item = json!({"edition": edition["id"], "kind": "physical", "notes": title});
+        let item = created(&archive, "/api/items", item).await;
+        let loans = format!("/api/items/{}/loans", item["id"].as_str().unwrap());
+        for (day, borrower) in borrowers.iter().enumerate() {
+            let lent = json!({"borrower": borrower, "loaned_at": format!("2026-01-0{}", day + 1)});
+            let loan = created(&archive, &loans, lent).await;
+            let id = loan["loans"][day]["id"].clone();
+            let returned = json!({"returned_at": format!("2026-01-0{}", day + 1)});
+            send_json(
+                &archive,
+                "POST",
+                &format!("/api/loans/{id}/return"),
+                returned,
+            )
+            .await;
+        }
+    }
+    let (author_id, pseudonym_id) = (author["id"].to_string(), pseudonym["id"].to_string());
+    assert_eq!(
+        (
+            listed(&archive, "/api/works", "preferred_title", "subjects", "key").await,
+            listed(
+                &archive,
+                "/api/editions",
+                "title_proper",
+                "parts",
+                "designation"
+            )
+            .await,
+            listed(&archive, "/api/items", "notes", "loans", "borrower").await,
+            listed(&archive, "/api/agents", "authorized_name", "links", "").await,
+        ),
+        (
+            named(&[
+                ("Alpha", &["history"]),
+                ("Beta", &[]),
+                ("Gamma", &["religion-myth"])
+            ]),
+            named(&[
+                ("Alpha", &["v. 1", "v. 2"]),
+                ("Beta", &[]),
+                ("Gamma", &["no. 3"])
+            ]),
+            named(&[
+                ("Alpha", &["A. Reader"]),
+                ("Beta", &[]),
+                ("Gamma", &["C. Reader", "D. Reader"]),
+            ]),
+            named(&[
+                ("Author", &[pseudonym_id.as_str()]),
+                ("Pseudonym", &[author_id.as_str()]),
+                ("Unlinked", &[]),
+            ]),
+        )
+    );
+}

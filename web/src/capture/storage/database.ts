@@ -20,6 +20,16 @@ export async function openDatabase(factory: IDBFactory): Promise<IDBDatabase> {
   return result(request)
 }
 
+/**
+ * Opens the app's database, or returns `null` when the browser has no IndexedDB or refuses to
+ * open it, as a private window or blocked site storage can.
+ */
+export async function openStorage(
+  factory: IDBFactory | undefined,
+): Promise<IDBDatabase | null> {
+  return factory ? openDatabase(factory).catch(() => null) : null
+}
+
 /** The result of a request once it succeeds. */
 export async function result<T>(request: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {

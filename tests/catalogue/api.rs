@@ -95,6 +95,45 @@ async fn an_inbox_file_goes_through_the_queue_into_the_archive() {
 }
 
 #[tokio::test]
+async fn a_saved_draft_counts_the_non_filing_characters_of_its_title_unless_it_gives_a_count() {
+    let cases = [
+        ("The decline of the West", None, 4),
+        ("Decline of the West", None, 0),
+        ("The decline of the West", Some(0), 0),
+        ("Decline of the West", Some(2), 2),
+    ];
+    for (title, given, expected) in cases {
+        let archive = Archive::new("").await;
+        write_epub(&archive.inbox().join("decline.epub"), DECLINE_OPF);
+        let (_, scanned) = call(&archive, "POST", "/api/intake/scan", None).await;
+        let id = scanned["entries"][0].as_i64().unwrap();
+        let mut body = draft();
+        body["edition"]["title_proper"] = json!(title);
+        if let Some(count) = given {
+            body["edition"]["non_filing"] = json!(count);
+        }
+        let (_, edited) = call(
+            &archive,
+            "PUT",
+            &format!("/api/intake/{id}/draft"),
+            Some(body),
+        )
+        .await;
+        let (_, applied) = call(&archive, "POST", &format!("/api/intake/{id}/apply"), None).await;
+        let edition = applied["edition"].as_i64().unwrap();
+        let (_, stored) = call(&archive, "GET", &format!("/api/editions/{edition}"), None).await;
+        assert_eq!(
+            (
+                edited["proposal"]["draft"]["edition"]["non_filing"].clone(),
+                stored["non_filing"].clone(),
+            ),
+            (json!(expected), json!(expected)),
+            "{title} with {given:?}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn an_archive_file_is_served_whole_and_in_ranges() {
     let archive = Archive::new("").await;
     let applied = filed(&archive).await;

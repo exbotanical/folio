@@ -26,6 +26,23 @@ export class IndexedDbCaptureStore implements CaptureStore {
   }
 }
 
+/** The queue's captures in memory, for a browser without IndexedDB; they last as long as the page. */
+export class MemoryCaptureStore implements CaptureStore {
+  private readonly captures = new Map<string, QueuedCapture>()
+
+  async all(): Promise<QueuedCapture[]> {
+    return [...this.captures.values()]
+  }
+
+  async put(capture: QueuedCapture): Promise<void> {
+    this.captures.set(capture.uuid, capture)
+  }
+
+  async delete(uuid: string): Promise<void> {
+    this.captures.delete(uuid)
+  }
+}
+
 function isQueuedCapture(value: unknown): value is QueuedCapture {
   return (
     typeof value === 'object' &&

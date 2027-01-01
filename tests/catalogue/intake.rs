@@ -53,7 +53,7 @@ fn decline(isbn: &str, kind: ItemKind) -> Draft {
         edition: EditionDraft {
             title_proper: "The decline of the West".into(),
             subtitle: None,
-            non_filing: 4,
+            non_filing: Some(4),
             language: Some("eng".into()),
             translated_from: Some("ger".into()),
             publisher: Some("Oxford University Press".into()),

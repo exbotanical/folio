@@ -1,9 +1,9 @@
 import { useQuery } from '@pinia/colada'
 
 import {
-  getSettingsFields,
-  getSettingsForms,
-  getSettingsGenres,
+  getFormSettings,
+  getGenreSettings,
+  listFieldSettings,
 } from '../../api/generated/sdk.gen'
 
 // The settings come from the configuration file, which changes only when the server restarts.
@@ -13,7 +13,7 @@ export function useFieldSettings() {
   return useQuery({
     key: ['settings', 'fields'],
     staleTime: STALE_TIME,
-    query: async () => (await getSettingsFields({ throwOnError: true })).data,
+    query: async () => (await listFieldSettings({ throwOnError: true })).data,
   })
 }
 
@@ -21,7 +21,7 @@ export function useGenreSettings() {
   return useQuery({
     key: ['settings', 'genres'],
     staleTime: STALE_TIME,
-    query: async () => (await getSettingsGenres({ throwOnError: true })).data,
+    query: async () => (await getGenreSettings({ throwOnError: true })).data,
   })
 }
 
@@ -29,6 +29,6 @@ export function useFormSettings() {
   return useQuery({
     key: ['settings', 'forms'],
     staleTime: STALE_TIME,
-    query: async () => (await getSettingsForms({ throwOnError: true })).data,
+    query: async () => (await getFormSettings({ throwOnError: true })).data,
   })
 }

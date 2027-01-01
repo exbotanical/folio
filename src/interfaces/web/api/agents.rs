@@ -26,6 +26,7 @@ pub struct AgentView {
 /// contributors' names it matches.
 #[utoipa::path(
     get,
+    operation_id = "listAgents",
     path = "/api/agents",
     tag = "catalogue",
     params(ListQuery),
@@ -37,12 +38,17 @@ pub async fn list(
 ) -> Result<Json<PageView<AgentView>>, ApiError> {
     let pool = &state.intake.pool;
     let page = agents::list(pool, query.query(), query.offset(), query.limit()).await?;
-    let mut conn = store::acquire(pool).await?;
-    let mut entries = Vec::with_capacity(page.entries.len());
-    for (id, agent) in page.entries {
-        let links = agents::linked(&mut *conn, id).await?;
-        entries.push(AgentView { id, agent, links });
-    }
+    let ids: Vec<AgentId> = page.entries.iter().map(|(id, _)| *id).collect();
+    let mut links = agents::linked_to(pool, &ids).await?;
+    let entries = page
+        .entries
+        .into_iter()
+        .map(|(id, agent)| AgentView {
+            id,
+            agent,
+            links: links.remove(&id).unwrap_or_default(),
+        })
+        .collect();
     Ok(Json(PageView {
         total: page.total,
         entries,
@@ -51,6 +57,7 @@ pub async fn list(
 
 #[utoipa::path(
     get,
+    operation_id = "getAgent",
     path = "/api/agents/{id}",
     tag = "catalogue",
     params(("id" = i64, Path, description = "The agent's id")),
@@ -70,6 +77,7 @@ pub async fn get(
 /// Stores an agent with its aliases.
 #[utoipa::path(
     post,
+    operation_id = "createAgent",
     path = "/api/agents",
     tag = "catalogue",
     request_body = Agent,
@@ -90,6 +98,7 @@ pub async fn create(
 /// Replaces an agent's names, identifiers, and aliases.
 #[utoipa::path(
     put,
+    operation_id = "updateAgent",
     path = "/api/agents/{id}",
     tag = "catalogue",
     params(("id" = i64, Path, description = "The agent's id")),
@@ -113,6 +122,7 @@ pub async fn update(
 /// Deletes an agent that no work or edition names, with its aliases and links.
 #[utoipa::path(
     delete,
+    operation_id = "deleteAgent",
     path = "/api/agents/{id}",
     tag = "catalogue",
     params(("id" = i64, Path, description = "The agent's id")),
@@ -134,6 +144,7 @@ pub async fn delete(
 /// Records that two agents are identities of one person.
 #[utoipa::path(
     put,
+    operation_id = "linkAgents",
     path = "/api/agents/{id}/links/{other}",
     tag = "catalogue",
     params(
@@ -164,6 +175,7 @@ pub async fn link(
 /// Removes the link between two agents.
 #[utoipa::path(
     delete,
+    operation_id = "unlinkAgents",
     path = "/api/agents/{id}/links/{other}",
     tag = "catalogue",
     params(

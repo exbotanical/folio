@@ -24,6 +24,8 @@ export interface DraftForm {
   identifiers: Identifier[]
   classifications: Classification[]
   year: string
+  /** Empty when the server counts the title's leading article as it saves the draft. */
+  nonFiling: string
   seriesTitle: string
   seriesNumber: string
   partDesignation: string
@@ -42,6 +44,7 @@ export function draftForm(draft: Draft, entries: readonly FieldEntry[]): DraftFo
     identifiers: copy.edition.identifiers ?? [],
     classifications: copy.edition.classifications ?? [],
     year: copy.edition.year == null ? '' : String(copy.edition.year),
+    nonFiling: copy.edition.non_filing == null ? '' : String(copy.edition.non_filing),
     seriesTitle: copy.edition.series?.title ?? '',
     seriesNumber: copy.edition.series?.number ?? '',
     partDesignation: copy.edition.part?.designation ?? '',
@@ -75,6 +78,10 @@ export function assembleDraft(
   const year = parseYear(form.year)
   if (year === undefined) {
     problems.push('The year is not a whole number.')
+  }
+  const nonFiling = parseCount(form.nonFiling)
+  if (nonFiling === undefined) {
+    problems.push('The non-filing count is not a whole number of 0 or more.')
   }
   const seriesTitle = optional(form.seriesTitle)
   const seriesNumber = optional(form.seriesNumber)
@@ -120,6 +127,7 @@ export function assembleDraft(
       publisher: optional(draft.edition.publisher),
       place: optional(draft.edition.place),
       year: year ?? null,
+      non_filing: nonFiling ?? null,
       edition_statement: optional(draft.edition.edition_statement),
       series: seriesTitle === null ? null : { title: seriesTitle, number: seriesNumber },
       part: designation === null ? null : { designation, title: partTitle },
@@ -145,6 +153,15 @@ function itemOwner(draft: Draft): 'file' | 'physical' {
 function optional(text: null | string | undefined): null | string {
   const trimmed = text?.trim() ?? ''
   return trimmed === '' ? null : trimmed
+}
+
+/** The count of the text, `null` for none, or `undefined` when it is not a whole number. */
+function parseCount(text: string): null | number | undefined {
+  const trimmed = text.trim()
+  if (trimmed === '') {
+    return null
+  }
+  return /^\d+$/.test(trimmed) ? Number(trimmed) : undefined
 }
 
 /** The year of the text, `null` for none, or `undefined` when it is not a whole number. */

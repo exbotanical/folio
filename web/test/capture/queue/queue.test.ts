@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
 
 import { CaptureQueue } from '../../../src/capture/queue/queue'
+import { MemoryCaptureStore } from '../../../src/capture/queue/store'
 import {
   FakeCaptureServer,
-  MemoryCaptureStore,
   sequentialIds,
   steppingClock,
   taken,
@@ -41,6 +41,21 @@ describe('CaptureQueue', () => {
         { attempts: 0, lastError: null, refused: false },
       ],
     })
+  })
+
+  it('gives each capture a later time than the one before when the clock repeats or moves back', async () => {
+    const readings = [1000, 1000, 999, 2000]
+    const captures = new CaptureQueue(
+      new MemoryCaptureStore(),
+      new FakeCaptureServer().send,
+      sequentialIds(),
+      () => readings.shift() ?? 0,
+    )
+    const times: number[] = []
+    while (readings.length > 0) {
+      times.push((await captures.enqueue(taken())).createdAt)
+    }
+    expect(times).toEqual([1000, 1001, 1002, 2000])
   })
 
   it('removes each capture that the server acknowledges', async () => {

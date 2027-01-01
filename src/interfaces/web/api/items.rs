@@ -9,6 +9,7 @@ use utoipa::ToSchema;
 use super::loans::LoanView;
 use super::page::{ListQuery, PageView};
 use crate::core::model::item::{Item, ItemFile, ItemId, StoredItem};
+use crate::core::model::loan::{Loan, LoanId};
 use crate::core::model::location::LocationId;
 use crate::interfaces::web::AppState;
 use crate::interfaces::web::error::{ApiError, ErrorBody};
@@ -57,6 +58,7 @@ pub struct ReadingProgress {
 /// Lists the items in the order they were stored.
 #[utoipa::path(
     get,
+    operation_id = "listItems",
     path = "/api/items",
     tag = "catalogue",
     params(ListQuery),
@@ -68,11 +70,20 @@ pub async fn list(
 ) -> Result<Json<PageView<ItemView>>, ApiError> {
     let pool = &state.intake.pool;
     let page = items::list(pool, query.query(), query.offset(), query.limit()).await?;
-    let mut conn = store::acquire(pool).await?;
-    let mut entries = Vec::with_capacity(page.entries.len());
-    for stored in page.entries {
-        entries.push(view_of(&mut conn, stored).await?);
-    }
+    let ids: Vec<ItemId> = page
+        .entries
+        .iter()
+        .map(|stored| stored.id.clone())
+        .collect();
+    let mut loans = items::loans_of(pool, &ids).await?;
+    let entries = page
+        .entries
+        .into_iter()
+        .map(|stored| {
+            let loans = loans.remove(&stored.id).unwrap_or_default();
+            view_of(stored, loans)
+        })
+        .collect();
     Ok(Json(PageView {
         total: page.total,
         entries,
@@ -81,6 +92,7 @@ pub async fn list(
 
 #[utoipa::path(
     get,
+    operation_id = "getItem",
     path = "/api/items/{item}",
     tag = "catalogue",
     params(("item" = String, Path, description = "The item's ID")),
@@ -100,6 +112,7 @@ pub async fn get(
 /// Stores an item of an edition under a new short ID, with the user fields of its kind.
 #[utoipa::path(
     post,
+    operation_id = "createItem",
     path = "/api/items",
     tag = "catalogue",
     request_body = ItemInput,
@@ -126,6 +139,7 @@ pub async fn create(
 /// Replaces an item's values and its location.
 #[utoipa::path(
     put,
+    operation_id = "updateItem",
     path = "/api/items/{item}",
     tag = "catalogue",
     params(("item" = String, Path, description = "The item's ID")),
@@ -153,6 +167,7 @@ pub async fn update(
 /// Deletes an item with its file record, location, and loans; the archive file stays.
 #[utoipa::path(
     delete,
+    operation_id = "deleteItem",
     path = "/api/items/{item}",
     tag = "catalogue",
     params(("item" = String, Path, description = "The item's ID")),
@@ -174,6 +189,7 @@ pub async fn delete(
 /// `KOReader` partial MD5.
 #[utoipa::path(
     get,
+    operation_id = "listItemProgress",
     path = "/api/items/{item}/progress",
     tag = "catalogue",
     params(("item" = String, Path, description = "The item's ID")),
@@ -211,12 +227,12 @@ pub(super) async fn view(conn: &mut SqliteConnection, id: &ItemId) -> Result<Ite
     let stored = items::get(&mut *conn, id)
         .await?
         .ok_or_else(|| ApiError::not_found("the item"))?;
-    view_of(conn, stored).await
+    let loans = items::loans(conn, &stored.id).await?;
+    Ok(view_of(stored, loans))
 }
 
-async fn view_of(conn: &mut SqliteConnection, stored: StoredItem) -> Result<ItemView, ApiError> {
-    let loans = items::loans(conn, &stored.id).await?;
-    Ok(ItemView {
+fn view_of(stored: StoredItem, loans: Vec<(LoanId, Loan)>) -> ItemView {
+    ItemView {
         id: stored.id,
         item: stored.item,
         file: stored.file,
@@ -227,5 +243,5 @@ async fn view_of(conn: &mut SqliteConnection, stored: StoredItem) -> Result<Item
             .collect(),
         created_at: stored.created_at,
         updated_at: stored.updated_at,
-    })
+    }
 }

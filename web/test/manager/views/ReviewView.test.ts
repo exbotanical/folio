@@ -85,6 +85,34 @@ describe('ReviewView', () => {
     })
   })
 
+  it.each([
+    ['counts it again on save after the title changes', '', null, '0'],
+    ['sends the count typed after the title changes', '2', 2, '2'],
+  ])('%s', async (_, typed, sent, shown) => {
+    const saved = entry()
+    if (saved.proposal) {
+      saved.proposal.draft.edition.non_filing = 0
+    }
+    const api = fake().on('PUT', '/api/intake/:id/draft', () => json(saved))
+    const { wrapper } = await open(api)
+    const count = () => wrapper.get<HTMLInputElement>('#edition-non-filing').element.value
+    const prefilled = count()
+    await wrapper.get('#edition-title').setValue('Decline of the West')
+    const cleared = count()
+    if (typed !== '') {
+      await wrapper.get('#edition-non-filing').setValue(typed)
+    }
+    const buttons = wrapper.findAll('form .actions button')
+    await buttons.find(button => button.text() === 'Save draft')?.trigger('click')
+    await settle()
+    expect({ prefilled, cleared, sent: sentDrafts(api), shown: count() }).toMatchObject({
+      prefilled: '4',
+      cleared: '',
+      sent: [{ edition: { title_proper: 'Decline of the West', non_filing: sent } }],
+      shown,
+    })
+  })
+
   it('chooses a candidate as the draft and saves it without applying', async () => {
     const { wrapper, api } = await open(fake())
     await wrapper.findAll('[data-test="candidate"] button')[1]?.trigger('click')

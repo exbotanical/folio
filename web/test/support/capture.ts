@@ -4,37 +4,17 @@ import { ApiError, NO_RESPONSE } from '../../src/api/client'
 import { OwnedList } from '../../src/capture/owned/owned'
 import { IndexedDbOwnedStore } from '../../src/capture/owned/store'
 import { CaptureQueue } from '../../src/capture/queue/queue'
+import { MemoryCaptureStore } from '../../src/capture/queue/store'
 import { openDatabase } from '../../src/capture/storage/database'
 
 import type { FieldEntry, OwnedPage } from '../../src/api/generated/types.gen'
-import type {
-  CaptureStore,
-  NewCapture,
-  QueuedCapture,
-} from '../../src/capture/queue/queue'
+import type { NewCapture, QueuedCapture } from '../../src/capture/queue/queue'
 import type { SyncScope } from '../../src/capture/queue/sync'
 import type { CaptureServices } from '../../src/capture/stores/capture'
 
 /** A fresh IndexedDB database of the app, in memory. */
 export async function memoryDatabase(): Promise<IDBDatabase> {
   return openDatabase(new IDBFactory())
-}
-
-/** A queue store in memory. */
-export class MemoryCaptureStore implements CaptureStore {
-  readonly captures = new Map<string, QueuedCapture>()
-
-  async all(): Promise<QueuedCapture[]> {
-    return [...this.captures.values()]
-  }
-
-  async put(capture: QueuedCapture): Promise<void> {
-    this.captures.set(capture.uuid, capture)
-  }
-
-  async delete(uuid: string): Promise<void> {
-    this.captures.delete(uuid)
-  }
 }
 
 /**

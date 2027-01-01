@@ -235,9 +235,10 @@ export type EditionDraft = {
     identifiers?: Array<Identifier>;
     language?: string | null;
     /**
-     * The count of leading characters that sorting skips.
+     * The count of leading characters that sorting skips. Without one, saving the draft counts
+     * the leading article of the title proper in the edition's language.
      */
-    non_filing?: number;
+    non_filing?: number | null;
     part?: Part | null;
     place?: string | null;
     publisher?: string | null;
@@ -877,7 +878,7 @@ export type WorkView = Work & {
  */
 export type WriteBlock = 'signed' | 'encrypted';
 
-export type GetApiAgentsData = {
+export type ListAgentsData = {
     body?: never;
     path?: never;
     query?: {
@@ -898,35 +899,35 @@ export type GetApiAgentsData = {
     url: '/api/agents';
 };
 
-export type GetApiAgentsResponses = {
+export type ListAgentsResponses = {
     200: PageViewAgentView;
 };
 
-export type GetApiAgentsResponse = GetApiAgentsResponses[keyof GetApiAgentsResponses];
+export type ListAgentsResponse = ListAgentsResponses[keyof ListAgentsResponses];
 
-export type PostApiAgentsData = {
+export type CreateAgentData = {
     body: Agent;
     path?: never;
     query?: never;
     url: '/api/agents';
 };
 
-export type PostApiAgentsErrors = {
+export type CreateAgentErrors = {
     /**
      * Another agent has the LC URI or Wikidata ID, or an alias repeats
      */
     409: ErrorBody;
 };
 
-export type PostApiAgentsError = PostApiAgentsErrors[keyof PostApiAgentsErrors];
+export type CreateAgentError = CreateAgentErrors[keyof CreateAgentErrors];
 
-export type PostApiAgentsResponses = {
+export type CreateAgentResponses = {
     201: AgentView;
 };
 
-export type PostApiAgentsResponse = PostApiAgentsResponses[keyof PostApiAgentsResponses];
+export type CreateAgentResponse = CreateAgentResponses[keyof CreateAgentResponses];
 
-export type DeleteApiAgentsByIdData = {
+export type DeleteAgentData = {
     body?: never;
     path: {
         /**
@@ -938,7 +939,7 @@ export type DeleteApiAgentsByIdData = {
     url: '/api/agents/{id}';
 };
 
-export type DeleteApiAgentsByIdErrors = {
+export type DeleteAgentErrors = {
     404: ErrorBody;
     /**
      * A work or edition names the agent
@@ -946,15 +947,15 @@ export type DeleteApiAgentsByIdErrors = {
     409: ErrorBody;
 };
 
-export type DeleteApiAgentsByIdError = DeleteApiAgentsByIdErrors[keyof DeleteApiAgentsByIdErrors];
+export type DeleteAgentError = DeleteAgentErrors[keyof DeleteAgentErrors];
 
-export type DeleteApiAgentsByIdResponses = {
+export type DeleteAgentResponses = {
     204: void;
 };
 
-export type DeleteApiAgentsByIdResponse = DeleteApiAgentsByIdResponses[keyof DeleteApiAgentsByIdResponses];
+export type DeleteAgentResponse = DeleteAgentResponses[keyof DeleteAgentResponses];
 
-export type GetApiAgentsByIdData = {
+export type GetAgentData = {
     body?: never;
     path: {
         /**
@@ -966,19 +967,19 @@ export type GetApiAgentsByIdData = {
     url: '/api/agents/{id}';
 };
 
-export type GetApiAgentsByIdErrors = {
+export type GetAgentErrors = {
     404: ErrorBody;
 };
 
-export type GetApiAgentsByIdError = GetApiAgentsByIdErrors[keyof GetApiAgentsByIdErrors];
+export type GetAgentError = GetAgentErrors[keyof GetAgentErrors];
 
-export type GetApiAgentsByIdResponses = {
+export type GetAgentResponses = {
     200: AgentView;
 };
 
-export type GetApiAgentsByIdResponse = GetApiAgentsByIdResponses[keyof GetApiAgentsByIdResponses];
+export type GetAgentResponse = GetAgentResponses[keyof GetAgentResponses];
 
-export type PutApiAgentsByIdData = {
+export type UpdateAgentData = {
     body: Agent;
     path: {
         /**
@@ -990,7 +991,7 @@ export type PutApiAgentsByIdData = {
     url: '/api/agents/{id}';
 };
 
-export type PutApiAgentsByIdErrors = {
+export type UpdateAgentErrors = {
     404: ErrorBody;
     /**
      * Another agent has the LC URI or Wikidata ID, or an alias repeats
@@ -998,15 +999,15 @@ export type PutApiAgentsByIdErrors = {
     409: ErrorBody;
 };
 
-export type PutApiAgentsByIdError = PutApiAgentsByIdErrors[keyof PutApiAgentsByIdErrors];
+export type UpdateAgentError = UpdateAgentErrors[keyof UpdateAgentErrors];
 
-export type PutApiAgentsByIdResponses = {
+export type UpdateAgentResponses = {
     200: AgentView;
 };
 
-export type PutApiAgentsByIdResponse = PutApiAgentsByIdResponses[keyof PutApiAgentsByIdResponses];
+export type UpdateAgentResponse = UpdateAgentResponses[keyof UpdateAgentResponses];
 
-export type DeleteApiAgentsByIdLinksByOtherData = {
+export type UnlinkAgentsData = {
     body?: never;
     path: {
         /**
@@ -1022,19 +1023,19 @@ export type DeleteApiAgentsByIdLinksByOtherData = {
     url: '/api/agents/{id}/links/{other}';
 };
 
-export type DeleteApiAgentsByIdLinksByOtherErrors = {
+export type UnlinkAgentsErrors = {
     404: ErrorBody;
 };
 
-export type DeleteApiAgentsByIdLinksByOtherError = DeleteApiAgentsByIdLinksByOtherErrors[keyof DeleteApiAgentsByIdLinksByOtherErrors];
+export type UnlinkAgentsError = UnlinkAgentsErrors[keyof UnlinkAgentsErrors];
 
-export type DeleteApiAgentsByIdLinksByOtherResponses = {
+export type UnlinkAgentsResponses = {
     200: AgentView;
 };
 
-export type DeleteApiAgentsByIdLinksByOtherResponse = DeleteApiAgentsByIdLinksByOtherResponses[keyof DeleteApiAgentsByIdLinksByOtherResponses];
+export type UnlinkAgentsResponse = UnlinkAgentsResponses[keyof UnlinkAgentsResponses];
 
-export type PutApiAgentsByIdLinksByOtherData = {
+export type LinkAgentsData = {
     body?: never;
     path: {
         /**
@@ -1050,7 +1051,7 @@ export type PutApiAgentsByIdLinksByOtherData = {
     url: '/api/agents/{id}/links/{other}';
 };
 
-export type PutApiAgentsByIdLinksByOtherErrors = {
+export type LinkAgentsErrors = {
     /**
      * Either agent does not exist
      */
@@ -1061,22 +1062,22 @@ export type PutApiAgentsByIdLinksByOtherErrors = {
     422: ErrorBody;
 };
 
-export type PutApiAgentsByIdLinksByOtherError = PutApiAgentsByIdLinksByOtherErrors[keyof PutApiAgentsByIdLinksByOtherErrors];
+export type LinkAgentsError = LinkAgentsErrors[keyof LinkAgentsErrors];
 
-export type PutApiAgentsByIdLinksByOtherResponses = {
+export type LinkAgentsResponses = {
     200: AgentView;
 };
 
-export type PutApiAgentsByIdLinksByOtherResponse = PutApiAgentsByIdLinksByOtherResponses[keyof PutApiAgentsByIdLinksByOtherResponses];
+export type LinkAgentsResponse = LinkAgentsResponses[keyof LinkAgentsResponses];
 
-export type PostApiCapturesData = {
+export type CreateCaptureData = {
     body: CaptureUpload;
     path?: never;
     query?: never;
     url: '/api/captures';
 };
 
-export type PostApiCapturesErrors = {
+export type CreateCaptureErrors = {
     /**
      * The upload has no valid capture part
      */
@@ -1087,28 +1088,28 @@ export type PostApiCapturesErrors = {
     415: ErrorBody;
 };
 
-export type PostApiCapturesError = PostApiCapturesErrors[keyof PostApiCapturesErrors];
+export type CreateCaptureError = CreateCaptureErrors[keyof CreateCaptureErrors];
 
-export type PostApiCapturesResponses = {
+export type CreateCaptureResponses = {
     200: CaptureAck;
 };
 
-export type PostApiCapturesResponse = PostApiCapturesResponses[keyof PostApiCapturesResponses];
+export type CreateCaptureResponse = CreateCaptureResponses[keyof CreateCaptureResponses];
 
-export type GetApiCopyFieldsData = {
+export type ListCopyFieldsData = {
     body?: never;
     path?: never;
     query?: never;
     url: '/api/copy-fields';
 };
 
-export type GetApiCopyFieldsResponses = {
+export type ListCopyFieldsResponses = {
     200: Array<FieldEntry>;
 };
 
-export type GetApiCopyFieldsResponse = GetApiCopyFieldsResponses[keyof GetApiCopyFieldsResponses];
+export type ListCopyFieldsResponse = ListCopyFieldsResponses[keyof ListCopyFieldsResponses];
 
-export type GetApiEditionsData = {
+export type ListEditionsData = {
     body?: never;
     path?: never;
     query?: {
@@ -1129,20 +1130,20 @@ export type GetApiEditionsData = {
     url: '/api/editions';
 };
 
-export type GetApiEditionsResponses = {
+export type ListEditionsResponses = {
     200: PageViewEditionView;
 };
 
-export type GetApiEditionsResponse = GetApiEditionsResponses[keyof GetApiEditionsResponses];
+export type ListEditionsResponse = ListEditionsResponses[keyof ListEditionsResponses];
 
-export type PostApiEditionsData = {
+export type CreateEditionData = {
     body: Edition;
     path?: never;
     query?: never;
     url: '/api/editions';
 };
 
-export type PostApiEditionsErrors = {
+export type CreateEditionErrors = {
     /**
      * An identifier repeats
      */
@@ -1153,15 +1154,15 @@ export type PostApiEditionsErrors = {
     422: ErrorBody;
 };
 
-export type PostApiEditionsError = PostApiEditionsErrors[keyof PostApiEditionsErrors];
+export type CreateEditionError = CreateEditionErrors[keyof CreateEditionErrors];
 
-export type PostApiEditionsResponses = {
+export type CreateEditionResponses = {
     201: EditionView;
 };
 
-export type PostApiEditionsResponse = PostApiEditionsResponses[keyof PostApiEditionsResponses];
+export type CreateEditionResponse = CreateEditionResponses[keyof CreateEditionResponses];
 
-export type DeleteApiEditionsByIdData = {
+export type DeleteEditionData = {
     body?: never;
     path: {
         /**
@@ -1173,7 +1174,7 @@ export type DeleteApiEditionsByIdData = {
     url: '/api/editions/{id}';
 };
 
-export type DeleteApiEditionsByIdErrors = {
+export type DeleteEditionErrors = {
     404: ErrorBody;
     /**
      * An item carries the edition
@@ -1181,15 +1182,15 @@ export type DeleteApiEditionsByIdErrors = {
     409: ErrorBody;
 };
 
-export type DeleteApiEditionsByIdError = DeleteApiEditionsByIdErrors[keyof DeleteApiEditionsByIdErrors];
+export type DeleteEditionError = DeleteEditionErrors[keyof DeleteEditionErrors];
 
-export type DeleteApiEditionsByIdResponses = {
+export type DeleteEditionResponses = {
     204: void;
 };
 
-export type DeleteApiEditionsByIdResponse = DeleteApiEditionsByIdResponses[keyof DeleteApiEditionsByIdResponses];
+export type DeleteEditionResponse = DeleteEditionResponses[keyof DeleteEditionResponses];
 
-export type GetApiEditionsByIdData = {
+export type GetEditionData = {
     body?: never;
     path: {
         /**
@@ -1201,19 +1202,19 @@ export type GetApiEditionsByIdData = {
     url: '/api/editions/{id}';
 };
 
-export type GetApiEditionsByIdErrors = {
+export type GetEditionErrors = {
     404: ErrorBody;
 };
 
-export type GetApiEditionsByIdError = GetApiEditionsByIdErrors[keyof GetApiEditionsByIdErrors];
+export type GetEditionError = GetEditionErrors[keyof GetEditionErrors];
 
-export type GetApiEditionsByIdResponses = {
+export type GetEditionResponses = {
     200: EditionView;
 };
 
-export type GetApiEditionsByIdResponse = GetApiEditionsByIdResponses[keyof GetApiEditionsByIdResponses];
+export type GetEditionResponse = GetEditionResponses[keyof GetEditionResponses];
 
-export type PutApiEditionsByIdData = {
+export type UpdateEditionData = {
     body: Edition;
     path: {
         /**
@@ -1225,7 +1226,7 @@ export type PutApiEditionsByIdData = {
     url: '/api/editions/{id}';
 };
 
-export type PutApiEditionsByIdErrors = {
+export type UpdateEditionErrors = {
     404: ErrorBody;
     /**
      * An identifier repeats
@@ -1237,15 +1238,15 @@ export type PutApiEditionsByIdErrors = {
     422: ErrorBody;
 };
 
-export type PutApiEditionsByIdError = PutApiEditionsByIdErrors[keyof PutApiEditionsByIdErrors];
+export type UpdateEditionError = UpdateEditionErrors[keyof UpdateEditionErrors];
 
-export type PutApiEditionsByIdResponses = {
+export type UpdateEditionResponses = {
     200: EditionView;
 };
 
-export type PutApiEditionsByIdResponse = PutApiEditionsByIdResponses[keyof PutApiEditionsByIdResponses];
+export type UpdateEditionResponse = UpdateEditionResponses[keyof UpdateEditionResponses];
 
-export type PostApiEditionsByIdPartsData = {
+export type AddEditionPartData = {
     body: Part;
     path: {
         /**
@@ -1257,19 +1258,19 @@ export type PostApiEditionsByIdPartsData = {
     url: '/api/editions/{id}/parts';
 };
 
-export type PostApiEditionsByIdPartsErrors = {
+export type AddEditionPartErrors = {
     404: ErrorBody;
 };
 
-export type PostApiEditionsByIdPartsError = PostApiEditionsByIdPartsErrors[keyof PostApiEditionsByIdPartsErrors];
+export type AddEditionPartError = AddEditionPartErrors[keyof AddEditionPartErrors];
 
-export type PostApiEditionsByIdPartsResponses = {
+export type AddEditionPartResponses = {
     201: EditionView;
 };
 
-export type PostApiEditionsByIdPartsResponse = PostApiEditionsByIdPartsResponses[keyof PostApiEditionsByIdPartsResponses];
+export type AddEditionPartResponse = AddEditionPartResponses[keyof AddEditionPartResponses];
 
-export type DeleteApiEditionsByIdPartsByPartData = {
+export type RemoveEditionPartData = {
     body?: never;
     path: {
         /**
@@ -1285,7 +1286,7 @@ export type DeleteApiEditionsByIdPartsByPartData = {
     url: '/api/editions/{id}/parts/{part}';
 };
 
-export type DeleteApiEditionsByIdPartsByPartErrors = {
+export type RemoveEditionPartErrors = {
     404: ErrorBody;
     /**
      * An item carries the part
@@ -1293,15 +1294,15 @@ export type DeleteApiEditionsByIdPartsByPartErrors = {
     409: ErrorBody;
 };
 
-export type DeleteApiEditionsByIdPartsByPartError = DeleteApiEditionsByIdPartsByPartErrors[keyof DeleteApiEditionsByIdPartsByPartErrors];
+export type RemoveEditionPartError = RemoveEditionPartErrors[keyof RemoveEditionPartErrors];
 
-export type DeleteApiEditionsByIdPartsByPartResponses = {
+export type RemoveEditionPartResponses = {
     204: void;
 };
 
-export type DeleteApiEditionsByIdPartsByPartResponse = DeleteApiEditionsByIdPartsByPartResponses[keyof DeleteApiEditionsByIdPartsByPartResponses];
+export type RemoveEditionPartResponse = RemoveEditionPartResponses[keyof RemoveEditionPartResponses];
 
-export type GetApiIntakeData = {
+export type ListIntakeEntriesData = {
     body?: never;
     path?: never;
     query?: {
@@ -1313,48 +1314,48 @@ export type GetApiIntakeData = {
     url: '/api/intake';
 };
 
-export type GetApiIntakeResponses = {
+export type ListIntakeEntriesResponses = {
     200: Array<IntakeEntryView>;
 };
 
-export type GetApiIntakeResponse = GetApiIntakeResponses[keyof GetApiIntakeResponses];
+export type ListIntakeEntriesResponse = ListIntakeEntriesResponses[keyof ListIntakeEntriesResponses];
 
-export type PostApiIntakePhysicalData = {
+export type AddPhysicalEntryData = {
     body: PhysicalEntry;
     path?: never;
     query?: never;
     url: '/api/intake/physical';
 };
 
-export type PostApiIntakePhysicalErrors = {
+export type AddPhysicalEntryErrors = {
     /**
      * The ISBN is not valid
      */
     422: ErrorBody;
 };
 
-export type PostApiIntakePhysicalError = PostApiIntakePhysicalErrors[keyof PostApiIntakePhysicalErrors];
+export type AddPhysicalEntryError = AddPhysicalEntryErrors[keyof AddPhysicalEntryErrors];
 
-export type PostApiIntakePhysicalResponses = {
+export type AddPhysicalEntryResponses = {
     201: IntakeEntryView;
 };
 
-export type PostApiIntakePhysicalResponse = PostApiIntakePhysicalResponses[keyof PostApiIntakePhysicalResponses];
+export type AddPhysicalEntryResponse = AddPhysicalEntryResponses[keyof AddPhysicalEntryResponses];
 
-export type PostApiIntakeScanData = {
+export type ScanInboxData = {
     body?: never;
     path?: never;
     query?: never;
     url: '/api/intake/scan';
 };
 
-export type PostApiIntakeScanResponses = {
+export type ScanInboxResponses = {
     200: Scanned;
 };
 
-export type PostApiIntakeScanResponse = PostApiIntakeScanResponses[keyof PostApiIntakeScanResponses];
+export type ScanInboxResponse = ScanInboxResponses[keyof ScanInboxResponses];
 
-export type GetApiIntakeByIdData = {
+export type GetIntakeEntryData = {
     body?: never;
     path: {
         /**
@@ -1366,19 +1367,19 @@ export type GetApiIntakeByIdData = {
     url: '/api/intake/{id}';
 };
 
-export type GetApiIntakeByIdErrors = {
+export type GetIntakeEntryErrors = {
     404: ErrorBody;
 };
 
-export type GetApiIntakeByIdError = GetApiIntakeByIdErrors[keyof GetApiIntakeByIdErrors];
+export type GetIntakeEntryError = GetIntakeEntryErrors[keyof GetIntakeEntryErrors];
 
-export type GetApiIntakeByIdResponses = {
+export type GetIntakeEntryResponses = {
     200: IntakeEntryView;
 };
 
-export type GetApiIntakeByIdResponse = GetApiIntakeByIdResponses[keyof GetApiIntakeByIdResponses];
+export type GetIntakeEntryResponse = GetIntakeEntryResponses[keyof GetIntakeEntryResponses];
 
-export type PostApiIntakeByIdApplyData = {
+export type ApplyIntakeEntryData = {
     body?: never;
     path: {
         /**
@@ -1390,7 +1391,7 @@ export type PostApiIntakeByIdApplyData = {
     url: '/api/intake/{id}/apply';
 };
 
-export type PostApiIntakeByIdApplyErrors = {
+export type ApplyIntakeEntryErrors = {
     404: ErrorBody;
     /**
      * The entry is not identified or reviewed, or the file name is taken
@@ -1402,15 +1403,15 @@ export type PostApiIntakeByIdApplyErrors = {
     422: ErrorBody;
 };
 
-export type PostApiIntakeByIdApplyError = PostApiIntakeByIdApplyErrors[keyof PostApiIntakeByIdApplyErrors];
+export type ApplyIntakeEntryError = ApplyIntakeEntryErrors[keyof ApplyIntakeEntryErrors];
 
-export type PostApiIntakeByIdApplyResponses = {
+export type ApplyIntakeEntryResponses = {
     200: Applied;
 };
 
-export type PostApiIntakeByIdApplyResponse = PostApiIntakeByIdApplyResponses[keyof PostApiIntakeByIdApplyResponses];
+export type ApplyIntakeEntryResponse = ApplyIntakeEntryResponses[keyof ApplyIntakeEntryResponses];
 
-export type PutApiIntakeByIdDraftData = {
+export type UpdateIntakeDraftData = {
     body: Draft;
     path: {
         /**
@@ -1422,7 +1423,7 @@ export type PutApiIntakeByIdDraftData = {
     url: '/api/intake/{id}/draft';
 };
 
-export type PutApiIntakeByIdDraftErrors = {
+export type UpdateIntakeDraftErrors = {
     404: ErrorBody;
     /**
      * The entry is applied or rejected
@@ -1430,15 +1431,15 @@ export type PutApiIntakeByIdDraftErrors = {
     409: ErrorBody;
 };
 
-export type PutApiIntakeByIdDraftError = PutApiIntakeByIdDraftErrors[keyof PutApiIntakeByIdDraftErrors];
+export type UpdateIntakeDraftError = UpdateIntakeDraftErrors[keyof UpdateIntakeDraftErrors];
 
-export type PutApiIntakeByIdDraftResponses = {
+export type UpdateIntakeDraftResponses = {
     200: IntakeEntryView;
 };
 
-export type PutApiIntakeByIdDraftResponse = PutApiIntakeByIdDraftResponses[keyof PutApiIntakeByIdDraftResponses];
+export type UpdateIntakeDraftResponse = UpdateIntakeDraftResponses[keyof UpdateIntakeDraftResponses];
 
-export type PostApiIntakeByIdIdentifyData = {
+export type IdentifyIntakeEntryData = {
     body?: never;
     path: {
         /**
@@ -1450,7 +1451,7 @@ export type PostApiIntakeByIdIdentifyData = {
     url: '/api/intake/{id}/identify';
 };
 
-export type PostApiIntakeByIdIdentifyErrors = {
+export type IdentifyIntakeEntryErrors = {
     404: ErrorBody;
     /**
      * The entry is applied or rejected
@@ -1458,15 +1459,15 @@ export type PostApiIntakeByIdIdentifyErrors = {
     409: ErrorBody;
 };
 
-export type PostApiIntakeByIdIdentifyError = PostApiIntakeByIdIdentifyErrors[keyof PostApiIntakeByIdIdentifyErrors];
+export type IdentifyIntakeEntryError = IdentifyIntakeEntryErrors[keyof IdentifyIntakeEntryErrors];
 
-export type PostApiIntakeByIdIdentifyResponses = {
+export type IdentifyIntakeEntryResponses = {
     200: IntakeEntryView;
 };
 
-export type PostApiIntakeByIdIdentifyResponse = PostApiIntakeByIdIdentifyResponses[keyof PostApiIntakeByIdIdentifyResponses];
+export type IdentifyIntakeEntryResponse = IdentifyIntakeEntryResponses[keyof IdentifyIntakeEntryResponses];
 
-export type GetApiIntakeByIdPhotosByIndexData = {
+export type GetIntakePhotoData = {
     body?: never;
     path: {
         /**
@@ -1482,22 +1483,22 @@ export type GetApiIntakeByIdPhotosByIndexData = {
     url: '/api/intake/{id}/photos/{index}';
 };
 
-export type GetApiIntakeByIdPhotosByIndexErrors = {
+export type GetIntakePhotoErrors = {
     /**
      * The entry has no photo at the index
      */
     404: ErrorBody;
 };
 
-export type GetApiIntakeByIdPhotosByIndexError = GetApiIntakeByIdPhotosByIndexErrors[keyof GetApiIntakeByIdPhotosByIndexErrors];
+export type GetIntakePhotoError = GetIntakePhotoErrors[keyof GetIntakePhotoErrors];
 
-export type GetApiIntakeByIdPhotosByIndexResponses = {
+export type GetIntakePhotoResponses = {
     200: PhotoBytes;
 };
 
-export type GetApiIntakeByIdPhotosByIndexResponse = GetApiIntakeByIdPhotosByIndexResponses[keyof GetApiIntakeByIdPhotosByIndexResponses];
+export type GetIntakePhotoResponse = GetIntakePhotoResponses[keyof GetIntakePhotoResponses];
 
-export type PostApiIntakeByIdRejectData = {
+export type RejectIntakeEntryData = {
     body?: never;
     path: {
         /**
@@ -1509,7 +1510,7 @@ export type PostApiIntakeByIdRejectData = {
     url: '/api/intake/{id}/reject';
 };
 
-export type PostApiIntakeByIdRejectErrors = {
+export type RejectIntakeEntryErrors = {
     404: ErrorBody;
     /**
      * The entry is applied
@@ -1517,15 +1518,15 @@ export type PostApiIntakeByIdRejectErrors = {
     409: ErrorBody;
 };
 
-export type PostApiIntakeByIdRejectError = PostApiIntakeByIdRejectErrors[keyof PostApiIntakeByIdRejectErrors];
+export type RejectIntakeEntryError = RejectIntakeEntryErrors[keyof RejectIntakeEntryErrors];
 
-export type PostApiIntakeByIdRejectResponses = {
+export type RejectIntakeEntryResponses = {
     200: IntakeEntryView;
 };
 
-export type PostApiIntakeByIdRejectResponse = PostApiIntakeByIdRejectResponses[keyof PostApiIntakeByIdRejectResponses];
+export type RejectIntakeEntryResponse = RejectIntakeEntryResponses[keyof RejectIntakeEntryResponses];
 
-export type GetApiItemsData = {
+export type ListItemsData = {
     body?: never;
     path?: never;
     query?: {
@@ -1546,35 +1547,35 @@ export type GetApiItemsData = {
     url: '/api/items';
 };
 
-export type GetApiItemsResponses = {
+export type ListItemsResponses = {
     200: PageViewItemView;
 };
 
-export type GetApiItemsResponse = GetApiItemsResponses[keyof GetApiItemsResponses];
+export type ListItemsResponse = ListItemsResponses[keyof ListItemsResponses];
 
-export type PostApiItemsData = {
+export type CreateItemData = {
     body: ItemInput;
     path?: never;
     query?: never;
     url: '/api/items';
 };
 
-export type PostApiItemsErrors = {
+export type CreateItemErrors = {
     /**
      * A user field, the edition, the part, or the location is not valid
      */
     422: ErrorBody;
 };
 
-export type PostApiItemsError = PostApiItemsErrors[keyof PostApiItemsErrors];
+export type CreateItemError = CreateItemErrors[keyof CreateItemErrors];
 
-export type PostApiItemsResponses = {
+export type CreateItemResponses = {
     201: ItemView;
 };
 
-export type PostApiItemsResponse = PostApiItemsResponses[keyof PostApiItemsResponses];
+export type CreateItemResponse = CreateItemResponses[keyof CreateItemResponses];
 
-export type DeleteApiItemsByItemData = {
+export type DeleteItemData = {
     body?: never;
     path: {
         /**
@@ -1586,19 +1587,19 @@ export type DeleteApiItemsByItemData = {
     url: '/api/items/{item}';
 };
 
-export type DeleteApiItemsByItemErrors = {
+export type DeleteItemErrors = {
     404: ErrorBody;
 };
 
-export type DeleteApiItemsByItemError = DeleteApiItemsByItemErrors[keyof DeleteApiItemsByItemErrors];
+export type DeleteItemError = DeleteItemErrors[keyof DeleteItemErrors];
 
-export type DeleteApiItemsByItemResponses = {
+export type DeleteItemResponses = {
     204: void;
 };
 
-export type DeleteApiItemsByItemResponse = DeleteApiItemsByItemResponses[keyof DeleteApiItemsByItemResponses];
+export type DeleteItemResponse = DeleteItemResponses[keyof DeleteItemResponses];
 
-export type GetApiItemsByItemData = {
+export type GetItemData = {
     body?: never;
     path: {
         /**
@@ -1610,19 +1611,19 @@ export type GetApiItemsByItemData = {
     url: '/api/items/{item}';
 };
 
-export type GetApiItemsByItemErrors = {
+export type GetItemErrors = {
     404: ErrorBody;
 };
 
-export type GetApiItemsByItemError = GetApiItemsByItemErrors[keyof GetApiItemsByItemErrors];
+export type GetItemError = GetItemErrors[keyof GetItemErrors];
 
-export type GetApiItemsByItemResponses = {
+export type GetItemResponses = {
     200: ItemView;
 };
 
-export type GetApiItemsByItemResponse = GetApiItemsByItemResponses[keyof GetApiItemsByItemResponses];
+export type GetItemResponse = GetItemResponses[keyof GetItemResponses];
 
-export type PutApiItemsByItemData = {
+export type UpdateItemData = {
     body: ItemInput;
     path: {
         /**
@@ -1634,7 +1635,7 @@ export type PutApiItemsByItemData = {
     url: '/api/items/{item}';
 };
 
-export type PutApiItemsByItemErrors = {
+export type UpdateItemErrors = {
     404: ErrorBody;
     /**
      * A user field, the edition, the part, or the location is not valid
@@ -1642,15 +1643,15 @@ export type PutApiItemsByItemErrors = {
     422: ErrorBody;
 };
 
-export type PutApiItemsByItemError = PutApiItemsByItemErrors[keyof PutApiItemsByItemErrors];
+export type UpdateItemError = UpdateItemErrors[keyof UpdateItemErrors];
 
-export type PutApiItemsByItemResponses = {
+export type UpdateItemResponses = {
     200: ItemView;
 };
 
-export type PutApiItemsByItemResponse = PutApiItemsByItemResponses[keyof PutApiItemsByItemResponses];
+export type UpdateItemResponse = UpdateItemResponses[keyof UpdateItemResponses];
 
-export type PostApiItemsByItemLoansData = {
+export type LendItemData = {
     body: LendRequest;
     path: {
         /**
@@ -1662,7 +1663,7 @@ export type PostApiItemsByItemLoansData = {
     url: '/api/items/{item}/loans';
 };
 
-export type PostApiItemsByItemLoansErrors = {
+export type LendItemErrors = {
     404: ErrorBody;
     /**
      * The item is on loan
@@ -1670,15 +1671,15 @@ export type PostApiItemsByItemLoansErrors = {
     409: ErrorBody;
 };
 
-export type PostApiItemsByItemLoansError = PostApiItemsByItemLoansErrors[keyof PostApiItemsByItemLoansErrors];
+export type LendItemError = LendItemErrors[keyof LendItemErrors];
 
-export type PostApiItemsByItemLoansResponses = {
+export type LendItemResponses = {
     201: ItemView;
 };
 
-export type PostApiItemsByItemLoansResponse = PostApiItemsByItemLoansResponses[keyof PostApiItemsByItemLoansResponses];
+export type LendItemResponse = LendItemResponses[keyof LendItemResponses];
 
-export type GetApiItemsByItemProgressData = {
+export type ListItemProgressData = {
     body?: never;
     path: {
         /**
@@ -1690,22 +1691,22 @@ export type GetApiItemsByItemProgressData = {
     url: '/api/items/{item}/progress';
 };
 
-export type GetApiItemsByItemProgressErrors = {
+export type ListItemProgressErrors = {
     /**
      * No file item has the ID
      */
     404: ErrorBody;
 };
 
-export type GetApiItemsByItemProgressError = GetApiItemsByItemProgressErrors[keyof GetApiItemsByItemProgressErrors];
+export type ListItemProgressError = ListItemProgressErrors[keyof ListItemProgressErrors];
 
-export type GetApiItemsByItemProgressResponses = {
+export type ListItemProgressResponses = {
     200: Array<ReadingProgress>;
 };
 
-export type GetApiItemsByItemProgressResponse = GetApiItemsByItemProgressResponses[keyof GetApiItemsByItemProgressResponses];
+export type ListItemProgressResponse = ListItemProgressResponses[keyof ListItemProgressResponses];
 
-export type PostApiLoansByIdReturnData = {
+export type ReturnLoanData = {
     body: ReturnRequest;
     path: {
         /**
@@ -1717,7 +1718,7 @@ export type PostApiLoansByIdReturnData = {
     url: '/api/loans/{id}/return';
 };
 
-export type PostApiLoansByIdReturnErrors = {
+export type ReturnLoanErrors = {
     /**
      * No open loan has the id
      */
@@ -1728,35 +1729,35 @@ export type PostApiLoansByIdReturnErrors = {
     422: ErrorBody;
 };
 
-export type PostApiLoansByIdReturnError = PostApiLoansByIdReturnErrors[keyof PostApiLoansByIdReturnErrors];
+export type ReturnLoanError = ReturnLoanErrors[keyof ReturnLoanErrors];
 
-export type PostApiLoansByIdReturnResponses = {
+export type ReturnLoanResponses = {
     200: LoanView;
 };
 
-export type PostApiLoansByIdReturnResponse = PostApiLoansByIdReturnResponses[keyof PostApiLoansByIdReturnResponses];
+export type ReturnLoanResponse = ReturnLoanResponses[keyof ReturnLoanResponses];
 
-export type GetApiLocationsData = {
+export type ListLocationsData = {
     body?: never;
     path?: never;
     query?: never;
     url: '/api/locations';
 };
 
-export type GetApiLocationsResponses = {
+export type ListLocationsResponses = {
     200: Array<LocationView>;
 };
 
-export type GetApiLocationsResponse = GetApiLocationsResponses[keyof GetApiLocationsResponses];
+export type ListLocationsResponse = ListLocationsResponses[keyof ListLocationsResponses];
 
-export type PostApiLocationsData = {
+export type CreateLocationData = {
     body: Location;
     path?: never;
     query?: never;
     url: '/api/locations';
 };
 
-export type PostApiLocationsErrors = {
+export type CreateLocationErrors = {
     /**
      * The parent has a location of the name
      */
@@ -1767,15 +1768,15 @@ export type PostApiLocationsErrors = {
     422: ErrorBody;
 };
 
-export type PostApiLocationsError = PostApiLocationsErrors[keyof PostApiLocationsErrors];
+export type CreateLocationError = CreateLocationErrors[keyof CreateLocationErrors];
 
-export type PostApiLocationsResponses = {
+export type CreateLocationResponses = {
     201: LocationView;
 };
 
-export type PostApiLocationsResponse = PostApiLocationsResponses[keyof PostApiLocationsResponses];
+export type CreateLocationResponse = CreateLocationResponses[keyof CreateLocationResponses];
 
-export type DeleteApiLocationsByIdData = {
+export type DeleteLocationData = {
     body?: never;
     path: {
         /**
@@ -1787,7 +1788,7 @@ export type DeleteApiLocationsByIdData = {
     url: '/api/locations/{id}';
 };
 
-export type DeleteApiLocationsByIdErrors = {
+export type DeleteLocationErrors = {
     404: ErrorBody;
     /**
      * The location holds items or locations
@@ -1795,15 +1796,15 @@ export type DeleteApiLocationsByIdErrors = {
     409: ErrorBody;
 };
 
-export type DeleteApiLocationsByIdError = DeleteApiLocationsByIdErrors[keyof DeleteApiLocationsByIdErrors];
+export type DeleteLocationError = DeleteLocationErrors[keyof DeleteLocationErrors];
 
-export type DeleteApiLocationsByIdResponses = {
+export type DeleteLocationResponses = {
     204: void;
 };
 
-export type DeleteApiLocationsByIdResponse = DeleteApiLocationsByIdResponses[keyof DeleteApiLocationsByIdResponses];
+export type DeleteLocationResponse = DeleteLocationResponses[keyof DeleteLocationResponses];
 
-export type GetApiLocationsByIdData = {
+export type GetLocationData = {
     body?: never;
     path: {
         /**
@@ -1815,19 +1816,19 @@ export type GetApiLocationsByIdData = {
     url: '/api/locations/{id}';
 };
 
-export type GetApiLocationsByIdErrors = {
+export type GetLocationErrors = {
     404: ErrorBody;
 };
 
-export type GetApiLocationsByIdError = GetApiLocationsByIdErrors[keyof GetApiLocationsByIdErrors];
+export type GetLocationError = GetLocationErrors[keyof GetLocationErrors];
 
-export type GetApiLocationsByIdResponses = {
+export type GetLocationResponses = {
     200: LocationView;
 };
 
-export type GetApiLocationsByIdResponse = GetApiLocationsByIdResponses[keyof GetApiLocationsByIdResponses];
+export type GetLocationResponse = GetLocationResponses[keyof GetLocationResponses];
 
-export type PutApiLocationsByIdData = {
+export type UpdateLocationData = {
     body: Location;
     path: {
         /**
@@ -1839,7 +1840,7 @@ export type PutApiLocationsByIdData = {
     url: '/api/locations/{id}';
 };
 
-export type PutApiLocationsByIdErrors = {
+export type UpdateLocationErrors = {
     404: ErrorBody;
     /**
      * The parent has a location of the name
@@ -1851,15 +1852,15 @@ export type PutApiLocationsByIdErrors = {
     422: ErrorBody;
 };
 
-export type PutApiLocationsByIdError = PutApiLocationsByIdErrors[keyof PutApiLocationsByIdErrors];
+export type UpdateLocationError = UpdateLocationErrors[keyof UpdateLocationErrors];
 
-export type PutApiLocationsByIdResponses = {
+export type UpdateLocationResponses = {
     200: LocationView;
 };
 
-export type PutApiLocationsByIdResponse = PutApiLocationsByIdResponses[keyof PutApiLocationsByIdResponses];
+export type UpdateLocationResponse = UpdateLocationResponses[keyof UpdateLocationResponses];
 
-export type GetApiOwnedData = {
+export type ListOwnedData = {
     body?: never;
     path?: never;
     query?: {
@@ -1871,13 +1872,13 @@ export type GetApiOwnedData = {
     url: '/api/owned';
 };
 
-export type GetApiOwnedResponses = {
+export type ListOwnedResponses = {
     200: OwnedPage;
 };
 
-export type GetApiOwnedResponse = GetApiOwnedResponses[keyof GetApiOwnedResponses];
+export type ListOwnedResponse = ListOwnedResponses[keyof ListOwnedResponses];
 
-export type GetApiSearchData = {
+export type SearchWorksData = {
     body?: never;
     path?: never;
     query: {
@@ -1893,52 +1894,52 @@ export type GetApiSearchData = {
     url: '/api/search';
 };
 
-export type GetApiSearchResponses = {
+export type SearchWorksResponses = {
     200: Array<SearchHit>;
 };
 
-export type GetApiSearchResponse = GetApiSearchResponses[keyof GetApiSearchResponses];
+export type SearchWorksResponse = SearchWorksResponses[keyof SearchWorksResponses];
 
-export type GetApiSettingsFieldsData = {
+export type ListFieldSettingsData = {
     body?: never;
     path?: never;
     query?: never;
     url: '/api/settings/fields';
 };
 
-export type GetApiSettingsFieldsResponses = {
+export type ListFieldSettingsResponses = {
     200: Array<FieldEntry>;
 };
 
-export type GetApiSettingsFieldsResponse = GetApiSettingsFieldsResponses[keyof GetApiSettingsFieldsResponses];
+export type ListFieldSettingsResponse = ListFieldSettingsResponses[keyof ListFieldSettingsResponses];
 
-export type GetApiSettingsFormsData = {
+export type GetFormSettingsData = {
     body?: never;
     path?: never;
     query?: never;
     url: '/api/settings/forms';
 };
 
-export type GetApiSettingsFormsResponses = {
+export type GetFormSettingsResponses = {
     200: FormsEntry;
 };
 
-export type GetApiSettingsFormsResponse = GetApiSettingsFormsResponses[keyof GetApiSettingsFormsResponses];
+export type GetFormSettingsResponse = GetFormSettingsResponses[keyof GetFormSettingsResponses];
 
-export type GetApiSettingsGenresData = {
+export type GetGenreSettingsData = {
     body?: never;
     path?: never;
     query?: never;
     url: '/api/settings/genres';
 };
 
-export type GetApiSettingsGenresResponses = {
+export type GetGenreSettingsResponses = {
     200: GenresEntry;
 };
 
-export type GetApiSettingsGenresResponse = GetApiSettingsGenresResponses[keyof GetApiSettingsGenresResponses];
+export type GetGenreSettingsResponse = GetGenreSettingsResponses[keyof GetGenreSettingsResponses];
 
-export type GetApiWorksData = {
+export type ListWorksData = {
     body?: never;
     path?: never;
     query?: {
@@ -1959,35 +1960,35 @@ export type GetApiWorksData = {
     url: '/api/works';
 };
 
-export type GetApiWorksResponses = {
+export type ListWorksResponses = {
     200: PageViewWorkView;
 };
 
-export type GetApiWorksResponse = GetApiWorksResponses[keyof GetApiWorksResponses];
+export type ListWorksResponse = ListWorksResponses[keyof ListWorksResponses];
 
-export type PostApiWorksData = {
+export type CreateWorkData = {
     body: Work;
     path?: never;
     query?: never;
     url: '/api/works';
 };
 
-export type PostApiWorksErrors = {
+export type CreateWorkErrors = {
     /**
      * A role, form, user field, contributor, or related work is not valid
      */
     422: ErrorBody;
 };
 
-export type PostApiWorksError = PostApiWorksErrors[keyof PostApiWorksErrors];
+export type CreateWorkError = CreateWorkErrors[keyof CreateWorkErrors];
 
-export type PostApiWorksResponses = {
+export type CreateWorkResponses = {
     201: WorkView;
 };
 
-export type PostApiWorksResponse = PostApiWorksResponses[keyof PostApiWorksResponses];
+export type CreateWorkResponse = CreateWorkResponses[keyof CreateWorkResponses];
 
-export type DeleteApiWorksByIdData = {
+export type DeleteWorkData = {
     body?: never;
     path: {
         /**
@@ -1999,7 +2000,7 @@ export type DeleteApiWorksByIdData = {
     url: '/api/works/{id}';
 };
 
-export type DeleteApiWorksByIdErrors = {
+export type DeleteWorkErrors = {
     404: ErrorBody;
     /**
      * The work has editions or another work relates to it
@@ -2007,15 +2008,15 @@ export type DeleteApiWorksByIdErrors = {
     409: ErrorBody;
 };
 
-export type DeleteApiWorksByIdError = DeleteApiWorksByIdErrors[keyof DeleteApiWorksByIdErrors];
+export type DeleteWorkError = DeleteWorkErrors[keyof DeleteWorkErrors];
 
-export type DeleteApiWorksByIdResponses = {
+export type DeleteWorkResponses = {
     204: void;
 };
 
-export type DeleteApiWorksByIdResponse = DeleteApiWorksByIdResponses[keyof DeleteApiWorksByIdResponses];
+export type DeleteWorkResponse = DeleteWorkResponses[keyof DeleteWorkResponses];
 
-export type GetApiWorksByIdData = {
+export type GetWorkData = {
     body?: never;
     path: {
         /**
@@ -2027,19 +2028,19 @@ export type GetApiWorksByIdData = {
     url: '/api/works/{id}';
 };
 
-export type GetApiWorksByIdErrors = {
+export type GetWorkErrors = {
     404: ErrorBody;
 };
 
-export type GetApiWorksByIdError = GetApiWorksByIdErrors[keyof GetApiWorksByIdErrors];
+export type GetWorkError = GetWorkErrors[keyof GetWorkErrors];
 
-export type GetApiWorksByIdResponses = {
+export type GetWorkResponses = {
     200: WorkView;
 };
 
-export type GetApiWorksByIdResponse = GetApiWorksByIdResponses[keyof GetApiWorksByIdResponses];
+export type GetWorkResponse = GetWorkResponses[keyof GetWorkResponses];
 
-export type PutApiWorksByIdData = {
+export type UpdateWorkData = {
     body: Work;
     path: {
         /**
@@ -2051,7 +2052,7 @@ export type PutApiWorksByIdData = {
     url: '/api/works/{id}';
 };
 
-export type PutApiWorksByIdErrors = {
+export type UpdateWorkErrors = {
     404: ErrorBody;
     /**
      * A role, form, user field, contributor, or related work is not valid
@@ -2059,15 +2060,15 @@ export type PutApiWorksByIdErrors = {
     422: ErrorBody;
 };
 
-export type PutApiWorksByIdError = PutApiWorksByIdErrors[keyof PutApiWorksByIdErrors];
+export type UpdateWorkError = UpdateWorkErrors[keyof UpdateWorkErrors];
 
-export type PutApiWorksByIdResponses = {
+export type UpdateWorkResponses = {
     200: WorkView;
 };
 
-export type PutApiWorksByIdResponse = PutApiWorksByIdResponses[keyof PutApiWorksByIdResponses];
+export type UpdateWorkResponse = UpdateWorkResponses[keyof UpdateWorkResponses];
 
-export type PutApiWorksByIdSubjectsData = {
+export type SetWorkSubjectsData = {
     body: ManualSubjects;
     path: {
         /**
@@ -2079,7 +2080,7 @@ export type PutApiWorksByIdSubjectsData = {
     url: '/api/works/{id}/subjects';
 };
 
-export type PutApiWorksByIdSubjectsErrors = {
+export type SetWorkSubjectsErrors = {
     404: ErrorBody;
     /**
      * A key is not a configured subject
@@ -2087,10 +2088,10 @@ export type PutApiWorksByIdSubjectsErrors = {
     422: ErrorBody;
 };
 
-export type PutApiWorksByIdSubjectsError = PutApiWorksByIdSubjectsErrors[keyof PutApiWorksByIdSubjectsErrors];
+export type SetWorkSubjectsError = SetWorkSubjectsErrors[keyof SetWorkSubjectsErrors];
 
-export type PutApiWorksByIdSubjectsResponses = {
+export type SetWorkSubjectsResponses = {
     200: WorkView;
 };
 
-export type PutApiWorksByIdSubjectsResponse = PutApiWorksByIdSubjectsResponses[keyof PutApiWorksByIdSubjectsResponses];
+export type SetWorkSubjectsResponse = SetWorkSubjectsResponses[keyof SetWorkSubjectsResponses];

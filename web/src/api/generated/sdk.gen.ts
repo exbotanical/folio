@@ -2,7 +2,7 @@
 
 import { type Client, type ClientMeta, formDataBodySerializer, type Options as Options2, type RequestResult, type TDataShape } from './client';
 import { client } from './client.gen';
-import type { DeleteApiAgentsByIdData, DeleteApiAgentsByIdErrors, DeleteApiAgentsByIdLinksByOtherData, DeleteApiAgentsByIdLinksByOtherErrors, DeleteApiAgentsByIdLinksByOtherResponses, DeleteApiAgentsByIdResponses, DeleteApiEditionsByIdData, DeleteApiEditionsByIdErrors, DeleteApiEditionsByIdPartsByPartData, DeleteApiEditionsByIdPartsByPartErrors, DeleteApiEditionsByIdPartsByPartResponses, DeleteApiEditionsByIdResponses, DeleteApiItemsByItemData, DeleteApiItemsByItemErrors, DeleteApiItemsByItemResponses, DeleteApiLocationsByIdData, DeleteApiLocationsByIdErrors, DeleteApiLocationsByIdResponses, DeleteApiWorksByIdData, DeleteApiWorksByIdErrors, DeleteApiWorksByIdResponses, GetApiAgentsByIdData, GetApiAgentsByIdErrors, GetApiAgentsByIdResponses, GetApiAgentsData, GetApiAgentsResponses, GetApiCopyFieldsData, GetApiCopyFieldsResponses, GetApiEditionsByIdData, GetApiEditionsByIdErrors, GetApiEditionsByIdResponses, GetApiEditionsData, GetApiEditionsResponses, GetApiIntakeByIdData, GetApiIntakeByIdErrors, GetApiIntakeByIdPhotosByIndexData, GetApiIntakeByIdPhotosByIndexErrors, GetApiIntakeByIdPhotosByIndexResponses, GetApiIntakeByIdResponses, GetApiIntakeData, GetApiIntakeResponses, GetApiItemsByItemData, GetApiItemsByItemErrors, GetApiItemsByItemProgressData, GetApiItemsByItemProgressErrors, GetApiItemsByItemProgressResponses, GetApiItemsByItemResponses, GetApiItemsData, GetApiItemsResponses, GetApiLocationsByIdData, GetApiLocationsByIdErrors, GetApiLocationsByIdResponses, GetApiLocationsData, GetApiLocationsResponses, GetApiOwnedData, GetApiOwnedResponses, GetApiSearchData, GetApiSearchResponses, GetApiSettingsFieldsData, GetApiSettingsFieldsResponses, GetApiSettingsFormsData, GetApiSettingsFormsResponses, GetApiSettingsGenresData, GetApiSettingsGenresResponses, GetApiWorksByIdData, GetApiWorksByIdErrors, GetApiWorksByIdResponses, GetApiWorksData, GetApiWorksResponses, PostApiAgentsData, PostApiAgentsErrors, PostApiAgentsResponses, PostApiCapturesData, PostApiCapturesErrors, PostApiCapturesResponses, PostApiEditionsByIdPartsData, PostApiEditionsByIdPartsErrors, PostApiEditionsByIdPartsResponses, PostApiEditionsData, PostApiEditionsErrors, PostApiEditionsResponses, PostApiIntakeByIdApplyData, PostApiIntakeByIdApplyErrors, PostApiIntakeByIdApplyResponses, PostApiIntakeByIdIdentifyData, PostApiIntakeByIdIdentifyErrors, PostApiIntakeByIdIdentifyResponses, PostApiIntakeByIdRejectData, PostApiIntakeByIdRejectErrors, PostApiIntakeByIdRejectResponses, PostApiIntakePhysicalData, PostApiIntakePhysicalErrors, PostApiIntakePhysicalResponses, PostApiIntakeScanData, PostApiIntakeScanResponses, PostApiItemsByItemLoansData, PostApiItemsByItemLoansErrors, PostApiItemsByItemLoansResponses, PostApiItemsData, PostApiItemsErrors, PostApiItemsResponses, PostApiLoansByIdReturnData, PostApiLoansByIdReturnErrors, PostApiLoansByIdReturnResponses, PostApiLocationsData, PostApiLocationsErrors, PostApiLocationsResponses, PostApiWorksData, PostApiWorksErrors, PostApiWorksResponses, PutApiAgentsByIdData, PutApiAgentsByIdErrors, PutApiAgentsByIdLinksByOtherData, PutApiAgentsByIdLinksByOtherErrors, PutApiAgentsByIdLinksByOtherResponses, PutApiAgentsByIdResponses, PutApiEditionsByIdData, PutApiEditionsByIdErrors, PutApiEditionsByIdResponses, PutApiIntakeByIdDraftData, PutApiIntakeByIdDraftErrors, PutApiIntakeByIdDraftResponses, PutApiItemsByItemData, PutApiItemsByItemErrors, PutApiItemsByItemResponses, PutApiLocationsByIdData, PutApiLocationsByIdErrors, PutApiLocationsByIdResponses, PutApiWorksByIdData, PutApiWorksByIdErrors, PutApiWorksByIdResponses, PutApiWorksByIdSubjectsData, PutApiWorksByIdSubjectsErrors, PutApiWorksByIdSubjectsResponses } from './types.gen';
+import type { AddEditionPartData, AddEditionPartErrors, AddEditionPartResponses, AddPhysicalEntryData, AddPhysicalEntryErrors, AddPhysicalEntryResponses, ApplyIntakeEntryData, ApplyIntakeEntryErrors, ApplyIntakeEntryResponses, CreateAgentData, CreateAgentErrors, CreateAgentResponses, CreateCaptureData, CreateCaptureErrors, CreateCaptureResponses, CreateEditionData, CreateEditionErrors, CreateEditionResponses, CreateItemData, CreateItemErrors, CreateItemResponses, CreateLocationData, CreateLocationErrors, CreateLocationResponses, CreateWorkData, CreateWorkErrors, CreateWorkResponses, DeleteAgentData, DeleteAgentErrors, DeleteAgentResponses, DeleteEditionData, DeleteEditionErrors, DeleteEditionResponses, DeleteItemData, DeleteItemErrors, DeleteItemResponses, DeleteLocationData, DeleteLocationErrors, DeleteLocationResponses, DeleteWorkData, DeleteWorkErrors, DeleteWorkResponses, GetAgentData, GetAgentErrors, GetAgentResponses, GetEditionData, GetEditionErrors, GetEditionResponses, GetFormSettingsData, GetFormSettingsResponses, GetGenreSettingsData, GetGenreSettingsResponses, GetIntakeEntryData, GetIntakeEntryErrors, GetIntakeEntryResponses, GetIntakePhotoData, GetIntakePhotoErrors, GetIntakePhotoResponses, GetItemData, GetItemErrors, GetItemResponses, GetLocationData, GetLocationErrors, GetLocationResponses, GetWorkData, GetWorkErrors, GetWorkResponses, IdentifyIntakeEntryData, IdentifyIntakeEntryErrors, IdentifyIntakeEntryResponses, LendItemData, LendItemErrors, LendItemResponses, LinkAgentsData, LinkAgentsErrors, LinkAgentsResponses, ListAgentsData, ListAgentsResponses, ListCopyFieldsData, ListCopyFieldsResponses, ListEditionsData, ListEditionsResponses, ListFieldSettingsData, ListFieldSettingsResponses, ListIntakeEntriesData, ListIntakeEntriesResponses, ListItemProgressData, ListItemProgressErrors, ListItemProgressResponses, ListItemsData, ListItemsResponses, ListLocationsData, ListLocationsResponses, ListOwnedData, ListOwnedResponses, ListWorksData, ListWorksResponses, RejectIntakeEntryData, RejectIntakeEntryErrors, RejectIntakeEntryResponses, RemoveEditionPartData, RemoveEditionPartErrors, RemoveEditionPartResponses, ReturnLoanData, ReturnLoanErrors, ReturnLoanResponses, ScanInboxData, ScanInboxResponses, SearchWorksData, SearchWorksResponses, SetWorkSubjectsData, SetWorkSubjectsErrors, SetWorkSubjectsResponses, UnlinkAgentsData, UnlinkAgentsErrors, UnlinkAgentsResponses, UpdateAgentData, UpdateAgentErrors, UpdateAgentResponses, UpdateEditionData, UpdateEditionErrors, UpdateEditionResponses, UpdateIntakeDraftData, UpdateIntakeDraftErrors, UpdateIntakeDraftResponses, UpdateItemData, UpdateItemErrors, UpdateItemResponses, UpdateLocationData, UpdateLocationErrors, UpdateLocationResponses, UpdateWorkData, UpdateWorkErrors, UpdateWorkResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -22,12 +22,12 @@ export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends 
  * Lists the agents in order of sort name. A query lists the contributors of the works whose
  * contributors' names it matches.
  */
-export const getAgents = <ThrowOnError extends boolean = false>(options?: Options<GetApiAgentsData, ThrowOnError>): RequestResult<GetApiAgentsResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetApiAgentsResponses, unknown, ThrowOnError>({ url: '/api/agents', ...options });
+export const listAgents = <ThrowOnError extends boolean = false>(options?: Options<ListAgentsData, ThrowOnError>): RequestResult<ListAgentsResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListAgentsResponses, unknown, ThrowOnError>({ url: '/api/agents', ...options });
 
 /**
  * Stores an agent with its aliases.
  */
-export const postAgents = <ThrowOnError extends boolean = false>(options: Options<PostApiAgentsData, ThrowOnError>): RequestResult<PostApiAgentsResponses, PostApiAgentsErrors, ThrowOnError> => (options.client ?? client).post<PostApiAgentsResponses, PostApiAgentsErrors, ThrowOnError>({
+export const createAgent = <ThrowOnError extends boolean = false>(options: Options<CreateAgentData, ThrowOnError>): RequestResult<CreateAgentResponses, CreateAgentErrors, ThrowOnError> => (options.client ?? client).post<CreateAgentResponses, CreateAgentErrors, ThrowOnError>({
     url: '/api/agents',
     ...options,
     headers: {
@@ -39,14 +39,14 @@ export const postAgents = <ThrowOnError extends boolean = false>(options: Option
 /**
  * Deletes an agent that no work or edition names, with its aliases and links.
  */
-export const deleteAgentsById = <ThrowOnError extends boolean = false>(options: Options<DeleteApiAgentsByIdData, ThrowOnError>): RequestResult<DeleteApiAgentsByIdResponses, DeleteApiAgentsByIdErrors, ThrowOnError> => (options.client ?? client).delete<DeleteApiAgentsByIdResponses, DeleteApiAgentsByIdErrors, ThrowOnError>({ url: '/api/agents/{id}', ...options });
+export const deleteAgent = <ThrowOnError extends boolean = false>(options: Options<DeleteAgentData, ThrowOnError>): RequestResult<DeleteAgentResponses, DeleteAgentErrors, ThrowOnError> => (options.client ?? client).delete<DeleteAgentResponses, DeleteAgentErrors, ThrowOnError>({ url: '/api/agents/{id}', ...options });
 
-export const getAgentsById = <ThrowOnError extends boolean = false>(options: Options<GetApiAgentsByIdData, ThrowOnError>): RequestResult<GetApiAgentsByIdResponses, GetApiAgentsByIdErrors, ThrowOnError> => (options.client ?? client).get<GetApiAgentsByIdResponses, GetApiAgentsByIdErrors, ThrowOnError>({ url: '/api/agents/{id}', ...options });
+export const getAgent = <ThrowOnError extends boolean = false>(options: Options<GetAgentData, ThrowOnError>): RequestResult<GetAgentResponses, GetAgentErrors, ThrowOnError> => (options.client ?? client).get<GetAgentResponses, GetAgentErrors, ThrowOnError>({ url: '/api/agents/{id}', ...options });
 
 /**
  * Replaces an agent's names, identifiers, and aliases.
  */
-export const putAgentsById = <ThrowOnError extends boolean = false>(options: Options<PutApiAgentsByIdData, ThrowOnError>): RequestResult<PutApiAgentsByIdResponses, PutApiAgentsByIdErrors, ThrowOnError> => (options.client ?? client).put<PutApiAgentsByIdResponses, PutApiAgentsByIdErrors, ThrowOnError>({
+export const updateAgent = <ThrowOnError extends boolean = false>(options: Options<UpdateAgentData, ThrowOnError>): RequestResult<UpdateAgentResponses, UpdateAgentErrors, ThrowOnError> => (options.client ?? client).put<UpdateAgentResponses, UpdateAgentErrors, ThrowOnError>({
     url: '/api/agents/{id}',
     ...options,
     headers: {
@@ -58,19 +58,19 @@ export const putAgentsById = <ThrowOnError extends boolean = false>(options: Opt
 /**
  * Removes the link between two agents.
  */
-export const deleteAgentsByIdLinksByOther = <ThrowOnError extends boolean = false>(options: Options<DeleteApiAgentsByIdLinksByOtherData, ThrowOnError>): RequestResult<DeleteApiAgentsByIdLinksByOtherResponses, DeleteApiAgentsByIdLinksByOtherErrors, ThrowOnError> => (options.client ?? client).delete<DeleteApiAgentsByIdLinksByOtherResponses, DeleteApiAgentsByIdLinksByOtherErrors, ThrowOnError>({ url: '/api/agents/{id}/links/{other}', ...options });
+export const unlinkAgents = <ThrowOnError extends boolean = false>(options: Options<UnlinkAgentsData, ThrowOnError>): RequestResult<UnlinkAgentsResponses, UnlinkAgentsErrors, ThrowOnError> => (options.client ?? client).delete<UnlinkAgentsResponses, UnlinkAgentsErrors, ThrowOnError>({ url: '/api/agents/{id}/links/{other}', ...options });
 
 /**
  * Records that two agents are identities of one person.
  */
-export const putAgentsByIdLinksByOther = <ThrowOnError extends boolean = false>(options: Options<PutApiAgentsByIdLinksByOtherData, ThrowOnError>): RequestResult<PutApiAgentsByIdLinksByOtherResponses, PutApiAgentsByIdLinksByOtherErrors, ThrowOnError> => (options.client ?? client).put<PutApiAgentsByIdLinksByOtherResponses, PutApiAgentsByIdLinksByOtherErrors, ThrowOnError>({ url: '/api/agents/{id}/links/{other}', ...options });
+export const linkAgents = <ThrowOnError extends boolean = false>(options: Options<LinkAgentsData, ThrowOnError>): RequestResult<LinkAgentsResponses, LinkAgentsErrors, ThrowOnError> => (options.client ?? client).put<LinkAgentsResponses, LinkAgentsErrors, ThrowOnError>({ url: '/api/agents/{id}/links/{other}', ...options });
 
 /**
  * Records a capture from the phone app and starts its identification, which the response
  * does not wait for. An upload whose UUID is already stored returns the same acknowledgement,
  * records nothing, and retries the identification of a capture that is still pending.
  */
-export const postCaptures = <ThrowOnError extends boolean = false>(options: Options<PostApiCapturesData, ThrowOnError>): RequestResult<PostApiCapturesResponses, PostApiCapturesErrors, ThrowOnError> => (options.client ?? client).post<PostApiCapturesResponses, PostApiCapturesErrors, ThrowOnError>({
+export const createCapture = <ThrowOnError extends boolean = false>(options: Options<CreateCaptureData, ThrowOnError>): RequestResult<CreateCaptureResponses, CreateCaptureErrors, ThrowOnError> => (options.client ?? client).post<CreateCaptureResponses, CreateCaptureErrors, ThrowOnError>({
     ...formDataBodySerializer,
     url: '/api/captures',
     ...options,
@@ -84,17 +84,17 @@ export const postCaptures = <ThrowOnError extends boolean = false>(options: Opti
  * Lists the enabled fields of a physical copy, which the capture form renders: those that
  * apply to every item and those that apply to physical items only.
  */
-export const getCopyFields = <ThrowOnError extends boolean = false>(options?: Options<GetApiCopyFieldsData, ThrowOnError>): RequestResult<GetApiCopyFieldsResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetApiCopyFieldsResponses, unknown, ThrowOnError>({ url: '/api/copy-fields', ...options });
+export const listCopyFields = <ThrowOnError extends boolean = false>(options?: Options<ListCopyFieldsData, ThrowOnError>): RequestResult<ListCopyFieldsResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListCopyFieldsResponses, unknown, ThrowOnError>({ url: '/api/copy-fields', ...options });
 
 /**
  * Lists the editions in order of title, without the title's non-filing characters.
  */
-export const getEditions = <ThrowOnError extends boolean = false>(options?: Options<GetApiEditionsData, ThrowOnError>): RequestResult<GetApiEditionsResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetApiEditionsResponses, unknown, ThrowOnError>({ url: '/api/editions', ...options });
+export const listEditions = <ThrowOnError extends boolean = false>(options?: Options<ListEditionsData, ThrowOnError>): RequestResult<ListEditionsResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListEditionsResponses, unknown, ThrowOnError>({ url: '/api/editions', ...options });
 
 /**
  * Stores an edition of a work. Its contributions have every role but the work's.
  */
-export const postEditions = <ThrowOnError extends boolean = false>(options: Options<PostApiEditionsData, ThrowOnError>): RequestResult<PostApiEditionsResponses, PostApiEditionsErrors, ThrowOnError> => (options.client ?? client).post<PostApiEditionsResponses, PostApiEditionsErrors, ThrowOnError>({
+export const createEdition = <ThrowOnError extends boolean = false>(options: Options<CreateEditionData, ThrowOnError>): RequestResult<CreateEditionResponses, CreateEditionErrors, ThrowOnError> => (options.client ?? client).post<CreateEditionResponses, CreateEditionErrors, ThrowOnError>({
     url: '/api/editions',
     ...options,
     headers: {
@@ -106,15 +106,15 @@ export const postEditions = <ThrowOnError extends boolean = false>(options: Opti
 /**
  * Deletes an edition that no item carries, with its parts.
  */
-export const deleteEditionsById = <ThrowOnError extends boolean = false>(options: Options<DeleteApiEditionsByIdData, ThrowOnError>): RequestResult<DeleteApiEditionsByIdResponses, DeleteApiEditionsByIdErrors, ThrowOnError> => (options.client ?? client).delete<DeleteApiEditionsByIdResponses, DeleteApiEditionsByIdErrors, ThrowOnError>({ url: '/api/editions/{id}', ...options });
+export const deleteEdition = <ThrowOnError extends boolean = false>(options: Options<DeleteEditionData, ThrowOnError>): RequestResult<DeleteEditionResponses, DeleteEditionErrors, ThrowOnError> => (options.client ?? client).delete<DeleteEditionResponses, DeleteEditionErrors, ThrowOnError>({ url: '/api/editions/{id}', ...options });
 
-export const getEditionsById = <ThrowOnError extends boolean = false>(options: Options<GetApiEditionsByIdData, ThrowOnError>): RequestResult<GetApiEditionsByIdResponses, GetApiEditionsByIdErrors, ThrowOnError> => (options.client ?? client).get<GetApiEditionsByIdResponses, GetApiEditionsByIdErrors, ThrowOnError>({ url: '/api/editions/{id}', ...options });
+export const getEdition = <ThrowOnError extends boolean = false>(options: Options<GetEditionData, ThrowOnError>): RequestResult<GetEditionResponses, GetEditionErrors, ThrowOnError> => (options.client ?? client).get<GetEditionResponses, GetEditionErrors, ThrowOnError>({ url: '/api/editions/{id}', ...options });
 
 /**
  * Replaces an edition's values, identifiers, contributions, and classifications; its parts are
  * kept.
  */
-export const putEditionsById = <ThrowOnError extends boolean = false>(options: Options<PutApiEditionsByIdData, ThrowOnError>): RequestResult<PutApiEditionsByIdResponses, PutApiEditionsByIdErrors, ThrowOnError> => (options.client ?? client).put<PutApiEditionsByIdResponses, PutApiEditionsByIdErrors, ThrowOnError>({
+export const updateEdition = <ThrowOnError extends boolean = false>(options: Options<UpdateEditionData, ThrowOnError>): RequestResult<UpdateEditionResponses, UpdateEditionErrors, ThrowOnError> => (options.client ?? client).put<UpdateEditionResponses, UpdateEditionErrors, ThrowOnError>({
     url: '/api/editions/{id}',
     ...options,
     headers: {
@@ -126,7 +126,7 @@ export const putEditionsById = <ThrowOnError extends boolean = false>(options: O
 /**
  * Appends a volume or issue to an edition.
  */
-export const postEditionsByIdParts = <ThrowOnError extends boolean = false>(options: Options<PostApiEditionsByIdPartsData, ThrowOnError>): RequestResult<PostApiEditionsByIdPartsResponses, PostApiEditionsByIdPartsErrors, ThrowOnError> => (options.client ?? client).post<PostApiEditionsByIdPartsResponses, PostApiEditionsByIdPartsErrors, ThrowOnError>({
+export const addEditionPart = <ThrowOnError extends boolean = false>(options: Options<AddEditionPartData, ThrowOnError>): RequestResult<AddEditionPartResponses, AddEditionPartErrors, ThrowOnError> => (options.client ?? client).post<AddEditionPartResponses, AddEditionPartErrors, ThrowOnError>({
     url: '/api/editions/{id}/parts',
     ...options,
     headers: {
@@ -138,17 +138,17 @@ export const postEditionsByIdParts = <ThrowOnError extends boolean = false>(opti
 /**
  * Deletes a volume or issue of an edition that no item carries.
  */
-export const deleteEditionsByIdPartsByPart = <ThrowOnError extends boolean = false>(options: Options<DeleteApiEditionsByIdPartsByPartData, ThrowOnError>): RequestResult<DeleteApiEditionsByIdPartsByPartResponses, DeleteApiEditionsByIdPartsByPartErrors, ThrowOnError> => (options.client ?? client).delete<DeleteApiEditionsByIdPartsByPartResponses, DeleteApiEditionsByIdPartsByPartErrors, ThrowOnError>({ url: '/api/editions/{id}/parts/{part}', ...options });
+export const removeEditionPart = <ThrowOnError extends boolean = false>(options: Options<RemoveEditionPartData, ThrowOnError>): RequestResult<RemoveEditionPartResponses, RemoveEditionPartErrors, ThrowOnError> => (options.client ?? client).delete<RemoveEditionPartResponses, RemoveEditionPartErrors, ThrowOnError>({ url: '/api/editions/{id}/parts/{part}', ...options });
 
 /**
  * Lists the intake entries, oldest first.
  */
-export const getIntake = <ThrowOnError extends boolean = false>(options?: Options<GetApiIntakeData, ThrowOnError>): RequestResult<GetApiIntakeResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetApiIntakeResponses, unknown, ThrowOnError>({ url: '/api/intake', ...options });
+export const listIntakeEntries = <ThrowOnError extends boolean = false>(options?: Options<ListIntakeEntriesData, ThrowOnError>): RequestResult<ListIntakeEntriesResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListIntakeEntriesResponses, unknown, ThrowOnError>({ url: '/api/intake', ...options });
 
 /**
  * Records a physical copy by ISBN and identifies it.
  */
-export const postIntakePhysical = <ThrowOnError extends boolean = false>(options: Options<PostApiIntakePhysicalData, ThrowOnError>): RequestResult<PostApiIntakePhysicalResponses, PostApiIntakePhysicalErrors, ThrowOnError> => (options.client ?? client).post<PostApiIntakePhysicalResponses, PostApiIntakePhysicalErrors, ThrowOnError>({
+export const addPhysicalEntry = <ThrowOnError extends boolean = false>(options: Options<AddPhysicalEntryData, ThrowOnError>): RequestResult<AddPhysicalEntryResponses, AddPhysicalEntryErrors, ThrowOnError> => (options.client ?? client).post<AddPhysicalEntryResponses, AddPhysicalEntryErrors, ThrowOnError>({
     url: '/api/intake/physical',
     ...options,
     headers: {
@@ -160,19 +160,19 @@ export const postIntakePhysical = <ThrowOnError extends boolean = false>(options
 /**
  * Records the new files of the configured inbox folders as pending entries.
  */
-export const postIntakeScan = <ThrowOnError extends boolean = false>(options?: Options<PostApiIntakeScanData, ThrowOnError>): RequestResult<PostApiIntakeScanResponses, unknown, ThrowOnError> => (options?.client ?? client).post<PostApiIntakeScanResponses, unknown, ThrowOnError>({ url: '/api/intake/scan', ...options });
+export const scanInbox = <ThrowOnError extends boolean = false>(options?: Options<ScanInboxData, ThrowOnError>): RequestResult<ScanInboxResponses, unknown, ThrowOnError> => (options?.client ?? client).post<ScanInboxResponses, unknown, ThrowOnError>({ url: '/api/intake/scan', ...options });
 
-export const getIntakeById = <ThrowOnError extends boolean = false>(options: Options<GetApiIntakeByIdData, ThrowOnError>): RequestResult<GetApiIntakeByIdResponses, GetApiIntakeByIdErrors, ThrowOnError> => (options.client ?? client).get<GetApiIntakeByIdResponses, GetApiIntakeByIdErrors, ThrowOnError>({ url: '/api/intake/{id}', ...options });
+export const getIntakeEntry = <ThrowOnError extends boolean = false>(options: Options<GetIntakeEntryData, ThrowOnError>): RequestResult<GetIntakeEntryResponses, GetIntakeEntryErrors, ThrowOnError> => (options.client ?? client).get<GetIntakeEntryResponses, GetIntakeEntryErrors, ThrowOnError>({ url: '/api/intake/{id}', ...options });
 
 /**
  * Files the entry's draft in the catalogue and, for an inbox file, in the archive.
  */
-export const postIntakeByIdApply = <ThrowOnError extends boolean = false>(options: Options<PostApiIntakeByIdApplyData, ThrowOnError>): RequestResult<PostApiIntakeByIdApplyResponses, PostApiIntakeByIdApplyErrors, ThrowOnError> => (options.client ?? client).post<PostApiIntakeByIdApplyResponses, PostApiIntakeByIdApplyErrors, ThrowOnError>({ url: '/api/intake/{id}/apply', ...options });
+export const applyIntakeEntry = <ThrowOnError extends boolean = false>(options: Options<ApplyIntakeEntryData, ThrowOnError>): RequestResult<ApplyIntakeEntryResponses, ApplyIntakeEntryErrors, ThrowOnError> => (options.client ?? client).post<ApplyIntakeEntryResponses, ApplyIntakeEntryErrors, ThrowOnError>({ url: '/api/intake/{id}/apply', ...options });
 
 /**
  * Replaces the draft of the entry's proposal.
  */
-export const putIntakeByIdDraft = <ThrowOnError extends boolean = false>(options: Options<PutApiIntakeByIdDraftData, ThrowOnError>): RequestResult<PutApiIntakeByIdDraftResponses, PutApiIntakeByIdDraftErrors, ThrowOnError> => (options.client ?? client).put<PutApiIntakeByIdDraftResponses, PutApiIntakeByIdDraftErrors, ThrowOnError>({
+export const updateIntakeDraft = <ThrowOnError extends boolean = false>(options: Options<UpdateIntakeDraftData, ThrowOnError>): RequestResult<UpdateIntakeDraftResponses, UpdateIntakeDraftErrors, ThrowOnError> => (options.client ?? client).put<UpdateIntakeDraftResponses, UpdateIntakeDraftErrors, ThrowOnError>({
     url: '/api/intake/{id}/draft',
     ...options,
     headers: {
@@ -184,27 +184,27 @@ export const putIntakeByIdDraft = <ThrowOnError extends boolean = false>(options
 /**
  * Looks the entry up in the sources and stores a proposal with ranked candidates.
  */
-export const postIntakeByIdIdentify = <ThrowOnError extends boolean = false>(options: Options<PostApiIntakeByIdIdentifyData, ThrowOnError>): RequestResult<PostApiIntakeByIdIdentifyResponses, PostApiIntakeByIdIdentifyErrors, ThrowOnError> => (options.client ?? client).post<PostApiIntakeByIdIdentifyResponses, PostApiIntakeByIdIdentifyErrors, ThrowOnError>({ url: '/api/intake/{id}/identify', ...options });
+export const identifyIntakeEntry = <ThrowOnError extends boolean = false>(options: Options<IdentifyIntakeEntryData, ThrowOnError>): RequestResult<IdentifyIntakeEntryResponses, IdentifyIntakeEntryErrors, ThrowOnError> => (options.client ?? client).post<IdentifyIntakeEntryResponses, IdentifyIntakeEntryErrors, ThrowOnError>({ url: '/api/intake/{id}/identify', ...options });
 
 /**
  * Returns a photo of a capture, with the image type it was stored as.
  */
-export const getIntakeByIdPhotosByIndex = <ThrowOnError extends boolean = false>(options: Options<GetApiIntakeByIdPhotosByIndexData, ThrowOnError>): RequestResult<GetApiIntakeByIdPhotosByIndexResponses, GetApiIntakeByIdPhotosByIndexErrors, ThrowOnError> => (options.client ?? client).get<GetApiIntakeByIdPhotosByIndexResponses, GetApiIntakeByIdPhotosByIndexErrors, ThrowOnError>({ url: '/api/intake/{id}/photos/{index}', ...options });
+export const getIntakePhoto = <ThrowOnError extends boolean = false>(options: Options<GetIntakePhotoData, ThrowOnError>): RequestResult<GetIntakePhotoResponses, GetIntakePhotoErrors, ThrowOnError> => (options.client ?? client).get<GetIntakePhotoResponses, GetIntakePhotoErrors, ThrowOnError>({ url: '/api/intake/{id}/photos/{index}', ...options });
 
 /**
  * Rejects the entry, leaving its file or photos in place.
  */
-export const postIntakeByIdReject = <ThrowOnError extends boolean = false>(options: Options<PostApiIntakeByIdRejectData, ThrowOnError>): RequestResult<PostApiIntakeByIdRejectResponses, PostApiIntakeByIdRejectErrors, ThrowOnError> => (options.client ?? client).post<PostApiIntakeByIdRejectResponses, PostApiIntakeByIdRejectErrors, ThrowOnError>({ url: '/api/intake/{id}/reject', ...options });
+export const rejectIntakeEntry = <ThrowOnError extends boolean = false>(options: Options<RejectIntakeEntryData, ThrowOnError>): RequestResult<RejectIntakeEntryResponses, RejectIntakeEntryErrors, ThrowOnError> => (options.client ?? client).post<RejectIntakeEntryResponses, RejectIntakeEntryErrors, ThrowOnError>({ url: '/api/intake/{id}/reject', ...options });
 
 /**
  * Lists the items in the order they were stored.
  */
-export const getItems = <ThrowOnError extends boolean = false>(options?: Options<GetApiItemsData, ThrowOnError>): RequestResult<GetApiItemsResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetApiItemsResponses, unknown, ThrowOnError>({ url: '/api/items', ...options });
+export const listItems = <ThrowOnError extends boolean = false>(options?: Options<ListItemsData, ThrowOnError>): RequestResult<ListItemsResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListItemsResponses, unknown, ThrowOnError>({ url: '/api/items', ...options });
 
 /**
  * Stores an item of an edition under a new short ID, with the user fields of its kind.
  */
-export const postItems = <ThrowOnError extends boolean = false>(options: Options<PostApiItemsData, ThrowOnError>): RequestResult<PostApiItemsResponses, PostApiItemsErrors, ThrowOnError> => (options.client ?? client).post<PostApiItemsResponses, PostApiItemsErrors, ThrowOnError>({
+export const createItem = <ThrowOnError extends boolean = false>(options: Options<CreateItemData, ThrowOnError>): RequestResult<CreateItemResponses, CreateItemErrors, ThrowOnError> => (options.client ?? client).post<CreateItemResponses, CreateItemErrors, ThrowOnError>({
     url: '/api/items',
     ...options,
     headers: {
@@ -216,14 +216,14 @@ export const postItems = <ThrowOnError extends boolean = false>(options: Options
 /**
  * Deletes an item with its file record, location, and loans; the archive file stays.
  */
-export const deleteItemsByItem = <ThrowOnError extends boolean = false>(options: Options<DeleteApiItemsByItemData, ThrowOnError>): RequestResult<DeleteApiItemsByItemResponses, DeleteApiItemsByItemErrors, ThrowOnError> => (options.client ?? client).delete<DeleteApiItemsByItemResponses, DeleteApiItemsByItemErrors, ThrowOnError>({ url: '/api/items/{item}', ...options });
+export const deleteItem = <ThrowOnError extends boolean = false>(options: Options<DeleteItemData, ThrowOnError>): RequestResult<DeleteItemResponses, DeleteItemErrors, ThrowOnError> => (options.client ?? client).delete<DeleteItemResponses, DeleteItemErrors, ThrowOnError>({ url: '/api/items/{item}', ...options });
 
-export const getItemsByItem = <ThrowOnError extends boolean = false>(options: Options<GetApiItemsByItemData, ThrowOnError>): RequestResult<GetApiItemsByItemResponses, GetApiItemsByItemErrors, ThrowOnError> => (options.client ?? client).get<GetApiItemsByItemResponses, GetApiItemsByItemErrors, ThrowOnError>({ url: '/api/items/{item}', ...options });
+export const getItem = <ThrowOnError extends boolean = false>(options: Options<GetItemData, ThrowOnError>): RequestResult<GetItemResponses, GetItemErrors, ThrowOnError> => (options.client ?? client).get<GetItemResponses, GetItemErrors, ThrowOnError>({ url: '/api/items/{item}', ...options });
 
 /**
  * Replaces an item's values and its location.
  */
-export const putItemsByItem = <ThrowOnError extends boolean = false>(options: Options<PutApiItemsByItemData, ThrowOnError>): RequestResult<PutApiItemsByItemResponses, PutApiItemsByItemErrors, ThrowOnError> => (options.client ?? client).put<PutApiItemsByItemResponses, PutApiItemsByItemErrors, ThrowOnError>({
+export const updateItem = <ThrowOnError extends boolean = false>(options: Options<UpdateItemData, ThrowOnError>): RequestResult<UpdateItemResponses, UpdateItemErrors, ThrowOnError> => (options.client ?? client).put<UpdateItemResponses, UpdateItemErrors, ThrowOnError>({
     url: '/api/items/{item}',
     ...options,
     headers: {
@@ -235,7 +235,7 @@ export const putItemsByItem = <ThrowOnError extends boolean = false>(options: Op
 /**
  * Lends an item that is not on loan.
  */
-export const postItemsByItemLoans = <ThrowOnError extends boolean = false>(options: Options<PostApiItemsByItemLoansData, ThrowOnError>): RequestResult<PostApiItemsByItemLoansResponses, PostApiItemsByItemLoansErrors, ThrowOnError> => (options.client ?? client).post<PostApiItemsByItemLoansResponses, PostApiItemsByItemLoansErrors, ThrowOnError>({
+export const lendItem = <ThrowOnError extends boolean = false>(options: Options<LendItemData, ThrowOnError>): RequestResult<LendItemResponses, LendItemErrors, ThrowOnError> => (options.client ?? client).post<LendItemResponses, LendItemErrors, ThrowOnError>({
     url: '/api/items/{item}/loans',
     ...options,
     headers: {
@@ -248,12 +248,12 @@ export const postItemsByItemLoans = <ThrowOnError extends boolean = false>(optio
  * Lists each sync account's latest position in the item's file, matched by the file's
  * `KOReader` partial MD5.
  */
-export const getItemsByItemProgress = <ThrowOnError extends boolean = false>(options: Options<GetApiItemsByItemProgressData, ThrowOnError>): RequestResult<GetApiItemsByItemProgressResponses, GetApiItemsByItemProgressErrors, ThrowOnError> => (options.client ?? client).get<GetApiItemsByItemProgressResponses, GetApiItemsByItemProgressErrors, ThrowOnError>({ url: '/api/items/{item}/progress', ...options });
+export const listItemProgress = <ThrowOnError extends boolean = false>(options: Options<ListItemProgressData, ThrowOnError>): RequestResult<ListItemProgressResponses, ListItemProgressErrors, ThrowOnError> => (options.client ?? client).get<ListItemProgressResponses, ListItemProgressErrors, ThrowOnError>({ url: '/api/items/{item}/progress', ...options });
 
 /**
  * Closes an open loan.
  */
-export const postLoansByIdReturn = <ThrowOnError extends boolean = false>(options: Options<PostApiLoansByIdReturnData, ThrowOnError>): RequestResult<PostApiLoansByIdReturnResponses, PostApiLoansByIdReturnErrors, ThrowOnError> => (options.client ?? client).post<PostApiLoansByIdReturnResponses, PostApiLoansByIdReturnErrors, ThrowOnError>({
+export const returnLoan = <ThrowOnError extends boolean = false>(options: Options<ReturnLoanData, ThrowOnError>): RequestResult<ReturnLoanResponses, ReturnLoanErrors, ThrowOnError> => (options.client ?? client).post<ReturnLoanResponses, ReturnLoanErrors, ThrowOnError>({
     url: '/api/loans/{id}/return',
     ...options,
     headers: {
@@ -265,12 +265,12 @@ export const postLoansByIdReturn = <ThrowOnError extends boolean = false>(option
 /**
  * Lists the location tree, each parent before its children.
  */
-export const getLocations = <ThrowOnError extends boolean = false>(options?: Options<GetApiLocationsData, ThrowOnError>): RequestResult<GetApiLocationsResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetApiLocationsResponses, unknown, ThrowOnError>({ url: '/api/locations', ...options });
+export const listLocations = <ThrowOnError extends boolean = false>(options?: Options<ListLocationsData, ThrowOnError>): RequestResult<ListLocationsResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListLocationsResponses, unknown, ThrowOnError>({ url: '/api/locations', ...options });
 
 /**
  * Stores a location under its parent, or at the top of the tree.
  */
-export const postLocations = <ThrowOnError extends boolean = false>(options: Options<PostApiLocationsData, ThrowOnError>): RequestResult<PostApiLocationsResponses, PostApiLocationsErrors, ThrowOnError> => (options.client ?? client).post<PostApiLocationsResponses, PostApiLocationsErrors, ThrowOnError>({
+export const createLocation = <ThrowOnError extends boolean = false>(options: Options<CreateLocationData, ThrowOnError>): RequestResult<CreateLocationResponses, CreateLocationErrors, ThrowOnError> => (options.client ?? client).post<CreateLocationResponses, CreateLocationErrors, ThrowOnError>({
     url: '/api/locations',
     ...options,
     headers: {
@@ -282,14 +282,14 @@ export const postLocations = <ThrowOnError extends boolean = false>(options: Opt
 /**
  * Deletes a location that holds no items and no other locations.
  */
-export const deleteLocationsById = <ThrowOnError extends boolean = false>(options: Options<DeleteApiLocationsByIdData, ThrowOnError>): RequestResult<DeleteApiLocationsByIdResponses, DeleteApiLocationsByIdErrors, ThrowOnError> => (options.client ?? client).delete<DeleteApiLocationsByIdResponses, DeleteApiLocationsByIdErrors, ThrowOnError>({ url: '/api/locations/{id}', ...options });
+export const deleteLocation = <ThrowOnError extends boolean = false>(options: Options<DeleteLocationData, ThrowOnError>): RequestResult<DeleteLocationResponses, DeleteLocationErrors, ThrowOnError> => (options.client ?? client).delete<DeleteLocationResponses, DeleteLocationErrors, ThrowOnError>({ url: '/api/locations/{id}', ...options });
 
-export const getLocationsById = <ThrowOnError extends boolean = false>(options: Options<GetApiLocationsByIdData, ThrowOnError>): RequestResult<GetApiLocationsByIdResponses, GetApiLocationsByIdErrors, ThrowOnError> => (options.client ?? client).get<GetApiLocationsByIdResponses, GetApiLocationsByIdErrors, ThrowOnError>({ url: '/api/locations/{id}', ...options });
+export const getLocation = <ThrowOnError extends boolean = false>(options: Options<GetLocationData, ThrowOnError>): RequestResult<GetLocationResponses, GetLocationErrors, ThrowOnError> => (options.client ?? client).get<GetLocationResponses, GetLocationErrors, ThrowOnError>({ url: '/api/locations/{id}', ...options });
 
 /**
  * Renames a location or moves it under another parent.
  */
-export const putLocationsById = <ThrowOnError extends boolean = false>(options: Options<PutApiLocationsByIdData, ThrowOnError>): RequestResult<PutApiLocationsByIdResponses, PutApiLocationsByIdErrors, ThrowOnError> => (options.client ?? client).put<PutApiLocationsByIdResponses, PutApiLocationsByIdErrors, ThrowOnError>({
+export const updateLocation = <ThrowOnError extends boolean = false>(options: Options<UpdateLocationData, ThrowOnError>): RequestResult<UpdateLocationResponses, UpdateLocationErrors, ThrowOnError> => (options.client ?? client).put<UpdateLocationResponses, UpdateLocationErrors, ThrowOnError>({
     url: '/api/locations/{id}',
     ...options,
     headers: {
@@ -301,37 +301,37 @@ export const putLocationsById = <ThrowOnError extends boolean = false>(options: 
 /**
  * Lists the ISBNs and titles of the owned editions whose copies changed after the cursor.
  */
-export const getOwned = <ThrowOnError extends boolean = false>(options?: Options<GetApiOwnedData, ThrowOnError>): RequestResult<GetApiOwnedResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetApiOwnedResponses, unknown, ThrowOnError>({ url: '/api/owned', ...options });
+export const listOwned = <ThrowOnError extends boolean = false>(options?: Options<ListOwnedData, ThrowOnError>): RequestResult<ListOwnedResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListOwnedResponses, unknown, ThrowOnError>({ url: '/api/owned', ...options });
 
 /**
  * Finds works by their titles, their editions' titles, and their contributors' names.
  */
-export const getSearch = <ThrowOnError extends boolean = false>(options: Options<GetApiSearchData, ThrowOnError>): RequestResult<GetApiSearchResponses, unknown, ThrowOnError> => (options.client ?? client).get<GetApiSearchResponses, unknown, ThrowOnError>({ url: '/api/search', ...options });
+export const searchWorks = <ThrowOnError extends boolean = false>(options: Options<SearchWorksData, ThrowOnError>): RequestResult<SearchWorksResponses, unknown, ThrowOnError> => (options.client ?? client).get<SearchWorksResponses, unknown, ThrowOnError>({ url: '/api/search', ...options });
 
 /**
  * Lists the configured user fields.
  */
-export const getSettingsFields = <ThrowOnError extends boolean = false>(options?: Options<GetApiSettingsFieldsData, ThrowOnError>): RequestResult<GetApiSettingsFieldsResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetApiSettingsFieldsResponses, unknown, ThrowOnError>({ url: '/api/settings/fields', ...options });
+export const listFieldSettings = <ThrowOnError extends boolean = false>(options?: Options<ListFieldSettingsData, ThrowOnError>): RequestResult<ListFieldSettingsResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListFieldSettingsResponses, unknown, ThrowOnError>({ url: '/api/settings/fields', ...options });
 
 /**
  * Returns the configured form vocabulary with its mappings.
  */
-export const getSettingsForms = <ThrowOnError extends boolean = false>(options?: Options<GetApiSettingsFormsData, ThrowOnError>): RequestResult<GetApiSettingsFormsResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetApiSettingsFormsResponses, unknown, ThrowOnError>({ url: '/api/settings/forms', ...options });
+export const getFormSettings = <ThrowOnError extends boolean = false>(options?: Options<GetFormSettingsData, ThrowOnError>): RequestResult<GetFormSettingsResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetFormSettingsResponses, unknown, ThrowOnError>({ url: '/api/settings/forms', ...options });
 
 /**
  * Returns the configured subject tree with its seed rules.
  */
-export const getSettingsGenres = <ThrowOnError extends boolean = false>(options?: Options<GetApiSettingsGenresData, ThrowOnError>): RequestResult<GetApiSettingsGenresResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetApiSettingsGenresResponses, unknown, ThrowOnError>({ url: '/api/settings/genres', ...options });
+export const getGenreSettings = <ThrowOnError extends boolean = false>(options?: Options<GetGenreSettingsData, ThrowOnError>): RequestResult<GetGenreSettingsResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetGenreSettingsResponses, unknown, ThrowOnError>({ url: '/api/settings/genres', ...options });
 
 /**
  * Lists the works in order of preferred title.
  */
-export const getWorks = <ThrowOnError extends boolean = false>(options?: Options<GetApiWorksData, ThrowOnError>): RequestResult<GetApiWorksResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetApiWorksResponses, unknown, ThrowOnError>({ url: '/api/works', ...options });
+export const listWorks = <ThrowOnError extends boolean = false>(options?: Options<ListWorksData, ThrowOnError>): RequestResult<ListWorksResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListWorksResponses, unknown, ThrowOnError>({ url: '/api/works', ...options });
 
 /**
  * Stores a work. Its contributions have work roles and its form is a configured one.
  */
-export const postWorks = <ThrowOnError extends boolean = false>(options: Options<PostApiWorksData, ThrowOnError>): RequestResult<PostApiWorksResponses, PostApiWorksErrors, ThrowOnError> => (options.client ?? client).post<PostApiWorksResponses, PostApiWorksErrors, ThrowOnError>({
+export const createWork = <ThrowOnError extends boolean = false>(options: Options<CreateWorkData, ThrowOnError>): RequestResult<CreateWorkResponses, CreateWorkErrors, ThrowOnError> => (options.client ?? client).post<CreateWorkResponses, CreateWorkErrors, ThrowOnError>({
     url: '/api/works',
     ...options,
     headers: {
@@ -343,14 +343,14 @@ export const postWorks = <ThrowOnError extends boolean = false>(options: Options
 /**
  * Deletes a work that has no editions and that no other work relates to.
  */
-export const deleteWorksById = <ThrowOnError extends boolean = false>(options: Options<DeleteApiWorksByIdData, ThrowOnError>): RequestResult<DeleteApiWorksByIdResponses, DeleteApiWorksByIdErrors, ThrowOnError> => (options.client ?? client).delete<DeleteApiWorksByIdResponses, DeleteApiWorksByIdErrors, ThrowOnError>({ url: '/api/works/{id}', ...options });
+export const deleteWork = <ThrowOnError extends boolean = false>(options: Options<DeleteWorkData, ThrowOnError>): RequestResult<DeleteWorkResponses, DeleteWorkErrors, ThrowOnError> => (options.client ?? client).delete<DeleteWorkResponses, DeleteWorkErrors, ThrowOnError>({ url: '/api/works/{id}', ...options });
 
-export const getWorksById = <ThrowOnError extends boolean = false>(options: Options<GetApiWorksByIdData, ThrowOnError>): RequestResult<GetApiWorksByIdResponses, GetApiWorksByIdErrors, ThrowOnError> => (options.client ?? client).get<GetApiWorksByIdResponses, GetApiWorksByIdErrors, ThrowOnError>({ url: '/api/works/{id}', ...options });
+export const getWork = <ThrowOnError extends boolean = false>(options: Options<GetWorkData, ThrowOnError>): RequestResult<GetWorkResponses, GetWorkErrors, ThrowOnError> => (options.client ?? client).get<GetWorkResponses, GetWorkErrors, ThrowOnError>({ url: '/api/works/{id}', ...options });
 
 /**
  * Replaces a work's values, titles, contributions, and relations.
  */
-export const putWorksById = <ThrowOnError extends boolean = false>(options: Options<PutApiWorksByIdData, ThrowOnError>): RequestResult<PutApiWorksByIdResponses, PutApiWorksByIdErrors, ThrowOnError> => (options.client ?? client).put<PutApiWorksByIdResponses, PutApiWorksByIdErrors, ThrowOnError>({
+export const updateWork = <ThrowOnError extends boolean = false>(options: Options<UpdateWorkData, ThrowOnError>): RequestResult<UpdateWorkResponses, UpdateWorkErrors, ThrowOnError> => (options.client ?? client).put<UpdateWorkResponses, UpdateWorkErrors, ThrowOnError>({
     url: '/api/works/{id}',
     ...options,
     headers: {
@@ -363,7 +363,7 @@ export const putWorksById = <ThrowOnError extends boolean = false>(options: Opti
  * Replaces the subjects assigned to the work by hand, then re-evaluates the genre rules for it,
  * which assign the subjects that its classifications match.
  */
-export const putWorksByIdSubjects = <ThrowOnError extends boolean = false>(options: Options<PutApiWorksByIdSubjectsData, ThrowOnError>): RequestResult<PutApiWorksByIdSubjectsResponses, PutApiWorksByIdSubjectsErrors, ThrowOnError> => (options.client ?? client).put<PutApiWorksByIdSubjectsResponses, PutApiWorksByIdSubjectsErrors, ThrowOnError>({
+export const setWorkSubjects = <ThrowOnError extends boolean = false>(options: Options<SetWorkSubjectsData, ThrowOnError>): RequestResult<SetWorkSubjectsResponses, SetWorkSubjectsErrors, ThrowOnError> => (options.client ?? client).put<SetWorkSubjectsResponses, SetWorkSubjectsErrors, ThrowOnError>({
     url: '/api/works/{id}/subjects',
     ...options,
     headers: {

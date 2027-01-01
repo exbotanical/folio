@@ -5,12 +5,26 @@ import { IndexedDbCaptureStore } from '../../../src/capture/queue/store'
 import { CAPTURES, committed } from '../../../src/capture/storage/database'
 import { FakeCaptureServer, memoryDatabase, taken } from '../../support/capture'
 
+/** Ids that sort before the ones asked for earlier, so the store's key order is not the queue's. */
+function descendingIds(): () => string {
+  let next = 10
+  return () => {
+    next -= 1
+    return `00000000-0000-4000-8000-${String(next).padStart(12, '0')}`
+  }
+}
+
 describe('IndexedDbCaptureStore', () => {
-  it('keeps the queue, photos included, across reopening the app', async () => {
+  it('keeps the queue, photos included, in the order taken across reopening the app', async () => {
     const database = await memoryDatabase()
     const server = new FakeCaptureServer()
     server.offline = true
-    const before = new CaptureQueue(new IndexedDbCaptureStore(database), server.send)
+    const before = new CaptureQueue(
+      new IndexedDbCaptureStore(database),
+      server.send,
+      descendingIds(),
+      () => 1_767_225_600_000,
+    )
     const first = await before.enqueue(taken())
     await before.enqueue(taken(null))
     await before.drain()

@@ -1,3 +1,6 @@
+use std::collections::HashMap;
+
+use sqlx::types::Json;
 use sqlx::{Connection, Executor, FromRow, Sqlite, SqliteConnection, SqlitePool};
 
 use super::search::ListFilter;
@@ -237,13 +240,32 @@ pub async fn linked<'c>(
     db: impl Executor<'c, Database = Sqlite>,
     id: AgentId,
 ) -> Result<Vec<AgentId>, Error> {
-    Ok(sqlx::query_scalar(
-        "SELECT linked_agent_id FROM agent_links WHERE agent_id = ?1 \
-         UNION SELECT agent_id FROM agent_links WHERE linked_agent_id = ?1 ORDER BY 1",
+    Ok(linked_to(db, &[id]).await?.remove(&id).unwrap_or_default())
+}
+
+/// The agents linked to each of the agents, in order of id, under each agent that has any.
+///
+/// # Errors
+///
+/// Returns [`Error::Database`] when a query fails.
+pub async fn linked_to<'c>(
+    db: impl Executor<'c, Database = Sqlite>,
+    ids: &[AgentId],
+) -> Result<HashMap<AgentId, Vec<AgentId>>, Error> {
+    let pairs = sqlx::query_as::<_, (AgentId, AgentId)>(
+        "SELECT agent_id, linked_agent_id FROM agent_links \
+         WHERE agent_id IN (SELECT value FROM json_each(?1)) \
+         UNION SELECT linked_agent_id, agent_id FROM agent_links \
+         WHERE linked_agent_id IN (SELECT value FROM json_each(?1)) ORDER BY 1, 2",
     )
-    .bind(id)
+    .bind(Json(ids))
     .fetch_all(db)
-    .await?)
+    .await?;
+    let mut linked: HashMap<AgentId, Vec<AgentId>> = HashMap::new();
+    for (id, other) in pairs {
+        linked.entry(id).or_default().push(other);
+    }
+    Ok(linked)
 }
 
 async fn insert_aliases(

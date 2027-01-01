@@ -54,6 +54,7 @@ export interface DrainResult {
  */
 export class CaptureQueue {
   private draining: null | Promise<DrainResult> = null
+  private lastCreatedAt = 0
 
   constructor(
     private readonly store: CaptureStore,
@@ -63,10 +64,13 @@ export class CaptureQueue {
   ) {}
 
   async enqueue(capture: NewCapture): Promise<QueuedCapture> {
+    // The clock can read the same millisecond twice or move back, and the store returns equal
+    // times in UUID order, so each capture's time is later than the one before it.
+    this.lastCreatedAt = Math.max(this.now(), this.lastCreatedAt + 1)
     const queued: QueuedCapture = {
       ...capture,
       uuid: this.newId(),
-      createdAt: this.now(),
+      createdAt: this.lastCreatedAt,
       attempts: 0,
       lastError: null,
       refused: false,

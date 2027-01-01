@@ -152,9 +152,10 @@ pub struct EditionDraft {
     pub title_proper: String,
     #[serde(default)]
     pub subtitle: Option<String>,
-    /// The count of leading characters that sorting skips.
+    /// The count of leading characters that sorting skips. Without one, saving the draft counts
+    /// the leading article of the title proper in the edition's language.
     #[serde(default)]
-    pub non_filing: u32,
+    pub non_filing: Option<u32>,
     #[serde(default)]
     pub language: Option<String>,
     #[serde(default)]
@@ -285,7 +286,7 @@ impl Draft {
                 fields: FieldValues::new(),
             },
             edition: EditionDraft {
-                non_filing: naming::non_filing(&title, edition.language.as_deref()),
+                non_filing: Some(naming::non_filing(&title, edition.language.as_deref())),
                 title_proper: title,
                 subtitle: edition.subtitle.clone(),
                 language: edition.language.clone(),
@@ -332,7 +333,7 @@ impl Draft {
                 fields: FieldValues::new(),
             },
             edition: EditionDraft {
-                non_filing: naming::non_filing(&title, embedded.language.as_deref()),
+                non_filing: Some(naming::non_filing(&title, embedded.language.as_deref())),
                 title_proper: title,
                 subtitle: embedded.subtitle.clone(),
                 language: embedded.language.clone(),
@@ -351,6 +352,16 @@ impl Draft {
             },
             item,
         }
+    }
+}
+
+impl EditionDraft {
+    /// The non-filing count that the draft gives, or else the count of the leading article of
+    /// the title proper in the edition's language.
+    #[must_use]
+    pub fn non_filing_count(&self) -> u32 {
+        self.non_filing
+            .unwrap_or_else(|| naming::non_filing(&self.title_proper, self.language.as_deref()))
     }
 }
 
@@ -425,7 +436,7 @@ mod tests {
             (
                 "Untergang des Abendlandes",
                 "The decline of the West",
-                4,
+                Some(4),
                 Some("https://covers.test/b/id/121686-L.jpg"),
                 Some("ger"),
                 1,

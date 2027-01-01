@@ -1,10 +1,10 @@
-import { postCaptures } from '../../api/generated/sdk.gen'
+import { createCapture } from '../../api/generated/sdk.gen'
 
 import type { QueuedCapture } from './queue'
 
 /** Sends the capture and its photos as one multipart upload under the capture's UUID. */
 export async function uploadCapture(capture: QueuedCapture): Promise<void> {
-  await postCaptures({
+  await createCapture({
     body: {
       capture: {
         uuid: capture.uuid,
