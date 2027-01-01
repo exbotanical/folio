@@ -3,17 +3,20 @@
 //! of a filed work in the draft shape that review edits.
 
 pub mod apply;
+pub mod automate;
 pub mod capture;
 pub mod identify;
 pub mod proposal;
 pub mod review;
 pub mod revise;
 pub mod scan;
+pub mod summary;
 
 use std::io;
 use std::path::PathBuf;
 
 use sqlx::SqlitePool;
+use tokio::sync::Mutex;
 
 use crate::core::config::Config;
 use crate::core::model::intake::{IntakeId, IntakeStatus, StoredIntakeEntry};
@@ -27,6 +30,21 @@ pub struct Intake {
     pub config: Config,
     pub sources: Sources,
     pub formats: Registry,
+    /// Held by the scan that runs, so that two scans never record one file twice.
+    scanning: Mutex<()>,
+}
+
+impl Intake {
+    #[must_use]
+    pub fn new(pool: SqlitePool, config: Config, sources: Sources, formats: Registry) -> Self {
+        Self {
+            pool,
+            config,
+            sources,
+            formats,
+            scanning: Mutex::new(()),
+        }
+    }
 }
 
 /// A failed intake step.

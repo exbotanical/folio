@@ -43,6 +43,26 @@ pub struct Capture {
     pub fields: FieldValues,
     #[serde(default)]
     pub notes: Option<String>,
+    #[serde(flatten)]
+    pub details: CaptureDetails,
+}
+
+/// The bibliographic values of a capture that the ISBN lookup filled or the person typed. Each
+/// value that is given and differs from the top candidate's replaces it in the draft, and without
+/// a candidate the draft is made of them.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct CaptureDetails {
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub subtitle: Option<String>,
+    /// The names of the authors in order.
+    #[serde(default)]
+    pub creators: Vec<String>,
+    #[serde(default)]
+    pub publisher: Option<String>,
+    #[serde(default)]
+    pub year: Option<i32>,
 }
 
 /// A photo of a capture as uploaded.
@@ -67,6 +87,9 @@ pub enum CaptureError {
 
     #[error("{isbn} is not a valid ISBN")]
     Isbn { isbn: String },
+
+    #[error("every lookup failed: {errors}")]
+    Lookup { errors: String },
 
     #[error(transparent)]
     Intake(#[from] IntakeError),
@@ -107,12 +130,7 @@ pub async fn record(
         tokio::task::spawn_blocking(move || store_photos(&folder, uuid, &photos, &extensions))
             .await
             .map_err(IntakeError::from)??;
-    let payload = json!({
-        "uuid": uuid,
-        "isbn": capture.isbn,
-        "fields": capture.fields,
-        "notes": capture.notes,
-    });
+    let payload = json!(capture);
     let entry = IntakeEntry {
         origin: IntakeOrigin::Capture { uuid, payload },
         status: IntakeStatus::Pending,
@@ -156,6 +174,7 @@ pub async fn physical(
         isbn: Some(isbn),
         fields,
         notes,
+        details: CaptureDetails::default(),
     };
     let ack = record(intake, &capture, Vec::new()).await?;
     Ok(identify(intake, ack.entry).await?)

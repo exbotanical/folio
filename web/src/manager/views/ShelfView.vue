@@ -152,15 +152,17 @@ async function turn(page: number): Promise<void> {
       <p v-else-if="works.isLoading.value && !works.data.value">Loading the works…</p>
       <p v-else-if="rows.length === 0" class="muted">No works match.</p>
       <template v-else>
-        <ShelfTable
-          :rows="rows"
-          :sort="state.sort"
-          :order="state.order"
-          :selection="selection"
-          :form-labels="formLabels"
-          @sort="sortBy"
-          @select="chosen => (selection = chosen)"
-        />
+        <div class="table-scroll">
+          <ShelfTable
+            :rows="rows"
+            :sort="state.sort"
+            :order="state.order"
+            :selection="selection"
+            :form-labels="formLabels"
+            @sort="sortBy"
+            @select="chosen => (selection = chosen)"
+          />
+        </div>
         <nav v-if="pages > 1" class="actions pager" aria-label="Pages">
           <button type="button" :disabled="state.page <= 1" @click="turn(state.page - 1)">
             Previous page
@@ -203,7 +205,7 @@ async function turn(page: number): Promise<void> {
 
 .shelf-layout {
   display: grid;
-  grid-template-columns: minmax(12rem, 16rem) 1fr;
+  grid-template-columns: minmax(12rem, 16rem) minmax(0, 1fr);
   gap: 1.5rem;
   align-items: start;
 }

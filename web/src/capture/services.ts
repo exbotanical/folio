@@ -1,6 +1,7 @@
 import { listCopyFields, listOwned } from '../api/generated/sdk.gen'
 
 import { loadCopyFields } from './fields/copyFields'
+import { lookUp } from './lookup/lookup'
 import { OwnedList } from './owned/owned'
 import { IndexedDbOwnedStore, MemoryOwnedStore } from './owned/store'
 import { CaptureQueue } from './queue/queue'
@@ -29,6 +30,7 @@ export function captureServices(database: IDBDatabase | null): CaptureServices {
       owned: new OwnedList(new MemoryOwnedStore(), fetchOwned),
       loadCopyFields: async () => fetchCopyFields().catch(() => []),
       checkPersistence: async () => 'unavailable',
+      lookUp,
       scope: globalThis,
     }
   }
@@ -38,6 +40,7 @@ export function captureServices(database: IDBDatabase | null): CaptureServices {
     loadCopyFields: async () => loadCopyFields(database, fetchCopyFields),
     checkPersistence: async () =>
       ensurePersistence('storage' in navigator ? navigator.storage : undefined),
+    lookUp,
     scope: globalThis,
   }
 }

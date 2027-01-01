@@ -1,0 +1,133 @@
+/* Liner notes: paper, ink rules, serif titles, monospace labels. */
+:where(:root[data-theme='liner_notes']) {
+  .appbar {
+    padding-block: 14px;
+    border-bottom: 1px solid var(--line-strong);
+    background: var(--bg);
+  }
+
+  .brand-mark {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: radial-gradient(
+      circle,
+      var(--bg) 0 14%,
+      var(--text) 15% 40%,
+      color-mix(in oklch, var(--text) 80%, var(--bg)) 41% 43%,
+      var(--text) 44%
+    );
+  }
+
+  .brand-name {
+    font-family: var(--font-display);
+    font-size: 21px;
+    font-style: italic;
+    font-weight: 500;
+    letter-spacing: -0.01em;
+  }
+
+  .tabs-nav ul {
+    gap: 12px;
+  }
+
+  .tabs-nav a {
+    padding: 4px 0;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+  }
+
+  .tabs-nav a.router-link-active {
+    box-shadow: inset 0 -1px 0 var(--text);
+  }
+
+  h1 {
+    font-size: 34px;
+    font-weight: 400;
+    letter-spacing: -0.02em;
+  }
+
+  h2 {
+    font-size: 20px;
+    font-weight: 500;
+  }
+
+  h3 {
+    font-size: 16px;
+    font-weight: 500;
+  }
+
+  .panel {
+    border-top: 3px double var(--line-strong);
+    border-bottom: 1px solid var(--line-strong);
+  }
+
+  button {
+    padding-inline: 14px;
+    border-color: var(--line-strong);
+    border-radius: 999px;
+    background: transparent;
+    font-size: 13px;
+    transition:
+      background-color 150ms ease,
+      color 150ms ease;
+  }
+
+  button:hover {
+    background: var(--surface-2);
+  }
+
+  button.primary {
+    background: var(--text);
+    color: var(--bg);
+  }
+
+  button.primary:hover {
+    background: color-mix(in oklch, var(--text) 88%, var(--bg));
+  }
+
+  input,
+  select,
+  textarea {
+    border-width: 0 0 1px;
+    border-color: var(--line-strong);
+    background: transparent;
+  }
+
+  input[type='checkbox'],
+  input[type='radio'] {
+    border-width: 1px;
+  }
+
+  thead th {
+    font-size: 10.5px;
+  }
+
+  .badge {
+    border: 1px solid var(--line-strong);
+    background: transparent;
+    font-size: 10.5px;
+  }
+
+  .badge::before {
+    border-radius: 0;
+  }
+
+  .tab {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+  }
+
+  .tab[data-state='active'] {
+    border-bottom-color: var(--text);
+    font-weight: 500;
+  }
+
+  .notice {
+    border-left: 3px solid var(--accent-ink);
+  }
+}

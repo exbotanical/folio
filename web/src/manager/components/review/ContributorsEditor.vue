@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 
+import { useChange } from '../../../components/common/changes'
 import { isRole, roleLabel, roleLevel, rolesOf } from '../../../lib/catalogue/roles'
 
 import type { ContributorDraft } from '../../../api/generated/types.gen'
@@ -10,8 +11,11 @@ const props = defineProps<{
   level: Level
   /** The prefix of each control's id, unique on the page. */
   idPrefix: string
+  /** The key under which a chosen candidate marks the list changed. */
+  change?: string
 }>()
 const contributors = defineModel<ContributorDraft[]>({ required: true })
+const { changed, edited } = useChange(() => props.change)
 
 const roles = computed(() => rolesOf(props.level))
 const legend = computed(() =>
@@ -45,6 +49,7 @@ function setRole(index: number, event: Event): void {
 }
 
 function add(): void {
+  edited()
   contributors.value = [
     ...contributors.value,
     { name: '', role: roles.value[0]?.role ?? null },
@@ -52,6 +57,7 @@ function add(): void {
 }
 
 function remove(index: number): void {
+  edited()
   contributors.value = contributors.value.filter((_, position) => position !== index)
 }
 
@@ -61,8 +67,15 @@ function misplaced(person: ContributorDraft): boolean {
 </script>
 
 <template>
-  <fieldset class="contributors">
-    <legend>{{ legend }}</legend>
+  <fieldset
+    class="contributors"
+    :data-changed="changed ? '' : undefined"
+    @input="edited"
+    @change="edited"
+  >
+    <legend>
+      {{ legend }}<span v-if="changed" class="changed-mark"> · changed</span>
+    </legend>
     <p v-if="contributors.length === 0" class="muted">None.</p>
     <div
       v-for="(person, index) in contributors"
@@ -129,7 +142,7 @@ function misplaced(person: ContributorDraft): boolean {
 <style scoped>
 .contributor {
   display: grid;
-  grid-template-columns: minmax(10rem, 2fr) minmax(10rem, 1.5fr) minmax(10rem, 2fr) auto;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
   gap: 0 0.75rem;
   align-items: end;
 }
@@ -137,6 +150,12 @@ function misplaced(person: ContributorDraft): boolean {
 .contributor .problem {
   grid-column: 1 / -1;
   margin-bottom: 0.5rem;
+}
+
+@media (max-width: 40rem) {
+  .contributor {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .remove {

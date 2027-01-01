@@ -3,7 +3,7 @@ import { fieldLabel, toRaw, valueLabel } from '../fields/values'
 import type { FieldEntry, Reading, ReadingStatus } from '../../api/generated/types.gen'
 
 export const READING_STATUSES: readonly { value: ReadingStatus; label: string }[] = [
-  { value: 'want', label: 'Want to read' },
+  { value: 'not_read', label: 'Not read' },
   { value: 'reading', label: 'Reading' },
   { value: 'read', label: 'Read' },
   { value: 'abandoned', label: 'Abandoned' },
@@ -60,15 +60,15 @@ export function fieldRows(
 }
 
 /**
- * The reading status that the entered status and dates describe, or `null` for none, and why
- * the server would refuse it: each date is `YYYY-MM-DD`, a date needs a status, and the work is
+ * The reading status that the entered status and dates describe, and why the server would
+ * refuse it: each date is `YYYY-MM-DD`, a work that is not read has no dates, and the work is
  * finished no earlier than it was started.
  */
 export function readingOf(
-  status: '' | ReadingStatus,
+  status: ReadingStatus,
   started: string,
   finished: string,
-): { reading: null | Reading; problems: string[] } {
+): { reading: Reading; problems: string[] } {
   const problems: string[] = []
   const [start, end] = [started.trim(), finished.trim()]
   const dates: [string, string][] = [
@@ -80,19 +80,16 @@ export function readingOf(
       problems.push(`The ${label} date is not written YYYY-MM-DD.`)
     }
   }
-  if (status === '' && (start !== '' || end !== '')) {
-    problems.push('A date needs a reading status.')
+  if (status === 'not_read' && (start !== '' || end !== '')) {
+    problems.push('A work that is not read has no start or finish date.')
   }
   if (start !== '' && end !== '' && end < start) {
     problems.push('The finish date is before the start date.')
   }
-  const reading =
-    status === ''
-      ? null
-      : {
-          status,
-          started: start === '' ? null : start,
-          finished: end === '' ? null : end,
-        }
+  const reading = {
+    status,
+    started: start === '' ? null : start,
+    finished: end === '' ? null : end,
+  }
   return { reading, problems }
 }

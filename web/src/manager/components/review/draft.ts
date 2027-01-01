@@ -9,6 +9,7 @@ import type {
   EditionDraft,
   FieldEntry,
   Identifier,
+  IntakeEntryView,
   ItemDraft,
   WorkDraft,
 } from '../../../api/generated/types.gen'
@@ -114,6 +115,108 @@ export function withCandidate(
     work: workForm(candidate.work, entries),
     edition: editionForm(candidate.edition, entries),
     item: form.item,
+  }
+}
+
+/** The values of a work form that the review marks, each under its key's last part. */
+function workValues(form: WorkForm): Record<string, unknown> {
+  const { draft } = form
+  return {
+    preferred_title: draft.preferred_title,
+    original_language: draft.original_language ?? '',
+    first_published: draft.first_published ?? '',
+    work_type: draft.work_type,
+    form: draft.form ?? '',
+    contributors: form.contributors,
+    subjects: form.subjects,
+    fields: form.fields,
+  }
+}
+
+/** The values of an edition form that the review marks, each under its key's last part. */
+function editionValues(form: EditionForm): Record<string, unknown> {
+  const { draft } = form
+  return {
+    title_proper: draft.title_proper,
+    non_filing: form.nonFiling,
+    subtitle: draft.subtitle ?? '',
+    language: draft.language ?? '',
+    translated_from: draft.translated_from ?? '',
+    publisher: draft.publisher ?? '',
+    place: draft.place ?? '',
+    year: form.year,
+    edition_statement: draft.edition_statement ?? '',
+    series: form.seriesTitle,
+    series_number: form.seriesNumber,
+    part: form.partDesignation,
+    part_title: form.partTitle,
+    contributors: form.contributors,
+    identifiers: form.identifiers,
+    classifications: form.classifications,
+    fields: form.fields,
+  }
+}
+
+/**
+ * The keys, such as `work.preferred_title` or `edition.identifiers`, of the work and edition
+ * values that differ between two forms.
+ */
+export function changedKeys(before: DraftForm, after: DraftForm): Set<string> {
+  const levels: [string, Record<string, unknown>, Record<string, unknown>][] = [
+    ['work', workValues(before.work), workValues(after.work)],
+    ['edition', editionValues(before.edition), editionValues(after.edition)],
+  ]
+  const changed = new Set<string>()
+  for (const [level, old, next] of levels) {
+    for (const [name, value] of Object.entries(next)) {
+      if (JSON.stringify(value) !== JSON.stringify(old[name])) {
+        changed.add(`${level}.${name}`)
+      }
+    }
+  }
+  return changed
+}
+
+/** Whether a candidate's work and edition are those of the draft. */
+export function isDraftOf(candidate: Draft, draft: Draft): boolean {
+  return (
+    JSON.stringify([candidate.work, candidate.edition]) ===
+    JSON.stringify([draft.work, draft.edition])
+  )
+}
+
+/**
+ * The draft that a person starts from to enter an entry without a proposal by hand: the
+ * capture's values, or the inbox file's name as the title, and the item of the entry's origin.
+ */
+export function manualDraft(entry: IntakeEntryView): Draft {
+  const capture = entry.capture
+  const title =
+    capture?.title ??
+    entry.path
+      ?.split('/')
+      .pop()
+      ?.replace(/\.[^.]+$/, '') ??
+    ''
+  const isbn = capture?.isbn
+  return {
+    work: {
+      preferred_title: title,
+      work_type: 'monograph',
+      contributors: (capture?.creators ?? []).map(name => ({ name, role: 'aut' })),
+    },
+    edition: {
+      title_proper: title,
+      subtitle: capture?.subtitle ?? null,
+      publisher: capture?.publisher ?? null,
+      year: capture?.year ?? null,
+      identifiers: isbn == null || isbn === '' ? [] : [{ scheme: 'isbn13', value: isbn }],
+    },
+    item: {
+      kind: entry.source === 'inbox' ? 'file' : 'physical',
+      fields: capture?.fields ?? {},
+      notes: capture?.notes ?? null,
+    },
   }
 }
 

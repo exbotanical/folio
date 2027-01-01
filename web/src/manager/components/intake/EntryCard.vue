@@ -16,7 +16,7 @@ const props = defineProps<{ entry: IntakeEntryView }>()
 const identify = useIdentify()
 const title = computed(() => entryTitle(props.entry))
 const topScore = computed(() => props.entry.proposal?.candidates?.[0]?.score.total)
-const reviewable = computed(() => isOpen(props.entry) && props.entry.status !== 'pending')
+const pending = computed(() => props.entry.status === 'pending')
 </script>
 
 <template>
@@ -30,6 +30,9 @@ const reviewable = computed(() => isOpen(props.entry) && props.entry.status !== 
       <span class="badge" :data-status="entry.status">{{
         statusLabel(entry.status)
       }}</span>
+      <span v-if="entry.applied_automatically" class="tag" data-test="automatic">
+        Applied automatically
+      </span>
     </header>
     <p class="muted">
       {{ originText(entry) }}
@@ -49,13 +52,21 @@ const reviewable = computed(() => isOpen(props.entry) && props.entry.status !== 
         {{ identify.isLoading.value ? 'Identifying…' : 'Identify' }}
       </button>
       <RouterLink
-        v-if="reviewable"
         :to="`/intake/${entry.id}`"
-        :aria-label="`Review ${title}`"
+        :aria-label="`${pending ? 'Enter by hand' : 'Review'} ${title}`"
       >
-        Review
+        {{ pending ? 'Enter by hand' : 'Review' }}
       </RouterLink>
     </div>
+    <p v-else-if="entry.applied_work != null" class="actions">
+      <RouterLink
+        :to="{ path: `/works/${String(entry.applied_work)}`, query: { edit: '1' } }"
+        :aria-label="`Edit the filed work of ${title}`"
+        data-test="edit-work"
+      >
+        Edit the filed work
+      </RouterLink>
+    </p>
     <p v-if="identify.error.value" class="error" role="alert">
       {{ messageOf(identify.error.value) }}
     </p>

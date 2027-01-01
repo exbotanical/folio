@@ -5,8 +5,9 @@ export interface Oklch {
   h: number
 }
 
-/** The colour tokens of one appearance. */
+/** The colour tokens of one theme in one appearance. */
 export interface TokenBlock {
+  theme: string
   appearance: string
   tokens: Map<string, Oklch>
 }
@@ -22,7 +23,7 @@ function on(fgs: readonly string[], bgs: readonly string[], min: number): Contra
   return fgs.flatMap(fg => bgs.map((bg): ContrastPair => [fg, bg, min]))
 }
 
-const SURFACES = ['bg', 'surface', 'surface-2']
+const SURFACES = ['bg', 'surface', 'surface-2', 'surface-3']
 
 /** The tokens of the status badges, which differ from each other in every appearance. */
 export const TONES = [
@@ -34,22 +35,28 @@ export const TONES = [
 ]
 
 export const CONTRAST_PAIRS: readonly ContrastPair[] = [
-  ...on(['text', 'text-2', 'link', 'danger'], SURFACES, TEXT),
-  ['on-accent', 'accent', TEXT],
-  ['notice-text', 'notice-bg', TEXT],
+  ...on(['text', 'text-2', 'text-3', 'danger'], SURFACES, TEXT),
+  ...on(['accent-ink'], ['bg', 'surface', 'surface-2', 'accent-weak'], TEXT),
+  ['accent-text', 'accent', TEXT],
+  ...on(['ok'], ['surface', 'ok-weak'], TEXT),
+  ...on(['warn'], ['surface', 'warn-weak'], TEXT),
+  ['danger', 'danger-weak', TEXT],
+  ['add-ink', 'add-bg', TEXT],
+  ['del-ink', 'del-bg', TEXT],
+  ['chg-ink', 'chg-bg', TEXT],
+  ['text', 'chg-bg', TEXT],
   ...on(TONES, ['surface', 'surface-2'], NON_TEXT),
-  ...on(['control-line', 'accent', 'focus'], ['bg', 'surface'], NON_TEXT),
+  ...on(['control-line', 'focus'], ['bg', 'surface'], NON_TEXT),
+  ['chg-ink', 'surface', NON_TEXT],
 ]
 
-// The light tokens are the first `:root` block, and the dark ones the `:root` block in the
-// `prefers-color-scheme: dark` query.
-const ROOT = /:root\s*\{([^}]*)\}/g
+const BLOCK =
+  /:root\[data-theme='([\w-]+)'\]\[data-appearance='(dark|light)'\]\s*\{([^}]*)\}/g
 const TOKEN = /--([\w-]+):\s*oklch\(([^)]*)\)/g
-const APPEARANCES = ['light', 'dark']
 
-/** Reads the lightness, chroma, and hue of an `oklch()` argument. */
+/** Reads the lightness, chroma, and hue of an `oklch()` argument; an alpha after `/` is ignored. */
 export function parseOklch(value: string): Oklch {
-  const [l = Number.NaN, c = Number.NaN, h = Number.NaN] = value
+  const [l = Number.NaN, c = Number.NaN, h = Number.NaN] = (value.split('/')[0] ?? '')
     .trim()
     .split(/\s+/)
     .map(Number)
@@ -76,10 +83,11 @@ export function contrastRatio(fg: Oklch, bg: Oklch): number {
   return (high + 0.05) / (low + 0.05)
 }
 
-/** Returns the light and the dark token blocks of the token stylesheet. */
+/** Returns each theme and appearance block of the token stylesheet with its colour tokens. */
 export function tokenBlocks(css: string): TokenBlock[] {
-  return [...css.matchAll(ROOT)].map(([, body = ''], index) => ({
-    appearance: APPEARANCES[index] ?? `block ${String(index)}`,
+  return [...css.matchAll(BLOCK)].map(([, theme = '', appearance = '', body = '']) => ({
+    theme,
+    appearance,
     tokens: new Map(
       [...body.matchAll(TOKEN)].map(([, name = '', value = '']) => [
         name,

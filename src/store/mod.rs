@@ -206,6 +206,71 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn migration_5_makes_every_work_not_read_but_those_reading_read_or_abandoned() {
+        let pool = sqlx::sqlite::SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(SqliteConnectOptions::new().in_memory(true))
+            .await
+            .unwrap();
+        for sql in [
+            include_str!("../../migrations/0001_init.sql"),
+            include_str!("../../migrations/0002_intake_keys.sql"),
+            include_str!("../../migrations/0003_edition_covers.sql"),
+            include_str!("../../migrations/0004_library.sql"),
+        ] {
+            sqlx::raw_sql(sql).execute(&pool).await.unwrap();
+        }
+        sqlx::raw_sql(
+            "INSERT INTO works (preferred_title, work_type, reading_status, reading_started, \
+             reading_finished) VALUES \
+             ('none', 'monograph', NULL, NULL, NULL), \
+             ('want', 'monograph', 'want', '2026-01-02', NULL), \
+             ('reading', 'monograph', 'reading', '2026-01-02', NULL), \
+             ('read', 'monograph', 'read', '2026-01-02', '2026-02-03'), \
+             ('abandoned', 'monograph', 'abandoned', NULL, NULL)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::raw_sql(include_str!("../../migrations/0005_reading_not_read.sql"))
+            .execute(&pool)
+            .await
+            .unwrap();
+        let rows: Vec<(String, String, Option<String>, Option<String>)> = sqlx::query_as(
+            "SELECT preferred_title, reading_status, reading_started, reading_finished \
+             FROM works ORDER BY id",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        let text = |value: &str| Some(value.to_owned());
+        assert_eq!(
+            rows,
+            [
+                ("none".into(), "not_read".into(), None, None),
+                ("want".into(), "not_read".into(), None, None),
+                ("reading".into(), "reading".into(), text("2026-01-02"), None),
+                (
+                    "read".into(),
+                    "read".into(),
+                    text("2026-01-02"),
+                    text("2026-02-03")
+                ),
+                ("abandoned".into(), "abandoned".into(), None, None),
+            ]
+        );
+        let refused = [
+            "INSERT INTO works (preferred_title, work_type, reading_status) \
+             VALUES ('x', 'monograph', NULL)",
+            "INSERT INTO works (preferred_title, work_type, reading_started) \
+             VALUES ('x', 'monograph', '2026-01-02')",
+        ];
+        for sql in refused {
+            assert!(sqlx::raw_sql(sql).execute(&pool).await.is_err(), "{sql}");
+        }
+    }
+
+    #[tokio::test]
     async fn migrations_create_every_table_from_empty() {
         let pool = memory().await;
         let tables: Vec<String> = sqlx::query_scalar(

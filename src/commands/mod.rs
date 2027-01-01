@@ -63,11 +63,6 @@ impl Context {
         let pool = store::open(&config.archive.database, false).await?;
         subjects::sync(&pool, &config.genres).await?;
         let sources = Sources::new(&config.sources, &self.endpoints)?;
-        Ok(Intake {
-            pool,
-            config,
-            sources,
-            formats: Registry::default(),
-        })
+        Ok(Intake::new(pool, config, sources, Registry::default()))
     }
 }

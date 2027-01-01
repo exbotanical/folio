@@ -22,7 +22,8 @@ use utoipa_axum::router::{OpenApiRouter, UtoipaMethodRouterExt};
 use utoipa_axum::routes;
 
 use super::AppState;
-use crate::core::model::library::{Axis, Holding, Order, ReadingFilter, Sort};
+use crate::core::model::library::{Axis, Holding, Order, Sort};
+use crate::core::model::work::ReadingStatus;
 
 #[derive(OpenApi)]
 #[openapi(
@@ -36,7 +37,7 @@ use crate::core::model::library::{Axis, Holding, Order, ReadingFilter, Sort};
         (name = "catalogue", description = "The works, editions, items, agents, locations, and loans, with search, reading progress, the library's shelf view and work pages, and bulk edit"),
         (name = "settings", description = "The configured fields, subjects, and forms"),
     ),
-    components(schemas(Axis, Holding, Order, ReadingFilter, Sort))
+    components(schemas(Axis, Holding, Order, ReadingStatus, Sort))
 )]
 struct ApiDoc;
 
@@ -55,6 +56,8 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(captures::create).layer(DefaultBodyLimit::max(captures::BODY_LIMIT)))
         .routes(routes!(captures::owned))
         .routes(routes!(captures::copy_fields))
+        .routes(routes!(captures::isbn))
+        .routes(routes!(captures::cover))
         .routes(routes!(search::search))
         .routes(routes!(works::list, works::create))
         .routes(routes!(works::get, works::update, works::delete))

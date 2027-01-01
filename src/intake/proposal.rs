@@ -4,6 +4,7 @@
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
+use super::capture::CaptureDetails;
 use super::identify::Candidate;
 use super::identify::score::Score;
 use crate::core::fields::FieldValues;
@@ -373,6 +374,57 @@ fn by_level(
     people.partition(|person| person.role.is_some_and(Role::is_work_level))
 }
 
+impl Draft {
+    /// Replaces each value of the draft that `details` gives with a different value: the
+    /// edition's title, subtitle, publisher, and year, and the work's authors when their names
+    /// differ. A new title's leading article is counted again.
+    pub fn take_details(&mut self, details: &CaptureDetails) {
+        let edition = &mut self.edition;
+        if let Some(title) = non_blank(details.title.as_deref())
+            && title != edition.title_proper
+        {
+            title.clone_into(&mut edition.title_proper);
+            edition.non_filing = Some(naming::non_filing(title, edition.language.as_deref()));
+        }
+        if let Some(subtitle) = non_blank(details.subtitle.as_deref()) {
+            edition.subtitle = Some(subtitle.to_owned());
+        }
+        if let Some(publisher) = non_blank(details.publisher.as_deref()) {
+            edition.publisher = Some(publisher.to_owned());
+        }
+        if details.year.is_some() {
+            edition.year = details.year;
+        }
+        let creators: Vec<&str> = details
+            .creators
+            .iter()
+            .filter_map(|name| non_blank(Some(name)))
+            .collect();
+        let authors: Vec<&str> = self
+            .work
+            .contributors
+            .iter()
+            .map(|person| person.name.as_str())
+            .collect();
+        if !creators.is_empty() && creators != authors {
+            self.work.contributors = creators
+                .into_iter()
+                .map(|name| ContributorDraft {
+                    name: name.to_owned(),
+                    role: Some(Role::Author),
+                    authorized_name: None,
+                    lc_uri: None,
+                    wikidata_id: None,
+                })
+                .collect();
+        }
+    }
+}
+
+fn non_blank(text: Option<&str>) -> Option<&str> {
+    text.map(str::trim).filter(|text| !text.is_empty())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -384,6 +436,76 @@ mod tests {
             .iter()
             .map(|person| (person.name.as_str(), person.role))
             .collect()
+    }
+
+    #[test]
+    fn capture_details_replace_only_the_values_they_give_differently() {
+        let authorized = ContributorDraft {
+            authorized_name: Some("Spengler, Oswald, 1880-1936".into()),
+            ..ContributorDraft::from(&Creator {
+                name: "Oswald Spengler".into(),
+                role: Some(Role::Author),
+                file_as: None,
+            })
+        };
+        let mut base = Draft::from_embedded(
+            &Metadata {
+                title: Some("The decline of the West".into()),
+                publisher: Some("Knopf".into()),
+                date: Some("1926".into()),
+                language: Some("eng".into()),
+                ..Metadata::default()
+            },
+            "",
+            ItemDraft::new(ItemKind::Physical),
+        );
+        base.work.contributors = vec![authorized];
+        let details = |title: &str, creators: &[&str], year| CaptureDetails {
+            title: Some(title.into()),
+            subtitle: None,
+            creators: creators.iter().map(|&name| name.into()).collect(),
+            publisher: Some(" ".into()),
+            year,
+        };
+        let cases = [
+            (
+                details("The decline of the West", &["Oswald Spengler"], None),
+                (
+                    "The decline of the West",
+                    4,
+                    Some(1926),
+                    Some("Spengler, Oswald, 1880-1936"),
+                ),
+            ),
+            (
+                details("Decline", &[" ", "Oswald Spengler"], Some(1962)),
+                (
+                    "Decline",
+                    0,
+                    Some(1962),
+                    Some("Spengler, Oswald, 1880-1936"),
+                ),
+            ),
+            (
+                details("  ", &["O. Spengler"], None),
+                ("The decline of the West", 4, Some(1926), None),
+            ),
+        ];
+        for (given, expected) in cases {
+            let mut draft = base.clone();
+            draft.take_details(&given);
+            assert_eq!(
+                (
+                    draft.edition.title_proper.as_str(),
+                    draft.edition.non_filing.unwrap(),
+                    draft.edition.year,
+                    draft.work.contributors[0].authorized_name.as_deref(),
+                ),
+                expected,
+                "{given:?}"
+            );
+            assert_eq!(draft.edition.publisher.as_deref(), Some("Knopf"));
+        }
     }
 
     #[test]

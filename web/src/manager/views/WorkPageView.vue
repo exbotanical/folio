@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { RouterLink } from 'vue-router'
+import { RouterLink, useRoute } from 'vue-router'
 
 import { messageOf } from '../../api/client'
 import { roleLabel } from '../../lib/catalogue/roles'
@@ -18,6 +18,7 @@ import { useFieldSettings, useFormSettings, useGenreSettings } from '../queries/
 import type { RevisionForm } from '../components/work/revision'
 
 const props = defineProps<{ id: number }>()
+const route = useRoute()
 
 const page = useWorkPage(() => props.id)
 const fieldSettings = useFieldSettings()
@@ -52,6 +53,18 @@ watch(
   () => {
     form.value = null
   },
+)
+
+// A link with `?edit=1`, such as that of an entry filed without review, opens the editor once
+// the work and its fields have loaded.
+watch(
+  [() => work.value?.id, () => fieldSettings.data.value],
+  async ([loaded, entries]) => {
+    if (loaded !== undefined && entries && route.query.edit === '1' && !form.value) {
+      await edit()
+    }
+  },
+  { immediate: true },
 )
 
 async function edit(): Promise<void> {

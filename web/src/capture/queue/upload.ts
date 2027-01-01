@@ -11,6 +11,7 @@ export async function uploadCapture(capture: QueuedCapture): Promise<void> {
         isbn: capture.isbn,
         fields: capture.fields,
         notes: capture.notes,
+        ...capture.details,
       },
       photo: capture.photos.map(photo => new Blob([photo.bytes], { type: photo.type })),
     },

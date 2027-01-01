@@ -1,18 +1,22 @@
 use std::sync::Arc;
 
 use axum::Json;
-use axum::extract::{Multipart, Query, State};
-use axum::http::StatusCode;
+use axum::extract::{Multipart, Path, Query, State};
+use axum::http::{StatusCode, header};
+use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
+use super::editions::CoverBytes;
 use crate::core::fields::{AppliesTo, FieldEntry};
 use crate::core::model::edition::EditionId;
 use crate::core::report::report;
 use crate::intake::capture::{self, Capture, CaptureAck, Photo};
 use crate::intake::review;
+use crate::intake::summary::{IsbnSummary, summarize};
 use crate::interfaces::web::AppState;
 use crate::interfaces::web::error::{ApiError, ErrorBody};
+use crate::sources::covers;
 use crate::store;
 
 /// The largest capture upload: a handful of phone photos at full resolution.
@@ -141,6 +145,58 @@ pub async fn owned(
             .collect(),
         cursor,
     }))
+}
+
+/// Looks an ISBN up in the sources and returns the top candidate's values, which fill the
+/// capture form, and keeps its cover in the cover folder. Nothing in the catalogue changes.
+#[utoipa::path(
+    get,
+    operation_id = "lookUpIsbn",
+    path = "/api/isbn/{isbn}",
+    tag = "captures",
+    params(("isbn" = String, Path, description = "The ISBN-10 or ISBN-13, with or without hyphens")),
+    responses(
+        (status = OK, body = IsbnSummary),
+        (status = NOT_FOUND, body = ErrorBody, description = "No source knows the ISBN"),
+        (status = UNPROCESSABLE_ENTITY, body = ErrorBody, description = "The ISBN is not valid"),
+        (status = BAD_GATEWAY, body = ErrorBody, description = "Every lookup failed"),
+    )
+)]
+pub async fn isbn(
+    State(state): State<AppState>,
+    Path(isbn): Path<String>,
+) -> Result<Json<IsbnSummary>, ApiError> {
+    summarize(&state.intake, &isbn)
+        .await?
+        .map(Json)
+        .ok_or_else(|| ApiError::not_found("a record of the ISBN"))
+}
+
+/// Returns a cover that an ISBN lookup kept in the cover folder, without a fetch.
+#[utoipa::path(
+    get,
+    operation_id = "getKeptCover",
+    path = "/api/covers/{key}",
+    tag = "captures",
+    params(("key" = String, Path, description = "The cover's key from an ISBN summary")),
+    responses(
+        (status = OK, body = CoverBytes, content_type = "image/*"),
+        (status = NOT_FOUND, body = ErrorBody, description = "No cover is kept under the key"),
+    )
+)]
+pub async fn cover(
+    State(state): State<AppState>,
+    Path(key): Path<String>,
+) -> Result<Response, ApiError> {
+    let cover = covers::cached(&state.intake.config.archive.covers, &key)
+        .await
+        .map_err(|error| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, &error))?
+        .ok_or_else(|| ApiError::not_found("the cover"))?;
+    Ok((
+        [(header::CONTENT_TYPE, cover.content_type)],
+        CoverBytes(cover.bytes),
+    )
+        .into_response())
 }
 
 /// Lists the enabled fields of a physical copy, which the capture form renders: those that

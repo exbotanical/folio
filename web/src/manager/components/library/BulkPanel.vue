@@ -145,7 +145,61 @@ async function runUndo(): Promise<void> {
 
 <template>
   <section class="panel bulk" aria-labelledby="bulk-heading" data-test="bulk">
-    <h2 id="bulk-heading">Bulk edit of {{ works.length }} works</h2>
+    <div class="bulk-head">
+      <h2 id="bulk-heading">Bulk edit of {{ works.length }} works</h2>
+      <div class="actions">
+        <button type="button" :disabled="busy" @click="runPreview">Preview</button>
+        <button
+          type="button"
+          class="primary"
+          :disabled="busy || !current"
+          @click="runApply"
+        >
+          Apply
+        </button>
+        <button type="button" :disabled="busy || !last.data.value" @click="runUndo">
+          Undo the last bulk change
+        </button>
+      </div>
+    </div>
+    <div
+      v-if="attempted && assembled.problems.length > 0"
+      role="alert"
+      data-test="problems"
+    >
+      <ul class="error">
+        <li v-for="problem in assembled.problems" :key="problem">{{ problem }}</li>
+      </ul>
+    </div>
+    <p v-if="error" class="error" role="alert">{{ messageOf(error) }}</p>
+    <p role="status">{{ notice }}</p>
+    <table v-if="current" class="preview" data-test="preview">
+      <caption>
+        {{
+          current.length === 0
+            ? 'The change sets no value.'
+            : `The change sets ${String(current.length)} values.`
+        }}
+      </caption>
+      <thead>
+        <tr>
+          <th scope="col">Work</th>
+          <th scope="col">Row</th>
+          <th scope="col">Value</th>
+          <th scope="col">Before</th>
+          <th scope="col">After</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr v-for="(line, index) in current" :key="index">
+          <td>{{ line.title }}</td>
+          <td>{{ line.target }} {{ line.id }}</td>
+          <td>{{ line.field }}</td>
+          <td>{{ describeValue(line.field, line.before, labels) }}</td>
+          <td>{{ describeValue(line.field, line.after, labels) }}</td>
+        </tr>
+      </tbody>
+    </table>
     <div class="grid">
       <fieldset class="field">
         <legend>Form</legend>
@@ -247,58 +301,6 @@ async function runUndo(): Promise<void> {
         </li>
       </ul>
     </fieldset>
-    <div
-      v-if="attempted && assembled.problems.length > 0"
-      role="alert"
-      data-test="problems"
-    >
-      <ul class="error">
-        <li v-for="problem in assembled.problems" :key="problem">{{ problem }}</li>
-      </ul>
-    </div>
-    <p v-if="error" class="error" role="alert">{{ messageOf(error) }}</p>
-    <p role="status">{{ notice }}</p>
-    <div class="actions">
-      <button type="button" :disabled="busy" @click="runPreview">Preview</button>
-      <button
-        type="button"
-        class="primary"
-        :disabled="busy || !current"
-        @click="runApply"
-      >
-        Apply
-      </button>
-      <button type="button" :disabled="busy || !last.data.value" @click="runUndo">
-        Undo the last bulk change
-      </button>
-    </div>
-    <table v-if="current" class="preview" data-test="preview">
-      <caption>
-        {{
-          current.length === 0
-            ? 'The change sets no value.'
-            : `The change sets ${String(current.length)} values.`
-        }}
-      </caption>
-      <thead>
-        <tr>
-          <th scope="col">Work</th>
-          <th scope="col">Row</th>
-          <th scope="col">Value</th>
-          <th scope="col">Before</th>
-          <th scope="col">After</th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr v-for="(line, index) in current" :key="index">
-          <td>{{ line.title }}</td>
-          <td>{{ line.target }} {{ line.id }}</td>
-          <td>{{ line.field }}</td>
-          <td>{{ describeValue(line.field, line.before, labels) }}</td>
-          <td>{{ describeValue(line.field, line.after, labels) }}</td>
-        </tr>
-      </tbody>
-    </table>
   </section>
 </template>
 
@@ -309,7 +311,7 @@ async function runUndo(): Promise<void> {
 
 .grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr));
   gap: 0 1rem;
 }
 
@@ -342,7 +344,22 @@ async function runUndo(): Promise<void> {
   width: 1rem;
 }
 
+/* The count and the actions come first, with the preview and the messages below them, so
+   that the panel's buttons are in view beside the rows and nothing above a result moves. */
+.bulk-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.bulk-head h2 {
+  margin: 0;
+}
+
 .preview {
-  margin-top: 1rem;
+  margin-bottom: 16px;
 }
 </style>

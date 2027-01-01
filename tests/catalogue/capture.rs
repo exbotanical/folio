@@ -9,10 +9,10 @@ use folio::intake::proposal::Draft;
 use folio::intake::review::edit;
 use folio::store;
 use serde_json::{Value, json};
-use wiremock::matchers::any;
+use wiremock::matchers::{any, path};
 use wiremock::{Mock, ResponseTemplate};
 
-use crate::support::{Archive, ISBN, hashed_file, json, request, send};
+use crate::support::{Archive, ISBN, fixture, hashed_file, json, request, send};
 
 /// The configuration of an archive whose lookups go to Open Library only.
 const OPEN_LIBRARY_ONLY: &str = "[sources]\nuser_agent_contact = \"tests@example.org\"\n\
@@ -415,5 +415,137 @@ async fn the_capture_listener_lists_the_enabled_fields_of_a_physical_copy() {
             StatusCode::OK,
             vec![json!("shelf_mark"), json!("condition")]
         )
+    );
+}
+
+#[tokio::test]
+async fn an_isbn_lookup_summarizes_the_top_candidate_and_serves_its_kept_cover() {
+    let archive = Archive::with_covers(OPEN_LIBRARY_ONLY).await;
+    archive.mount_sources().await;
+    let jpeg: &[u8] = b"\xff\xd8\xff\xe0cover";
+    Mock::given(path("/covers/b/id/121686-L.jpg"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(jpeg))
+        .mount(&archive.server)
+        .await;
+    let get = |uri: &str| request("GET", uri).body(Body::empty()).unwrap();
+    let (status, _, body) = send(archive.capture(), get("/api/isbn/0-19-506634-0")).await;
+    let summary = json(&body);
+    let key = summary["cover"].as_str().unwrap_or_default().to_owned();
+    let (cover_status, headers, cover) =
+        send(archive.capture(), get(&format!("/api/covers/{key}"))).await;
+    let entries = store::intake::list(&archive.intake.pool, None)
+        .await
+        .unwrap();
+    assert_eq!(
+        (
+            status,
+            summary["isbn"].clone(),
+            summary["title"].clone(),
+            summary["creators"].clone(),
+            summary["publisher"].clone(),
+            summary["year"].clone(),
+            key.len(),
+            cover_status,
+            headers.get(header::CONTENT_TYPE).cloned(),
+            cover.to_vec(),
+            entries.len(),
+        ),
+        (
+            StatusCode::OK,
+            json!(ISBN),
+            json!("The Decline of the West"),
+            json!(["Oswald Spengler"]),
+            json!("Oxford University Press"),
+            json!(1991),
+            64,
+            StatusCode::OK,
+            Some("image/jpeg".parse().unwrap()),
+            jpeg.to_vec(),
+            0,
+        )
+    );
+}
+
+#[tokio::test]
+async fn an_isbn_lookup_refuses_an_invalid_isbn_and_reports_no_match_and_failed_sources() {
+    let known = Archive::new(OPEN_LIBRARY_ONLY).await;
+    known.mount_sources().await;
+    let failing = Archive::new(OPEN_LIBRARY_ONLY).await;
+    Mock::given(any())
+        .respond_with(ResponseTemplate::new(503))
+        .mount(&failing.server)
+        .await;
+    let cases = [
+        (&known, "/api/isbn/12345", StatusCode::UNPROCESSABLE_ENTITY),
+        (&known, "/api/isbn/9780306406157", StatusCode::NOT_FOUND),
+        (&failing, "/api/isbn/9780195066340", StatusCode::BAD_GATEWAY),
+        (&known, "/api/covers/not-a-key", StatusCode::NOT_FOUND),
+        (
+            &known,
+            &format!("/api/covers/{}", "0".repeat(64)),
+            StatusCode::NOT_FOUND,
+        ),
+    ];
+    for (archive, uri, expected) in cases {
+        let request = request("GET", uri).body(Body::empty()).unwrap();
+        let (status, _, _) = send(archive.capture(), request).await;
+        assert_eq!(status, expected, "{uri}");
+    }
+}
+
+#[tokio::test]
+async fn the_values_a_capture_gives_replace_those_of_the_top_candidate_in_its_draft() {
+    let archive = Archive::new(OPEN_LIBRARY_ONLY).await;
+    archive.mount_sources().await;
+    let mut capture = capture_json();
+    capture["title"] = json!("The Decline of the West, abridged");
+    capture["creators"] = json!(["Oswald Spengler", "Helmut Werner"]);
+    capture["year"] = json!(1962);
+    let (_, _, body) = send(archive.capture(), post_capture(upload(&capture, &[]))).await;
+    let id = IntakeId(json(&body)["entry"].as_i64().unwrap());
+    let draft = &settled(&archive, id).await.entry.proposal.unwrap()["draft"];
+    let names: Vec<&str> = draft["work"]["contributors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|person| person["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        (
+            draft["edition"]["title_proper"].clone(),
+            draft["edition"]["publisher"].clone(),
+            draft["edition"]["year"].clone(),
+            names,
+        ),
+        (
+            json!("The Decline of the West, abridged"),
+            json!("Oxford University Press"),
+            json!(1962),
+            vec!["Oswald Spengler", "Helmut Werner"],
+        )
+    );
+}
+
+#[tokio::test]
+async fn a_capture_without_an_isbn_is_looked_up_by_its_title_and_author() {
+    let archive = Archive::new(OPEN_LIBRARY_ONLY).await;
+    Mock::given(path("/search.json"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_string(fixture("openlibrary-search-decline-of-the-west.json")),
+        )
+        .mount(&archive.server)
+        .await;
+    let capture = json!({
+        "uuid": UUID,
+        "title": "The Decline of the West",
+        "creators": ["Spengler"],
+    });
+    let (_, _, body) = send(archive.capture(), post_capture(upload(&capture, &[]))).await;
+    let id = IntakeId(json(&body)["entry"].as_i64().unwrap());
+    let proposal = settled(&archive, id).await.entry.proposal.unwrap();
+    assert!(
+        !proposal["candidates"].as_array().unwrap().is_empty(),
+        "{proposal}"
     );
 }

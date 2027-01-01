@@ -70,19 +70,23 @@ pub struct WorkRelation {
     pub target: WorkId,
 }
 
-/// Where a person is in reading a work.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, sqlx::Type, Serialize, Deserialize, ToSchema)]
+/// Where a person is in reading a work; every work starts as not read.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, sqlx::Type, Serialize, Deserialize, ToSchema,
+)]
 #[sqlx(rename_all = "snake_case")]
 #[serde(rename_all = "snake_case")]
 pub enum ReadingStatus {
-    Want,
+    #[default]
+    NotRead,
     Reading,
     Read,
     Abandoned,
 }
 
 /// A work's reading status with the dates it was started and finished, written `YYYY-MM-DD`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+/// A date needs a status other than not read.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct Reading {
     pub status: ReadingStatus,
     #[serde(default, with = "calendar_date::option")]
@@ -107,9 +111,9 @@ pub struct Work {
     #[serde(default)]
     #[schema(value_type = Object)]
     pub fields: FieldValues,
-    /// The reading status, absent for a work without one.
+    /// The reading status, not read unless given.
     #[serde(default)]
-    pub reading: Option<Reading>,
+    pub reading: Reading,
     #[serde(default)]
     pub titles: Vec<WorkTitle>,
     /// The contributions in order of position; their roles are `aut`, `com`, `att`, or `dub`.
@@ -132,7 +136,7 @@ impl Work {
             form: None,
             notes: None,
             fields: FieldValues::new(),
-            reading: None,
+            reading: Reading::default(),
             titles: Vec::new(),
             contributions: Vec::new(),
             relations: Vec::new(),

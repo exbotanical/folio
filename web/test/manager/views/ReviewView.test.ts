@@ -127,6 +127,77 @@ describe('ReviewView', () => {
     }).toEqual({ title: 'Decline', sent: 1, saved: true, apply: false })
   })
 
+  it('marks the chosen candidate and each draft value it changed until that value is edited', async () => {
+    const { wrapper } = await open(fake())
+    const chosenBefore = wrapper
+      .findAll('[data-test="candidate"]')
+      .map(candidate => candidate.attributes('aria-current') ?? null)
+    await wrapper.findAll('[data-test="candidate"] button')[1]?.trigger('click')
+    const candidates = wrapper.findAll('[data-test="candidate"]')
+    const marked = () =>
+      wrapper.findAll('[data-changed] input').map(input => input.attributes('id'))
+    const before = marked()
+    await wrapper.get('#edition-title').setValue('Decline, abridged')
+    expect({
+      chosenBefore,
+      pressed: candidates.map(candidate =>
+        candidate.get('button').attributes('aria-pressed'),
+      ),
+      mark: candidates[1]?.find('[data-test="chosen"]').text(),
+      status: wrapper.get('[data-test="chosen-status"]').text(),
+      before,
+      after: marked(),
+    }).toEqual({
+      chosenBefore: ['true', null],
+      pressed: ['false', 'true'],
+      mark: '✓ In the draft',
+      status:
+        'Candidate 2 is in the draft; it changed 1 value, marked “changed” below until edited.',
+      before: ['edition-title'],
+      after: [],
+    })
+  })
+
+  it('enters an entry without a proposal by hand and saves it', async () => {
+    const stored = entry({
+      status: 'pending',
+      source: 'capture',
+      path: null,
+      capture: {
+        uuid: 'u',
+        isbn: '9780195066340',
+        title: 'The Decline of the West',
+        creators: ['Oswald Spengler'],
+      },
+      proposal: null,
+    })
+    const { wrapper, api } = await open(fake(stored))
+    const offered = wrapper.find('form').exists()
+    await wrapper
+      .findAll('button')
+      .find(button => button.text() === 'Enter the details by hand')
+      ?.trigger('click')
+    const buttons = wrapper.findAll('form .actions button')
+    await buttons.find(button => button.text() === 'Save draft')?.trigger('click')
+    await settle()
+    expect({ offered, sent: sentDrafts(api) }).toMatchObject({
+      offered: false,
+      sent: [
+        {
+          work: {
+            preferred_title: 'The Decline of the West',
+            contributors: [{ name: 'Oswald Spengler', role: 'aut' }],
+          },
+          edition: {
+            title_proper: 'The Decline of the West',
+            identifiers: [{ scheme: 'isbn13', value: '9780195066340' }],
+          },
+          item: { kind: 'physical' },
+        },
+      ],
+    })
+  })
+
   it('refuses a draft whose contributor has a role of the other level', async () => {
     const { wrapper, api } = await open(fake())
     await wrapper.get('#work-contributor-0-role').setValue('')
@@ -157,8 +228,8 @@ describe('ReviewView', () => {
   })
 
   it.each<[string, IntakeEntryView]>([
-    ['an entry without a proposal', entry({ status: 'pending', proposal: null })],
     ['an applied entry', entry({ status: 'applied' })],
+    ['a rejected entry', entry({ status: 'rejected' })],
   ])('offers no form for %s', async (_, stored) => {
     const { wrapper } = await open(fake(stored))
     expect(wrapper.find('form').exists()).toBe(false)

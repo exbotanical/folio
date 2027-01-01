@@ -4,8 +4,9 @@
 database. It records each work, its editions, and the files and physical copies that carry
 them, names files by one standard, and sorts works into a configured subject tree and form
 vocabulary from their Library of Congress classifications. It identifies new files and
-physical copies through Open Library, the Library of Congress, and Wikidata, and a person
-reviews each identification in a web app before folio files it. Books reach reading devices
+physical copies through Open Library, the Library of Congress, and Wikidata, files each
+identification that matches with confidence, and keeps every filed value editable in a web app,
+where a person reviews the rest. Books reach reading devices
 through OPDS and KOReader sync, and a phone app records physical copies by barcode and photo.
 
 ## Install
@@ -31,7 +32,7 @@ file that `--config PATH` names. Each path is absolute or starts with `~/`.
 | Section | Keys and defaults |
 | --- | --- |
 | `[archive]` | `root`, the flat folder of the archive's files (`$XDG_DATA_HOME/folio/books`); `database` (`<root>/catalog.db`); `covers`, the folder of the Open Library cover images that folio fetches once each (`$XDG_DATA_HOME/folio/covers`) |
-| `[intake]` | `inbox`, the folders that a scan reads (none); `captures`, the folder of capture photos (`$XDG_DATA_HOME/folio/captures`); `apply_threshold`, the score from 0 to 1 at which `folio import --apply` files the top candidate (`0.7`) |
+| `[intake]` | `inbox`, the folders that a scan reads (none); `captures`, the folder of capture photos (`$XDG_DATA_HOME/folio/captures`); `apply_threshold`, the score from 0 to 1 at which the top candidate of an inbox file is filed without review (`0.7`); `watch`, whether `folio serve` scans the inbox folders every 60 seconds and identifies their new files, as a scan from the manager app then does too (`true`); `auto_apply`, whether an identification files an inbox file whose top candidate reaches `apply_threshold` and whose draft can be filed as it is (`true`) |
 | `[server]` | `ui`, the listener of the manager app, the API, OPDS, and KOReader sync (`127.0.0.1:8350`); `capture`, the listener of the phone capture app (`127.0.0.1:8351`); `hosts`, the further names that a request's `Host` may carry, such as the address a reverse proxy serves under (none) |
 | `[sources]` | `user_agent_contact`, the email address that Open Library and Wikidata ask automated clients for (none); `openlibrary.enabled`, `loc.enabled`, `locnames.enabled`, `wikidata.enabled` (`true`) |
 | `[naming]` | `title_case`, Chicago title case for English titles in file names (`true`); `item_id`, the item ID at the end of each file name (`true`) |
@@ -54,7 +55,8 @@ folio import PATH...  Records files as an inbox, identifies each new one, and pr
                       proposal; --apply files each proposal that scores at or above
                       intake.apply_threshold
 folio serve           Serves the manager app, the API, OPDS, and KOReader sync on
-                      server.ui, and the phone capture app on server.capture
+                      server.ui, and the phone capture app on server.capture, and
+                      with intake.watch identifies the inbox folders' new files
 folio kosync add-user NAME
                       Adds a KOReader sync account; the password is read from the
                       terminal or from the first line of standard input
@@ -70,7 +72,7 @@ With the default listeners, `folio serve` serves these URLs:
 
 | URL | Contents |
 | --- | --- |
-| `http://127.0.0.1:8350/` | The manager app: the library, the intake queue with the scan of the inbox folders, the review of each entry's candidates and draft, the entry of a physical copy by typed or scanned ISBN, and the configured fields, subjects, and forms |
+| `http://127.0.0.1:8350/` | The manager app: the library, the intake queue with the scan of the inbox folders, the review of each entry's candidates and draft, the entry of a physical copy by typed or scanned ISBN, the appearance, and the configured fields, subjects, and forms |
 | `http://127.0.0.1:8350/api/openapi.json` | The OpenAPI document of the API under `/api` |
 | `http://127.0.0.1:8350/opds` | The OPDS 2.0 catalogue, with recent additions, subjects, authors, forms, and search |
 | `http://127.0.0.1:8350/kosync` | The KOReader sync server; KOReader's custom sync server setting takes this URL, with an account that `folio kosync add-user` created |
@@ -93,7 +95,8 @@ Shift with a click, Space, or an arrow key to select a range.
 A work's page shows the work, each edition, and each item. Open starts the default desktop
 reader on a file through `xdg-open`, on the machine that folio runs on, so it serves a browser
 on that machine only; Download saves the file. A physical copy is lent and returned from its
-item, and the reading status and dates are set per work. KOReader's latest position shows
+item, and the reading status (not read, reading, read, or abandoned; not read until set) and its
+dates are set per work. KOReader's latest position shows
 beside a file that a sync account has read. Edit turns the page into the review screen's
 editor, and Save files the changes through the same checks as an apply.
 
@@ -105,11 +108,30 @@ the last applied change replaced, also after a restart, unless one of them has c
 Covers come from Open Library once per edition, under its limit of 100 cover requests per 5
 minutes, and the browser loads them from folio only.
 
+## Intake
+
+An entry's draft starts from its top candidate. An inbox file whose top candidate reaches
+`intake.apply_threshold` is filed without review while `intake.auto_apply` is on, and the
+intake queue lists it as applied automatically, with a link to its work's editor. Another
+entry waits in the queue for review, where Use candidate puts a candidate's values in the
+draft, marks that candidate, and marks each value it changed until that value is edited. An
+entry without a proposal, such as one whose lookups failed, is entered by hand from its
+review page.
+
+## Appearance
+
+The apps follow the system's light or dark appearance. Settings in the manager app chooses
+light, dark, or the system's, and one of three themes: Studio, Liner notes, and Instrument
+panel. The browser keeps the choice.
+
 ## The capture app on a phone
 
 The capture app runs in the phone's browser as an installed web app. It scans ISBN barcodes
 with the camera where the browser has `BarcodeDetector`, and accepts a typed ISBN in every
-browser. It stores each capture, with its cover and title page photos and copy fields, in the
+browser. A valid ISBN fills the title, subtitle, authors, publisher, and year, and the cover
+photo, from the sources through folio; each value stays editable, and the person types them
+when the lookup finds no record or folio is out of reach. The values the person keeps or types
+replace the top candidate's in the capture's draft. It stores each capture, with its cover and title page photos and copy fields, in the
 browser under its own UUID, and uploads the stored captures while it is open: at launch, when
 the phone comes online, and every 60 seconds while any wait. A capture leaves the phone only
 when folio acknowledges it, and folio records a resent capture once. The app also stores the
@@ -119,7 +141,10 @@ Browsers give camera access and service workers only to pages served over HTTPS,
 reverse proxy on the LAN serves the capture listener. The proxy requires a client
 certificate, so only a phone with a certificate from the phones' own authority reaches the
 capture endpoints. The capture listener serves the app's files, `POST /api/captures`,
-`GET /api/owned`, `GET /api/copy-fields`, and `/health`, and no route that changes the archive.
+`GET /api/owned`, `GET /api/copy-fields`, `GET /api/isbn/{isbn}`, `GET /api/covers/{key}`,
+and `/health`, and no route that changes the archive. The ISBN lookup reads the sources and
+keeps the record's cover in `archive.covers`, which `GET /api/covers/{key}` then serves; neither
+writes to the catalogue.
 
 The example below uses Caddy on a machine with the LAN address `192.0.2.10`.
 

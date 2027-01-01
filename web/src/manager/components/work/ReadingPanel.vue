@@ -10,7 +10,7 @@ import type { ReadingStatus, WorkView } from '../../../api/generated/types.gen'
 const props = defineProps<{ work: WorkView }>()
 
 const save = useSetReading()
-const status = ref<'' | ReadingStatus>('')
+const status = ref<ReadingStatus>('not_read')
 const started = ref('')
 const finished = ref('')
 const attempted = ref(false)
@@ -21,7 +21,7 @@ const checked = computed(() => readingOf(status.value, started.value, finished.v
 watch(
   () => props.work.reading,
   reading => {
-    status.value = reading?.status ?? ''
+    status.value = reading?.status ?? 'not_read'
     started.value = reading?.started ?? ''
     finished.value = reading?.finished ?? ''
   },
@@ -30,7 +30,8 @@ watch(
 
 function setStatus(event: Event): void {
   const value = event.target instanceof HTMLSelectElement ? event.target.value : ''
-  status.value = READING_STATUSES.find(option => option.value === value)?.value ?? ''
+  status.value =
+    READING_STATUSES.find(option => option.value === value)?.value ?? 'not_read'
   saved.value = false
 }
 
@@ -54,7 +55,6 @@ async function submit(): Promise<void> {
       <div class="field">
         <label for="reading-status">Status</label>
         <select id="reading-status" :value="status" @change="setStatus">
-          <option value="">No status</option>
           <option
             v-for="option in READING_STATUSES"
             :key="option.value"

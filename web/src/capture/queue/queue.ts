@@ -1,5 +1,6 @@
 import { ApiError, messageOf } from '../../api/client'
 
+import type { CaptureDetails } from '../../api/generated/types.gen'
 import type { FieldValue } from '../../lib/fields/values'
 
 export type PhotoKind = 'cover' | 'title_page'
@@ -16,6 +17,8 @@ export interface NewCapture {
   isbn: null | string
   fields: Record<string, FieldValue>
   notes: null | string
+  /** The bibliographic values that the ISBN lookup filled or the person typed. */
+  details: CaptureDetails
   photos: PhotoData[]
 }
 

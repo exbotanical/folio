@@ -6,14 +6,15 @@ use super::Context;
 use super::error::Error;
 use crate::core::model::intake::{IntakeOrigin, IntakeStatus, StoredIntakeEntry};
 use crate::core::report::report;
-use crate::intake::apply::apply;
+use crate::intake::apply::apply_automatically;
 use crate::intake::proposal::{Draft, Proposal};
 use crate::intake::review::identify;
 use crate::intake::scan::scan;
 
 /// Records the files at `paths` as an inbox, identifies each new one, and prints its proposal.
 /// With `apply_top`, each identified entry, whose top candidate scores at or above
-/// `intake.apply_threshold`, is applied, and the rest stay in review.
+/// `intake.apply_threshold`, is applied and recorded as applied automatically, and the rest stay
+/// in review.
 ///
 /// # Errors
 ///
@@ -35,7 +36,7 @@ pub async fn run(
         let entry = identify(&intake, id).await?;
         write_entry(out, &entry)?;
         if apply_top && entry.entry.status == IntakeStatus::Identified {
-            let line = match apply(&intake, id).await {
+            let line = match apply_automatically(&intake, id).await {
                 Ok(applied) => format!("  applied {}", applied.file.unwrap_or_default()),
                 Err(error) => format!("  not applied: {}", report(&error)),
             };

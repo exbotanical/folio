@@ -5,6 +5,8 @@
 >
 import { computed } from 'vue'
 
+import { useChange } from '../../../components/common/changes'
+
 const props = defineProps<{
   legend: string
   /** The prefix of each control's id, unique on the page. */
@@ -13,8 +15,11 @@ const props = defineProps<{
   schemes: readonly { scheme: S; label: string }[]
   /** A new row of the first scheme. */
   blank: () => T
+  /** The key under which a chosen candidate marks the list changed. */
+  change?: string
 }>()
 const rows = defineModel<T[]>({ required: true })
+const { changed, edited } = useChange(() => props.change)
 
 const labels = computed(
   () => new Map(props.schemes.map(({ scheme, label }) => [scheme, label])),
@@ -34,6 +39,13 @@ function setScheme(index: number, event: Event): void {
   }
 }
 
+// An added or removed row is an edit of the list.
+function clicked(event: MouseEvent): void {
+  if (event.target instanceof Element && event.target.closest('button')) {
+    edited()
+  }
+}
+
 function setValue(index: number, event: Event): void {
   if (event.target instanceof HTMLInputElement) {
     const { value } = event.target
@@ -43,8 +55,16 @@ function setValue(index: number, event: Event): void {
 </script>
 
 <template>
-  <fieldset class="scheme-values">
-    <legend>{{ legend }}</legend>
+  <fieldset
+    class="scheme-values"
+    :data-changed="changed ? '' : undefined"
+    @input="edited"
+    @change="edited"
+    @click="clicked"
+  >
+    <legend>
+      {{ legend }}<span v-if="changed" class="changed-mark"> · changed</span>
+    </legend>
     <p v-if="rows.length === 0" class="muted">None.</p>
     <div v-for="(row, index) in rows" :key="index" class="row" data-test="scheme-value">
       <div class="field">
@@ -85,7 +105,7 @@ function setValue(index: number, event: Event): void {
 <style scoped>
 .row {
   display: grid;
-  grid-template-columns: minmax(8rem, 1fr) minmax(12rem, 3fr) auto;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 3fr) auto;
   gap: 0 0.75rem;
   align-items: end;
 }

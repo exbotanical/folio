@@ -58,23 +58,24 @@ describe('fieldText', () => {
 })
 
 describe('readingOf', () => {
-  it('describes a status with its dates, and no status as null', () => {
+  it('describes a status with its dates, and a work that is not read without dates', () => {
     expect([
       readingOf('read', ' 2026-01-02 ', '2026-02-03'),
-      readingOf('', '', ''),
+      readingOf('not_read', '', ''),
     ]).toEqual([
       {
         reading: { status: 'read', started: '2026-01-02', finished: '2026-02-03' },
         problems: [],
       },
-      { reading: null, problems: [] },
+      { reading: { status: 'not_read', started: null, finished: null }, problems: [] },
     ])
   })
 
-  it.each<[string, '' | ReadingStatus, string, string]>([
+  it.each<[string, ReadingStatus, string, string]>([
     ['a start date that is not a date', 'read', 'January', ''],
     ['a finish date that is not a date', 'read', '', '2026-1-2'],
-    ['a date without a status', '', '2026-01-02', ''],
+    ['a start date of a work that is not read', 'not_read', '2026-01-02', ''],
+    ['a finish date of a work that is not read', 'not_read', '', '2026-01-02'],
     ['a finish before the start', 'read', '2026-02-03', '2026-01-02'],
   ])('reports %s', (_, status, started, finished) => {
     expect(readingOf(status, started, finished).problems).toHaveLength(1)

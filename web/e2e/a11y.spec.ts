@@ -25,10 +25,19 @@ const MANAGER_PAGES: [name: string, path: string, heading: string][] = [
 ]
 
 const SCHEMES: ('dark' | 'light')[] = ['light', 'dark']
+const THEMES = ['studio', 'liner_notes', 'instrument_panel']
 
-for (const colorScheme of SCHEMES) {
-  test.describe(`${colorScheme} appearance`, () => {
+for (const [theme, colorScheme] of THEMES.flatMap(name =>
+  SCHEMES.map(scheme => [name, scheme] as const),
+)) {
+  test.describe(`${theme} in the ${colorScheme} appearance`, () => {
     test.use({ colorScheme })
+
+    test.beforeEach(async ({ page }) => {
+      await page.addInitScript(name => {
+        localStorage.setItem('folio.theme', name)
+      }, theme)
+    })
 
     for (const [name, path, heading] of MANAGER_PAGES) {
       test(`the ${name} page meets WCAG A and AA`, async ({ page, manager }) => {
@@ -57,9 +66,23 @@ for (const colorScheme of SCHEMES) {
       expect(await violations(page)).toEqual([])
     })
 
+    test('the review page with a chosen candidate meets WCAG A and AA', async ({
+      page,
+      manager,
+    }) => {
+      expect(manager.find(2)?.status).toBe('review')
+      await page.goto(`${MANAGER}/#/intake/2`)
+      await page.getByRole('button', { name: 'Use candidate 2' }).click()
+      await expect(page.getByTestId('chosen-status')).toBeVisible()
+      await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
+      expect(await violations(page)).toEqual([])
+    })
+
     test('the capture app meets WCAG A and AA', async ({ page, capture }) => {
       expect(capture.fields.length).toBeGreaterThan(0)
       await page.goto(CAPTURE)
+      await page.getByLabel('ISBN').fill('9780195066340')
+      await expect(page.getByText('From the ISBN lookup')).toBeVisible()
       await expect(page.getByLabel('Condition')).toBeVisible()
       expect(await violations(page)).toEqual([])
     })

@@ -3,7 +3,7 @@
 
 use std::fmt::Write;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
 
 use reqwest::StatusCode;
@@ -130,14 +130,38 @@ impl Covers {
     }
 }
 
-/// The name of the cached file of `url`: the SHA-256 of the URL.
-fn key(url: &str) -> PathBuf {
+/// The key of the cached file of `url`: the lowercase hexadecimal SHA-256 of the URL.
+#[must_use]
+pub fn key(url: &str) -> String {
     let digest = Sha256::digest(url.as_bytes());
-    let hex = digest.iter().fold(String::new(), |mut hex, byte| {
+    digest.iter().fold(String::new(), |mut hex, byte| {
         let _ = write!(hex, "{byte:02x}");
         hex
-    });
-    PathBuf::from(hex)
+    })
+}
+
+/// The kept image of the cache key `key` in the folder `cache`, without a fetch. `None` for a
+/// key that is not 64 lowercase hexadecimal digits, and for an image that is not kept.
+///
+/// # Errors
+///
+/// Returns the I/O error of reading the folder.
+pub async fn cached(cache: &Path, key: &str) -> io::Result<Option<Cover>> {
+    let is_key = key.len() == 64
+        && key
+            .bytes()
+            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'));
+    if !is_key {
+        return Ok(None);
+    }
+    match tokio::fs::read(cache.join(key)).await {
+        Ok(bytes) => Ok(image_type(&bytes).map(|content_type| Cover {
+            bytes,
+            content_type,
+        })),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
 }
 
 /// Writes the file through a temporary file in the folder, so that a reader never sees part of

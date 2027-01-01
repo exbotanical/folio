@@ -4,6 +4,7 @@ import { computed, ref, shallowRef, triggerRef } from 'vue'
 import { startSync } from '../queue/sync'
 
 import type { FieldEntry, OwnedEntry } from '../../api/generated/types.gen'
+import type { Lookup } from '../lookup/lookup'
 import type { OwnedList } from '../owned/owned'
 import type { CaptureQueue, NewCapture, QueuedCapture } from '../queue/queue'
 import type { SyncScope } from '../queue/sync'
@@ -15,6 +16,7 @@ export interface CaptureServices {
   owned: OwnedList
   loadCopyFields: () => Promise<FieldEntry[]>
   checkPersistence: () => Promise<Persistence>
+  lookUp: (isbn: string) => Promise<Lookup>
   scope: SyncScope
 }
 
@@ -92,6 +94,11 @@ export const useCaptureStore = defineStore('capture', () => {
     captures.value = await services.queue.list()
   }
 
+  /** Looks an ISBN up through the capture listener. */
+  async function lookUp(isbn: string): Promise<Lookup> {
+    return services ? services.lookUp(isbn) : { status: 'unreachable' }
+  }
+
   function findOwned(isbn: string): OwnedEntry | undefined {
     return owned.value?.find(isbn)
   }
@@ -109,6 +116,7 @@ export const useCaptureStore = defineStore('capture', () => {
     sync,
     capture,
     discard,
+    lookUp,
     findOwned,
   }
 })

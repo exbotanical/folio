@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, provide, reactive, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 
 import { messageOf } from '../../api/client'
+import { DRAFT_CHANGES } from '../../components/common/changes'
 import {
   entryTitle,
   isOpen,
@@ -12,13 +13,20 @@ import {
 import EntryNotes from '../components/intake/EntryNotes.vue'
 import EntryPhotos from '../components/intake/EntryPhotos.vue'
 import CandidateList from '../components/review/CandidateList.vue'
-import { assembleDraft, draftForm, withCandidate } from '../components/review/draft'
+import {
+  assembleDraft,
+  changedKeys,
+  draftForm,
+  isDraftOf,
+  manualDraft,
+  withCandidate,
+} from '../components/review/draft'
 import DraftEditor from '../components/review/DraftEditor.vue'
 import FileFactsList from '../components/review/FileFactsList.vue'
 import { useIntakeEntry, useReject, useSaveDraft } from '../queries/intake'
 import { useFieldSettings, useFormSettings, useGenreSettings } from '../queries/settings'
 
-import type { Applied, Draft } from '../../api/generated/types.gen'
+import type { Applied } from '../../api/generated/types.gen'
 import type { DraftForm } from '../components/review/draft'
 
 const props = defineProps<{ id: number }>()
@@ -35,6 +43,18 @@ const form = ref<DraftForm | null>(null)
 const attempted = ref(false)
 const saved = ref(false)
 const applied = ref<Applied | null>(null)
+// The candidate whose values the draft has, the values its choice changed that no edit has
+// touched since, and the confirmation of the choice.
+const chosen = ref<null | number>(null)
+const changes = reactive(new Set<string>())
+const confirmation = ref<null | string>(null)
+
+provide(DRAFT_CHANGES, {
+  keys: changes,
+  edited: key => {
+    changes.delete(key)
+  },
+})
 
 const fieldEntries = computed(() => fieldSettings.data.value ?? [])
 const formKeys = computed(
@@ -59,21 +79,53 @@ const title = computed(() => (entry.data.value ? entryTitle(entry.data.value) : 
 watch(
   [() => entry.data.value?.id, () => fieldSettings.data.value],
   () => {
-    const draft = entry.data.value?.proposal?.draft
+    const proposal = entry.data.value?.proposal
     form.value =
-      draft && fieldSettings.data.value
-        ? draftForm(draft, fieldSettings.data.value)
+      proposal && fieldSettings.data.value
+        ? draftForm(proposal.draft, fieldSettings.data.value)
         : null
+    const index = (proposal?.candidates ?? []).findIndex(candidate =>
+      isDraftOf(candidate.draft, proposal?.draft ?? candidate.draft),
+    )
+    chosen.value = index === -1 ? null : index
+    changes.clear()
+    confirmation.value = null
     attempted.value = false
     saved.value = false
   },
   { immediate: true },
 )
 
-function choose(candidate: Draft): void {
-  if (form.value) {
-    form.value = withCandidate(form.value, candidate, fieldEntries.value)
-    saved.value = false
+function choose(index: number): void {
+  const candidate = entry.data.value?.proposal?.candidates?.[index]
+  if (!form.value || !candidate) {
+    return
+  }
+  const next = withCandidate(form.value, candidate.draft, fieldEntries.value)
+  const changed = changedKeys(form.value, next)
+  form.value = next
+  chosen.value = index
+  changes.clear()
+  for (const key of changed) {
+    changes.add(key)
+  }
+  confirmation.value = confirmationOf(index, changed.size)
+  saved.value = false
+}
+
+function confirmationOf(index: number, count: number): string {
+  const candidate = `Candidate ${String(index + 1)} is in the draft`
+  if (count === 0) {
+    return `${candidate}; it changed no value.`
+  }
+  const values = count === 1 ? '1 value' : `${String(count)} values`
+  return `${candidate}; it changed ${values}, marked “changed” below until edited.`
+}
+
+// A pending entry, or one whose identification failed, has no draft; a person enters it here.
+function enterByHand(): void {
+  if (entry.data.value) {
+    form.value = draftForm(manualDraft(entry.data.value), fieldEntries.value)
   }
 }
 
@@ -145,14 +197,24 @@ async function rejectEntry(): Promise<void> {
     <p v-else-if="!isOpen(entry.data.value)" class="muted">
       The entry is {{ statusLabel(entry.data.value.status).toLowerCase() }}.
     </p>
-    <p v-else-if="!form" class="muted">
-      The entry has no proposal yet; identify it from the intake queue.
-    </p>
+    <div v-else-if="!form" class="panel">
+      <p class="muted">
+        The entry has no proposal yet. Identify it from the intake queue, or enter its
+        details by hand.
+      </p>
+      <button type="button" class="primary" @click="enterByHand">
+        Enter the details by hand
+      </button>
+    </div>
     <template v-else>
       <CandidateList
         :candidates="entry.data.value.proposal?.candidates ?? []"
+        :chosen="chosen"
         @choose="choose"
       />
+      <p v-if="confirmation" class="toast" role="status" data-test="chosen-status">
+        {{ confirmation }}
+      </p>
       <form novalidate @submit.prevent="submit(true)">
         <DraftEditor
           v-model="form"

@@ -1,12 +1,17 @@
 <script setup lang="ts">
+import { useChange } from '../../../components/common/changes'
+
 import type { SubjectEntry } from '../../../api/generated/types.gen'
 
-defineProps<{
+const props = defineProps<{
   subjects: readonly SubjectEntry[]
   /** The prefix of each control's id, unique on the page. */
   idPrefix: string
+  /** The key under which a chosen candidate marks the subjects changed. */
+  change?: string
 }>()
 const keys = defineModel<string[]>({ required: true })
+const { changed, edited } = useChange(() => props.change)
 
 /** The depth of a node in the tree, from 0 for a top-level subject. */
 function depth(subject: SubjectEntry): number {
@@ -23,8 +28,8 @@ function toggle(key: string, event: Event): void {
 </script>
 
 <template>
-  <fieldset class="subjects">
-    <legend>Subjects</legend>
+  <fieldset class="subjects" :data-changed="changed ? '' : undefined" @change="edited">
+    <legend>Subjects<span v-if="changed" class="changed-mark"> · changed</span></legend>
     <p class="muted">The genre rules add the subjects that the classifications match.</p>
     <ul>
       <li

@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::{StatusCode, header};
@@ -8,10 +10,12 @@ use utoipa::{IntoParams, ToSchema};
 
 use crate::core::fields::FieldValues;
 use crate::core::model::intake::{IntakeId, IntakeOrigin, IntakeStatus, StoredIntakeEntry};
+use crate::core::model::work::WorkId;
+use crate::core::report::report;
 use crate::intake::apply::{Applied, apply as apply_entry};
 use crate::intake::capture::{self, Capture};
 use crate::intake::proposal::{Draft, Proposal};
-use crate::intake::{review, scan as scan_inbox};
+use crate::intake::{automate, review, scan as scan_inbox};
 use crate::interfaces::web::AppState;
 use crate::interfaces::web::error::{ApiError, ErrorBody};
 use crate::store;
@@ -39,6 +43,10 @@ pub struct IntakeEntryView {
     pub proposal: Option<Proposal>,
     /// Why the last identification failed.
     pub error: Option<String>,
+    /// The work that applying the entry filed it under, while that work exists.
+    pub applied_work: Option<WorkId>,
+    /// Whether folio applied the entry without a person's review.
+    pub applied_automatically: bool,
     #[serde(with = "time::serde::rfc3339")]
     #[schema(value_type = String, format = DateTime)]
     pub created_at: OffsetDateTime,
@@ -159,7 +167,9 @@ pub async fn photo(
     Ok(([(header::CONTENT_TYPE, content_type)], PhotoBytes(bytes)).into_response())
 }
 
-/// Records the new files of the configured inbox folders as pending entries.
+/// Records the new files of the configured inbox folders as pending entries. With
+/// `intake.watch` on, folio then identifies them, and files those that `intake.auto_apply`
+/// files, after the response.
 #[utoipa::path(
     post,
     operation_id = "scanInbox",
@@ -170,6 +180,11 @@ pub async fn photo(
 pub async fn scan(State(state): State<AppState>) -> Result<Json<Scanned>, ApiError> {
     let intake = &state.intake;
     let entries = scan_inbox::scan(intake, &intake.config.intake.inbox).await?;
+    if intake.config.intake.watch {
+        let intake = Arc::clone(intake);
+        let created = entries.clone();
+        tokio::spawn(async move { automate::identify_new(&intake, &created).await });
+    }
     Ok(Json(Scanned { entries }))
 }
 
@@ -193,7 +208,9 @@ pub async fn physical(
     Ok((StatusCode::CREATED, Json(view(&state, stored).await?)))
 }
 
-/// Looks the entry up in the sources and stores a proposal with ranked candidates.
+/// Looks the entry up in the sources and stores a proposal with ranked candidates. With
+/// `intake.auto_apply` on, an entry that identification marks identified is then filed; a
+/// failed apply leaves it identified.
 #[utoipa::path(
     post,
     operation_id = "identifyIntakeEntry",
@@ -210,7 +227,21 @@ pub async fn identify(
     State(state): State<AppState>,
     Path(id): Path<IntakeId>,
 ) -> Result<Json<IntakeEntryView>, ApiError> {
-    let stored = review::identify(&state.intake, id).await?;
+    let intake = &state.intake;
+    let mut stored = review::identify(intake, id).await?;
+    match automate::file_confident(intake, id).await {
+        Ok(None) => {}
+        Ok(Some(_)) => {
+            stored = store::intake::get(&intake.pool, id)
+                .await?
+                .ok_or_else(|| ApiError::not_found("the intake entry"))?;
+        }
+        // The entry stays identified, and its apply reports the failure again.
+        Err(error) => {
+            let error = report(&error);
+            tracing::warn!(entry = id.0, %error, "the automatic apply of an entry failed");
+        }
+    }
     Ok(Json(view(&state, stored).await?))
 }
 
@@ -305,6 +336,8 @@ async fn view(state: &AppState, stored: StoredIntakeEntry) -> Result<IntakeEntry
         status: stored.entry.status,
         proposal,
         error: stored.entry.error,
+        applied_work: stored.applied_work,
+        applied_automatically: stored.applied_automatically,
         created_at: stored.created_at,
         updated_at: stored.updated_at,
     })

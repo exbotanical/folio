@@ -1,6 +1,6 @@
 //! The HTTP server: the UI listener with the manager app, the API, OPDS, `KOReader` sync, and
 //! the archive files, and the capture listener with only the phone capture app, its two
-//! endpoints, and the copy fields it renders. Both listeners check the Host of every request
+//! endpoints, the copy fields it renders, and the read-only ISBN lookup with its kept covers. Both listeners check the Host of every request
 //! and the Origin of every state-changing request.
 
 mod api;
@@ -26,7 +26,7 @@ use tokio::sync::watch;
 pub use self::api::openapi;
 use self::guard::AllowedHosts;
 use crate::desktop::{Launcher, XdgOpen};
-use crate::intake::Intake;
+use crate::intake::{Intake, automate};
 
 /// What every handler reads.
 #[derive(Clone)]
@@ -68,14 +68,17 @@ pub fn capture_router(intake: Arc<Intake>, listener: SocketAddr) -> Router {
         )
         .route("/api/owned", get(api::captures::owned))
         .route("/api/copy-fields", get(api::captures::copy_fields))
+        .route("/api/isbn/{isbn}", get(api::captures::isbn))
+        .route("/api/covers/{key}", get(api::captures::cover))
         .route("/health", get(health))
         .layer(guard::cross_origin())
         .layer(from_fn_with_state(allowed, guard::require_host))
         .with_state(AppState { intake })
 }
 
-/// Serves the UI and capture routers on their listeners until `stop` completes, then stops
-/// accepting connections and waits for the open requests to finish.
+/// Serves the UI and capture routers on their listeners, and watches the inbox folders, until
+/// `stop` completes, then stops accepting connections and waits for the open requests and the
+/// entry that the watch identifies to finish.
 ///
 /// # Errors
 ///
@@ -87,19 +90,27 @@ pub async fn serve(
     stop: impl Future<Output = ()> + Send + 'static,
 ) -> io::Result<()> {
     let ui_router = ui_router(Arc::clone(&intake), Arc::new(XdgOpen), ui.local_addr()?);
-    let capture_router = capture_router(intake, capture.local_addr()?);
+    let capture_router = capture_router(Arc::clone(&intake), capture.local_addr()?);
     let (stopping, stopped) = watch::channel(false);
     let shutdown = |mut stopped: watch::Receiver<bool>| async move {
         let _ = stopped.wait_for(|stopping| *stopping).await;
     };
     let ui_server = axum::serve(ui, ui_router).with_graceful_shutdown(shutdown(stopped.clone()));
     let capture_server =
-        axum::serve(capture, capture_router).with_graceful_shutdown(shutdown(stopped));
+        axum::serve(capture, capture_router).with_graceful_shutdown(shutdown(stopped.clone()));
+    let watcher = async {
+        automate::watch(&intake, stopped).await;
+        Ok(())
+    };
     tokio::spawn(async move {
         stop.await;
         stopping.send_replace(true);
     });
-    tokio::try_join!(ui_server.into_future(), capture_server.into_future())?;
+    tokio::try_join!(
+        ui_server.into_future(),
+        capture_server.into_future(),
+        watcher
+    )?;
     Ok(())
 }
 

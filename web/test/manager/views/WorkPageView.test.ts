@@ -189,6 +189,26 @@ describe('WorkPageView', () => {
     })
   })
 
+  it('opens the editor at once when the link asks for edit mode', async () => {
+    fake()
+    const { wrapper } = await mountManager('/works/1?edit=1')
+    await settle()
+    expect(wrapper.find('#work-title').exists()).toBe(true)
+  })
+
+  it('offers the four reading statuses and refuses a date on a work that is not read', async () => {
+    const api = fake()
+    const { wrapper } = await mountManager('/works/1')
+    const options = wrapper.findAll('#reading-status option').map(option => option.text())
+    await wrapper.get('#reading-status').setValue('not_read')
+    await wrapper.get('form.reading').trigger('submit')
+    await settle()
+    expect({ options, sent: api.bodies('PUT', '/api/works/1').length }).toEqual({
+      options: ['Not read', 'Reading', 'Read', 'Abandoned'],
+      sent: 0,
+    })
+  })
+
   it('cancels an edit without saving, and lists the problems of a draft', async () => {
     const api = fake()
     const { wrapper } = await mountManager('/works/1')

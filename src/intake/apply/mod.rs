@@ -53,6 +53,24 @@ pub struct Applied {
 /// [`IntakeError::Exists`] when the standard name is taken, and the errors of reading, writing,
 /// and the database.
 pub async fn apply(intake: &Intake, id: IntakeId) -> Result<Applied, IntakeError> {
+    apply_entry(intake, id, false).await
+}
+
+/// Applies the draft of an entry as [`apply`] does, and records that folio applied it without a
+/// person's review.
+///
+/// # Errors
+///
+/// Returns the errors of [`apply`].
+pub async fn apply_automatically(intake: &Intake, id: IntakeId) -> Result<Applied, IntakeError> {
+    apply_entry(intake, id, true).await
+}
+
+async fn apply_entry(
+    intake: &Intake,
+    id: IntakeId,
+    automatically: bool,
+) -> Result<Applied, IntakeError> {
     let stored = entry(intake, id).await?;
     let proposal = match (stored.entry.status, stored.entry.proposal) {
         (IntakeStatus::Identified | IntakeStatus::Review, Some(value)) => decode(id, value)?,
@@ -68,15 +86,45 @@ pub async fn apply(intake: &Intake, id: IntakeId) -> Result<Applied, IntakeError
             "the item kind does not match the entry's origin",
         ));
     }
+    let filing = Filing { id, automatically };
     match source {
-        Some(source) => apply_file(intake, id, proposal, &source).await,
-        None => apply_physical(intake, id, &proposal).await,
+        Some(source) => apply_file(intake, filing, proposal, &source).await,
+        None => apply_physical(intake, filing, &proposal).await,
+    }
+}
+
+/// The entry that an apply files, and whether folio files it without a person's review.
+#[derive(Clone, Copy)]
+struct Filing {
+    id: IntakeId,
+    automatically: bool,
+}
+
+impl Filing {
+    /// Marks the entry applied under `work` with the proposal as filed.
+    async fn record(
+        self,
+        conn: &mut sqlx::SqliteConnection,
+        proposal: &Proposal,
+        work: WorkId,
+    ) -> Result<(), IntakeError> {
+        let proposal = encode(self.id, proposal)?;
+        store::intake::set_state(
+            &mut *conn,
+            self.id,
+            IntakeStatus::Applied,
+            Some(&proposal),
+            None,
+        )
+        .await?;
+        store::intake::set_applied(&mut *conn, self.id, work, self.automatically).await?;
+        Ok(())
     }
 }
 
 async fn apply_file(
     intake: &Intake,
-    id: IntakeId,
+    filing: Filing,
     mut proposal: Proposal,
     source: &Path,
 ) -> Result<Applied, IntakeError> {
@@ -106,9 +154,7 @@ async fn apply_file(
             filed.work,
         )
         .await?;
-        let proposal = encode(id, &proposal)?;
-        store::intake::set_state(&mut *tx, id, IntakeStatus::Applied, Some(&proposal), None)
-            .await?;
+        filing.record(&mut tx, &proposal, filed.work).await?;
         tx.commit().await.map_err(store::Error::from)?;
         Ok::<(), IntakeError>(())
     };
@@ -124,7 +170,7 @@ async fn apply_file(
         }
     };
     Ok(Applied {
-        entry: id,
+        entry: filing.id,
         work: filed.work,
         edition: filed.edition,
         item: filed.item,
@@ -136,7 +182,7 @@ async fn apply_file(
 
 async fn apply_physical(
     intake: &Intake,
-    id: IntakeId,
+    filing: Filing,
     proposal: &Proposal,
 ) -> Result<Applied, IntakeError> {
     let mut tx = intake.pool.begin().await.map_err(store::Error::from)?;
@@ -148,11 +194,10 @@ async fn apply_physical(
         filed.work,
     )
     .await?;
-    let stored = encode(id, proposal)?;
-    store::intake::set_state(&mut *tx, id, IntakeStatus::Applied, Some(&stored), None).await?;
+    filing.record(&mut tx, proposal, filed.work).await?;
     tx.commit().await.map_err(store::Error::from)?;
     Ok(Applied {
-        entry: id,
+        entry: filing.id,
         work: filed.work,
         edition: filed.edition,
         item: filed.item,

@@ -37,20 +37,6 @@ pub enum Badge {
     OnLoan,
 }
 
-/// The reading status that the library filters by, or `none` for works without one.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, sqlx::Type, Serialize, Deserialize, ToSchema)]
-#[sqlx(rename_all = "snake_case")]
-#[serde(rename_all = "snake_case")]
-pub enum ReadingFilter {
-    Want,
-    Reading,
-    Read,
-    Abandoned,
-    #[sqlx(rename = "none")]
-    #[serde(rename = "none")]
-    Unmarked,
-}
-
 /// The column that the library's rows are sorted by.
 #[derive(
     Debug, Clone, Copy, Default, PartialEq, Eq, sqlx::Type, Serialize, Deserialize, ToSchema,

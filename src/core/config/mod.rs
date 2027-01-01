@@ -55,6 +55,10 @@ pub struct Intake {
     pub captures: PathBuf,
     /// The score, from 0 to 1, at or above which an import applies its top candidate.
     pub apply_threshold: f64,
+    /// Whether `folio serve` scans the inbox folders and identifies their new files itself.
+    pub watch: bool,
+    /// Whether an identification files an entry that reaches the apply threshold.
+    pub auto_apply: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -167,6 +171,8 @@ impl Config {
                     .collect::<Result<_, _>>()?,
                 captures: Some(path_text(&self.intake.captures)?),
                 apply_threshold: Some(self.intake.apply_threshold),
+                watch: Some(self.intake.watch),
+                auto_apply: Some(self.intake.auto_apply),
             },
             server: ServerFile {
                 ui: Some(self.server.ui),
@@ -226,6 +232,10 @@ struct IntakeFile {
     captures: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     apply_threshold: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    watch: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    auto_apply: Option<bool>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -301,6 +311,8 @@ fn resolve(file: ConfigFile, dirs: &Dirs) -> Result<Config, ConfigError> {
             inbox,
             captures,
             apply_threshold,
+            watch: file.intake.watch.unwrap_or(true),
+            auto_apply: file.intake.auto_apply.unwrap_or(true),
         },
         server: Server {
             ui: file.server.ui.unwrap_or(loopback(DEFAULT_UI_PORT)),
@@ -388,6 +400,8 @@ mod tests {
                     inbox: vec![],
                     captures: "/home/u/.local/share/folio/captures".into(),
                     apply_threshold: 0.7,
+                    watch: true,
+                    auto_apply: true,
                 },
                 Server {
                     ui: "127.0.0.1:8350".parse().unwrap(),
@@ -426,6 +440,8 @@ mod tests {
             inbox = ["~/Downloads", "/srv/inbox"]
             captures = "/srv/captures"
             apply_threshold = 0.9
+            watch = false
+            auto_apply = false
 
             [server]
             ui = "0.0.0.0:9000"
@@ -461,6 +477,7 @@ mod tests {
                 config.intake.inbox,
                 config.intake.captures,
                 config.intake.apply_threshold,
+                (config.intake.watch, config.intake.auto_apply),
                 config.server,
             ),
             (
@@ -472,6 +489,7 @@ mod tests {
                 vec!["/home/u/Downloads".into(), "/srv/inbox".into()],
                 "/srv/captures".into(),
                 0.9,
+                (false, false),
                 Server {
                     ui: "0.0.0.0:9000".parse().unwrap(),
                     capture: "[::1]:9001".parse().unwrap(),

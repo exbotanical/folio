@@ -2,7 +2,8 @@
 import { computed } from 'vue'
 
 import { valueLabel } from '../../../lib/fields/values'
-import { HOLDINGS, READINGS } from '../../../lib/library/shelf'
+import { READING_STATUSES } from '../../../lib/library/describe'
+import { HOLDINGS } from '../../../lib/library/shelf'
 
 import type {
   FieldEntry,
@@ -95,7 +96,7 @@ function setReading(event: Event): void {
   const value = valueOf(event)
   change({
     ...props.filters,
-    reading: READINGS.find(option => option.value === value)?.value,
+    reading: READING_STATUSES.find(option => option.value === value)?.value,
   })
 }
 
@@ -227,7 +228,11 @@ function setLoan(event: Event): void {
       <label for="filter-reading">Reading status</label>
       <select id="filter-reading" :value="filters.reading ?? ''" @change="setReading">
         <option value="">Any</option>
-        <option v-for="option in READINGS" :key="option.value" :value="option.value">
+        <option
+          v-for="option in READING_STATUSES"
+          :key="option.value"
+          :value="option.value"
+        >
           {{ option.label }}
         </option>
       </select>
@@ -247,7 +252,7 @@ function setLoan(event: Event): void {
 <style scoped>
 .filters {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 11rem), 1fr));
   gap: 0 0.75rem;
   margin: 0 0 1rem;
   padding: 0.75rem;

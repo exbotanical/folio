@@ -102,6 +102,40 @@ describe('IntakeView', () => {
     })
   })
 
+  it('links a pending entry to entry by hand and an entry applied automatically to its work', async () => {
+    new FakeApi()
+      .on('GET', '/api/intake', () =>
+        json([
+          ENTRIES[1],
+          entry({
+            id: 3,
+            status: 'applied',
+            applied_work: 12,
+            applied_automatically: true,
+          }),
+          entry({ id: 4, status: 'applied', applied_work: 13 }),
+        ]),
+      )
+      .install()
+    const { wrapper } = await mountManager('/intake')
+    const cards = wrapper.findAll('[data-test="entry"]')
+    const href = (card: (typeof cards)[number], selector: string) => {
+      const link = card.find(selector)
+      return link.exists() ? link.attributes('href') : null
+    }
+    expect(
+      cards.map(card => [
+        href(card, 'a[aria-label^="Enter by hand"]'),
+        card.find('[data-test="automatic"]').exists(),
+        href(card, '[data-test="edit-work"]'),
+      ]),
+    ).toEqual([
+      ['/intake/2', false, null],
+      [null, true, '/works/12?edit=1'],
+      [null, false, '/works/13?edit=1'],
+    ])
+  })
+
   it('reports a queue that does not load', async () => {
     new FakeApi().install()
     const { wrapper } = await mountManager('/intake')

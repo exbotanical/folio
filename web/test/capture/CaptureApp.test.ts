@@ -97,9 +97,87 @@ describe('CaptureApp', () => {
     })
   })
 
+  it('fills the details and the cover from the ISBN lookup and queues the edited values', async () => {
+    const { wrapper, store, lookup } = await app(true)
+    await wrapper.get('#capture-isbn').setValue('0-19-506634-0')
+    await vi.waitFor(() => {
+      expect(wrapper.get('[data-test="lookup"]').attributes('data-state')).toBe('filled')
+    })
+    const value = (id: string) => wrapper.get<HTMLInputElement>(id).element.value
+    const filled = {
+      title: value('#capture-title'),
+      creators: value('#capture-creators'),
+      year: value('#capture-year'),
+      marked: wrapper.findAll('.details [data-changed]').length,
+      cover: wrapper.get('.preview').text().includes('From the ISBN lookup'),
+    }
+    await wrapper.get('#capture-title').setValue('The Decline of the West, abridged')
+    const marked = wrapper.findAll('.details [data-changed]').length
+    await wrapper.get('form').trigger('submit')
+    await vi.waitFor(() => {
+      expect(store.captures).toHaveLength(1)
+    })
+    const [queued] = store.captures
+    expect({
+      isbns: lookup.isbns,
+      filled,
+      marked,
+      details: queued?.details,
+      photos: queued?.photos.map(photo => [photo.kind, photo.type]),
+    }).toEqual({
+      isbns: ['9780195066340'],
+      filled: {
+        title: 'The Decline of the West',
+        creators: 'Oswald Spengler',
+        year: '1991',
+        marked: 4,
+        cover: true,
+      },
+      marked: 3,
+      details: {
+        title: 'The Decline of the West, abridged',
+        subtitle: null,
+        creators: ['Oswald Spengler'],
+        publisher: 'Oxford University Press',
+        year: 1991,
+      },
+      photos: [['cover', 'image/jpeg']],
+    })
+  })
+
+  it('keeps a title typed before the lookup', async () => {
+    const { wrapper } = await app()
+    await wrapper.get('#capture-title').setValue('My copy')
+    await wrapper.get('#capture-isbn').setValue('9780195066340')
+    await vi.waitFor(() => {
+      expect(wrapper.get('[data-test="lookup"]').attributes('data-state')).toBe('filled')
+    })
+    expect([
+      wrapper.get<HTMLInputElement>('#capture-title').element.value,
+      wrapper.get<HTMLInputElement>('#capture-publisher').element.value,
+    ]).toEqual(['My copy', 'Oxford University Press'])
+  })
+
+  it.each(['missing', 'unreachable'] as const)(
+    'leaves the details empty with a notice when the lookup is %s',
+    async status => {
+      const { wrapper, lookup } = await app()
+      lookup.result = { status }
+      await wrapper.get('#capture-isbn').setValue('9780195066340')
+      await vi.waitFor(() => {
+        expect(wrapper.get('[data-test="lookup"]').attributes('data-state')).toBe(status)
+      })
+      expect([
+        wrapper.get<HTMLInputElement>('#capture-title').element.value,
+        wrapper.find('.preview').exists(),
+        wrapper.get('[data-test="lookup"]').text().includes('by hand'),
+      ]).toEqual(['', false, true])
+    },
+  )
+
   it.each([
     ['an invalid ISBN', '9780195066341'],
-    ['neither an ISBN nor a photo', ''],
+    ['neither an ISBN, a title, nor a photo', ''],
   ])('refuses a capture with %s', async (_, isbn) => {
     const { wrapper, store } = await app()
     await wrapper.get('#capture-isbn').setValue(isbn)

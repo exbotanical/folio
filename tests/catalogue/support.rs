@@ -57,18 +57,33 @@ pub struct Archive {
     pub opened: Arc<Opened>,
 }
 
+/// The intake switches of an archive whose tests run each intake step themselves.
+const MANUAL: &str = "watch = false\nauto_apply = false";
+
 impl Archive {
-    /// An archive whose configuration file has `extra` appended to the paths.
+    /// An archive whose configuration file has `extra` appended to the paths, and whose intake
+    /// runs only when a test asks for each step.
     pub async fn new(extra: &str) -> Self {
-        Self::build(extra, "https://covers.test").await
+        Self::build(MANUAL, extra, "https://covers.test").await
     }
 
-    /// An archive whose Open Library covers are served under `/covers` of the mock server.
-    pub async fn with_covers() -> Self {
-        Self::build("", "/covers").await
+    /// An archive with `intake.watch` and `intake.auto_apply` on.
+    pub async fn automated(extra: &str) -> Self {
+        Self::build(
+            "watch = true\nauto_apply = true",
+            extra,
+            "https://covers.test",
+        )
+        .await
     }
 
-    async fn build(extra: &str, covers: &str) -> Self {
+    /// An archive whose configuration file has `extra` appended and whose Open Library covers
+    /// are served under `/covers` of the mock server.
+    pub async fn with_covers(extra: &str) -> Self {
+        Self::build(MANUAL, extra, "/covers").await
+    }
+
+    async fn build(intake: &str, extra: &str, covers: &str) -> Self {
         let dir = tempfile::tempdir().unwrap();
         for folder in ["books", "inbox", "captures"] {
             std::fs::create_dir_all(dir.path().join(folder)).unwrap();
@@ -76,7 +91,7 @@ impl Archive {
         let root = dir.path().display();
         let text = format!(
             "[archive]\nroot = \"{root}/books\"\n\n[intake]\ninbox = [\"{root}/inbox\"]\n\
-             captures = \"{root}/captures\"\n\n{extra}\n"
+             captures = \"{root}/captures\"\n{intake}\n\n{extra}\n"
         );
         let config_path = dir.path().join("config.toml");
         std::fs::write(&config_path, text).unwrap();
@@ -102,12 +117,7 @@ impl Archive {
             wikidata: server.uri(),
         };
         let sources = Sources::new(&config.sources, &endpoints).unwrap();
-        let intake = Arc::new(Intake {
-            pool,
-            config,
-            sources,
-            formats: Registry::default(),
-        });
+        let intake = Arc::new(Intake::new(pool, config, sources, Registry::default()));
         Self {
             dir,
             intake,
@@ -260,16 +270,17 @@ pub async fn created(archive: &Archive, uri: &str, body: Value) -> Value {
     view
 }
 
-/// The name of a content-hashed file of the app built into `web/dist/<app>`.
+/// The name of the entry script of the app built into `web/dist/<app>`; the fonts that both
+/// apps bundle have one name in each build.
 pub fn hashed_file(app: &str) -> String {
     let directory = format!("{}/web/dist/{app}/assets", env!("CARGO_MANIFEST_DIR"));
     std::fs::read_dir(directory)
         .unwrap()
-        .next()
-        .unwrap()
-        .unwrap()
-        .file_name()
-        .into_string()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .find(|name| {
+            name.starts_with("index-")
+                && Path::new(name).extension().and_then(|e| e.to_str()) == Some("js")
+        })
         .unwrap()
 }
 

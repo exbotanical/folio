@@ -37,6 +37,9 @@ const BULK = 'bulk'
 export function useLibraryWorks(state: () => ShelfState) {
   return useQuery({
     key: () => [LIBRARY, 'works', worksQuery(state())],
+    // Another node, filter, or sort keeps the previous rows until its own arrive, so that the
+    // page keeps its height and its scroll position.
+    placeholderData: previous => previous,
     query: async () =>
       (await listLibraryWorks({ query: worksQuery(state()), throwOnError: true })).data,
   })
@@ -45,6 +48,7 @@ export function useLibraryWorks(state: () => ShelfState) {
 export function useLibraryTree(axis: () => Axis, filters: () => Filters) {
   return useQuery({
     key: () => [LIBRARY, 'tree', axis(), filters()],
+    placeholderData: previous => previous,
     query: async () =>
       (
         await getLibraryTree({
@@ -116,7 +120,7 @@ export function workOf(view: WorkView): Work {
     form: view.form ?? null,
     notes: view.notes ?? null,
     fields: view.fields ?? {},
-    reading: view.reading ?? null,
+    reading: view.reading ?? { status: 'not_read' },
     titles: view.titles ?? [],
     contributions: view.contributions ?? [],
     relations: view.relations ?? [],
@@ -125,7 +129,7 @@ export function workOf(view: WorkView): Work {
 
 export function useSetReading() {
   return useCatalogueMutation(
-    async ({ work, reading }: { work: WorkView; reading: null | Reading }) =>
+    async ({ work, reading }: { work: WorkView; reading: Reading }) =>
       (
         await updateWork({
           path: { id: work.id },

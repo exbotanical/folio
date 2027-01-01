@@ -6,9 +6,9 @@ use utoipa::{IntoParams, ToSchema};
 use super::page::{PageView, limit};
 use crate::core::model::agent::AgentId;
 use crate::core::model::edition::EditionId;
-use crate::core::model::library::{Axis, Badge, Holding, Order, ReadingFilter, Sort};
+use crate::core::model::library::{Axis, Badge, Holding, Order, Sort};
 use crate::core::model::location::LocationId;
-use crate::core::model::work::WorkId;
+use crate::core::model::work::{ReadingStatus, WorkId};
 use crate::interfaces::web::AppState;
 use crate::interfaces::web::error::{ApiError, ErrorBody};
 use crate::store::library::{self, Filters, Node, Row, Tree};
@@ -37,7 +37,7 @@ pub struct LibraryFilters {
     condition: Option<String>,
     /// Whether a copy of the work is on loan.
     on_loan: Option<bool>,
-    reading: Option<ReadingFilter>,
+    reading: Option<ReadingStatus>,
     /// Words that the work's titles, its editions' titles, or its contributors' names contain as
     /// word prefixes.
     q: Option<String>,

@@ -8,8 +8,12 @@ import type {
   ScoredCandidate,
 } from '../../../api/generated/types.gen'
 
-defineProps<{ candidates: readonly ScoredCandidate[] }>()
-const emit = defineEmits<{ choose: [draft: Draft] }>()
+defineProps<{
+  candidates: readonly ScoredCandidate[]
+  /** The position of the candidate whose values the draft has, or `null` for none. */
+  chosen: null | number
+}>()
+const emit = defineEmits<{ choose: [index: number] }>()
 
 const COMPONENTS: readonly {
   key: Exclude<keyof CandidateScore, 'total'>
@@ -43,14 +47,21 @@ function published(draft: Draft): string {
       <li
         v-for="(candidate, index) in candidates"
         :key="index"
-        class="panel"
+        class="panel candidate"
+        :aria-current="index === chosen ? 'true' : undefined"
+        :data-chosen="index === chosen ? '' : undefined"
         data-test="candidate"
       >
-        <h3>
-          {{
-            candidate.draft.edition.title_proper || candidate.draft.work.preferred_title
-          }}
-        </h3>
+        <div class="candidate-head">
+          <h3>
+            {{
+              candidate.draft.edition.title_proper || candidate.draft.work.preferred_title
+            }}
+          </h3>
+          <span v-if="index === chosen" class="chosen-mark" data-test="chosen">
+            <span aria-hidden="true">✓</span> In the draft
+          </span>
+        </div>
         <p v-if="people(candidate.draft)">{{ people(candidate.draft) }}</p>
         <p v-if="published(candidate.draft)" class="muted">
           {{ published(candidate.draft) }}
@@ -67,7 +78,12 @@ function published(draft: Draft): string {
         <p v-if="candidate.sources?.length" data-test="sources">
           Sources: {{ candidate.sources.map(sourceLabel).join(', ') }}
         </p>
-        <button type="button" @click="emit('choose', candidate.draft)">
+        <button
+          type="button"
+          :class="{ primary: index !== chosen }"
+          :aria-pressed="index === chosen ? 'true' : 'false'"
+          @click="emit('choose', index)"
+        >
           Use candidate {{ index + 1 }}
         </button>
       </li>
@@ -86,5 +102,35 @@ function published(draft: Draft): string {
 
 .candidates p {
   margin: 0.25rem 0;
+}
+
+.candidate {
+  margin: 0;
+  border-left: 4px solid transparent;
+}
+
+.candidate[data-chosen] {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.candidate-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.chosen-mark {
+  padding: 1px 8px;
+  border-radius: var(--radius-1);
+  background: var(--accent-weak);
+  color: var(--accent-ink);
+  font-family: var(--label-font);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: var(--label-tracking);
+  text-transform: var(--label-case);
 }
 </style>

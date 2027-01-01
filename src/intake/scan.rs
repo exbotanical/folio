@@ -10,35 +10,34 @@ use crate::core::model::intake::{IntakeEntry, IntakeId, IntakeOrigin, IntakeStat
 use crate::formats::{Registry, digest};
 use crate::store;
 
-/// A file of a supported format that a scan found.
-struct Found {
-    path: String,
-    sha256: String,
-}
-
 /// Records each file under `roots`, or each root that is a file, as a pending entry, skipping
 /// hidden files and folders, files of no supported format, files whose path is not UTF-8, and
-/// files that are already recorded by path or SHA-256. Returns the new entries in the order
-/// found.
+/// files that are already recorded by path or SHA-256. A file whose path an open entry has is
+/// not read. One scan runs at a time. Returns the new entries in the order found.
 ///
 /// # Errors
 ///
 /// Returns [`IntakeError::Io`] when a folder or file cannot be read, and [`IntakeError::Store`]
 /// when a query fails.
 pub async fn scan(intake: &Intake, roots: &[PathBuf]) -> Result<Vec<IntakeId>, IntakeError> {
+    let _scanning = intake.scanning.lock().await;
     let roots = roots.to_vec();
     let formats = intake.formats.clone();
     let found = tokio::task::spawn_blocking(move || find(&formats, &roots)).await??;
     let mut created = Vec::new();
-    for file in found {
-        if store::intake::is_recorded(&intake.pool, &file.path, &file.sha256).await? {
+    for path in found {
+        if store::intake::has_open_path(&intake.pool, &path).await? {
+            continue;
+        }
+        let hashed = path.clone();
+        let sha256 = tokio::task::spawn_blocking(move || digest::sha256(Path::new(&hashed)))
+            .await?
+            .map_err(IntakeError::io(&path))?;
+        if store::intake::is_recorded(&intake.pool, &path, &sha256).await? {
             continue;
         }
         let entry = IntakeEntry {
-            origin: IntakeOrigin::Inbox {
-                path: file.path,
-                sha256: file.sha256,
-            },
+            origin: IntakeOrigin::Inbox { path, sha256 },
             status: IntakeStatus::Pending,
             proposal: None,
             error: None,
@@ -48,7 +47,8 @@ pub async fn scan(intake: &Intake, roots: &[PathBuf]) -> Result<Vec<IntakeId>, I
     Ok(created)
 }
 
-fn find(formats: &Registry, roots: &[PathBuf]) -> Result<Vec<Found>, IntakeError> {
+/// The UTF-8 paths of the files of a supported format under `roots`, in order.
+fn find(formats: &Registry, roots: &[PathBuf]) -> Result<Vec<String>, IntakeError> {
     let mut found = Vec::new();
     for root in roots {
         let root = std::path::absolute(root).map_err(IntakeError::io(root))?;
@@ -69,7 +69,7 @@ fn find(formats: &Registry, roots: &[PathBuf]) -> Result<Vec<Found>, IntakeError
     Ok(found)
 }
 
-fn supported(formats: &Registry, path: &Path) -> Result<Option<Found>, IntakeError> {
+fn supported(formats: &Registry, path: &Path) -> Result<Option<String>, IntakeError> {
     if formats
         .detect(path)
         .map_err(IntakeError::format(path))?
@@ -77,11 +77,5 @@ fn supported(formats: &Registry, path: &Path) -> Result<Option<Found>, IntakeErr
     {
         return Ok(None);
     }
-    let Some(text) = path.to_str() else {
-        return Ok(None);
-    };
-    Ok(Some(Found {
-        path: text.to_owned(),
-        sha256: digest::sha256(path).map_err(IntakeError::io(path))?,
-    }))
+    Ok(path.to_str().map(ToOwned::to_owned))
 }

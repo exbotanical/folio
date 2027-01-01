@@ -8,6 +8,7 @@ import { MemoryCaptureStore } from '../../src/capture/queue/store'
 import { openDatabase } from '../../src/capture/storage/database'
 
 import type { FieldEntry, OwnedPage } from '../../src/api/generated/types.gen'
+import type { Lookup } from '../../src/capture/lookup/lookup'
 import type { NewCapture, QueuedCapture } from '../../src/capture/queue/queue'
 import type { SyncScope } from '../../src/capture/queue/sync'
 import type { CaptureServices } from '../../src/capture/stores/capture'
@@ -52,6 +53,7 @@ export function taken(isbn: null | string = '9780195066340'): NewCapture {
     isbn,
     fields: { condition: 'fine' },
     notes: null,
+    details: { title: null, subtitle: null, creators: [], publisher: null, year: null },
     photos: [
       {
         kind: 'cover',
@@ -99,6 +101,34 @@ export function syncScope(): SyncScope & EventTarget {
   })
 }
 
+/** A JPEG cover as the ISBN lookup returns it. */
+export const LOOKED_UP_COVER = new File([new Uint8Array([0xff, 0xd8, 0xff])], 'cover', {
+  type: 'image/jpeg',
+})
+
+/** The lookup of the capture listener, answering every ISBN with `result` and counting calls. */
+export class FakeLookup {
+  result: Lookup = {
+    status: 'found',
+    summary: {
+      isbn: '9780195066340',
+      title: 'The Decline of the West',
+      subtitle: null,
+      creators: ['Oswald Spengler'],
+      publisher: 'Oxford University Press',
+      year: 1991,
+      cover: 'a'.repeat(64),
+    },
+    cover: LOOKED_UP_COVER,
+  }
+  readonly isbns: string[] = []
+
+  readonly lookUp = async (isbn: string): Promise<Lookup> => {
+    this.isbns.push(isbn)
+    return this.result
+  }
+}
+
 /** The services of the capture app on an in-memory queue, database, and server. */
 export async function captureServices(fields: FieldEntry[] = []) {
   const database = await memoryDatabase()
@@ -108,6 +138,7 @@ export async function captureServices(fields: FieldEntry[] = []) {
     10,
   )
   const scope = syncScope()
+  const lookup = new FakeLookup()
   const services: CaptureServices = {
     queue: new CaptureQueue(
       new MemoryCaptureStore(),
@@ -118,7 +149,8 @@ export async function captureServices(fields: FieldEntry[] = []) {
     owned: new OwnedList(new IndexedDbOwnedStore(database), owned.fetchPage),
     loadCopyFields: async () => fields,
     checkPersistence: async () => 'transient',
+    lookUp: lookup.lookUp,
     scope,
   }
-  return { services, server, scope, owned }
+  return { services, server, scope, owned, lookup }
 }

@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 
+import { browserStorage, systemDarkPreference } from '../lib/theme/appearance'
+import { useAppearance } from '../lib/theme/useAppearance'
+
 import CaptureForm from './components/CaptureForm.vue'
 import PersistenceWarning from './components/PersistenceWarning.vue'
 import QueueList from './components/QueueList.vue'
@@ -14,6 +17,7 @@ defineProps<{
 }>()
 
 const store = useCaptureStore()
+useAppearance(systemDarkPreference(), browserStorage(), document.documentElement)
 
 const pendingText = computed(() => {
   if (store.pending === 0) {
@@ -26,13 +30,16 @@ const pendingText = computed(() => {
 </script>
 
 <template>
-  <header class="app-header">
-    <h1>folio capture</h1>
-    <p role="status" data-test="pending">
+  <header class="appbar">
+    <h1 class="brand">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <span class="brand-name">folio capture</span>
+    </h1>
+    <p class="pending count-text" role="status" data-test="pending">
       {{ pendingText }}<template v-if="store.syncing"> Uploading…</template>
     </p>
   </header>
-  <main>
+  <main class="page">
     <PersistenceWarning :persistence="store.persistence" />
     <p v-if="store.failure" class="error" data-test="sync-failure">
       The last upload failed: {{ store.failure }}. The app tries again while it is open.
@@ -46,26 +53,18 @@ const pendingText = computed(() => {
 </template>
 
 <style scoped>
-.app-header {
-  padding: 0.75rem 1rem;
-  border-bottom: 1px solid var(--line);
-  background: var(--surface);
+.brand {
+  font-size: 16px;
 }
 
-.app-header h1 {
+.pending {
   margin: 0;
-  font-size: 1.3rem;
-}
-
-.app-header p {
-  margin: 0.25rem 0 0;
 }
 
 main {
   display: grid;
-  gap: 1rem;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
   max-width: 40rem;
-  margin: 0 auto;
-  padding: 1rem;
 }
 </style>

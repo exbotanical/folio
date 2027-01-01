@@ -5,7 +5,7 @@ use std::path::Path;
 use serde_json::Value;
 
 use super::apply::validate;
-use super::capture::Capture;
+use super::capture::{Capture, CaptureDetails};
 use super::identify::isbns::isbn_candidates;
 use super::identify::lookup::{self, Lookup, authorize_people};
 use super::identify::score::rank;
@@ -16,7 +16,7 @@ use crate::core::model::edition::{Identifier, IdentifierScheme};
 use crate::core::model::intake::{IntakeId, IntakeOrigin, IntakeStatus, StoredIntakeEntry};
 use crate::core::model::item::ItemKind;
 use crate::core::report::report;
-use crate::formats::{Metadata, Registry, WriteBlock};
+use crate::formats::{Creator, Metadata, Registry, WriteBlock};
 use crate::store;
 
 /// What identification reads from a file.
@@ -258,7 +258,41 @@ async fn propose_capture(
         .and_then(|isbn| isbn::normalize(isbn).ok())
         .into_iter()
         .collect();
-    let embedded = Metadata {
+    let embedded = capture_metadata(&capture.details, &isbns);
+    let item = ItemDraft {
+        kind: ItemKind::Physical,
+        fields: capture.fields,
+        notes: capture.notes,
+    };
+    let found = match (&isbns[..], &embedded.title) {
+        ([], Some(title)) => {
+            let author = capture.details.creators.first().map(String::as_str);
+            lookup::by_search(&intake.sources, title, author).await
+        }
+        _ => lookup::by_isbns(&intake.sources, &isbns).await,
+    };
+    let fallback = Draft::from_embedded(&embedded, "", item.clone());
+    let mut proposal = propose(intake, found, &embedded, &isbns, fallback, &item).await;
+    proposal.draft.take_details(&capture.details);
+    Ok(proposal)
+}
+
+/// The metadata that a capture states: its ISBN and the values that the person kept or typed.
+fn capture_metadata(details: &CaptureDetails, isbns: &[String]) -> Metadata {
+    Metadata {
+        title: details.title.clone(),
+        subtitle: details.subtitle.clone(),
+        creators: details
+            .creators
+            .iter()
+            .map(|name| Creator {
+                name: name.clone(),
+                role: None,
+                file_as: None,
+            })
+            .collect(),
+        publisher: details.publisher.clone(),
+        date: details.year.map(|year| year.to_string()),
         identifiers: isbns
             .iter()
             .map(|isbn| Identifier {
@@ -267,15 +301,7 @@ async fn propose_capture(
             })
             .collect(),
         ..Metadata::default()
-    };
-    let item = ItemDraft {
-        kind: ItemKind::Physical,
-        fields: capture.fields,
-        notes: capture.notes,
-    };
-    let found = lookup::by_isbns(&intake.sources, &isbns).await;
-    let fallback = Draft::from_embedded(&embedded, "", item.clone());
-    Ok(propose(intake, found, &embedded, &isbns, fallback, &item).await)
+    }
 }
 
 /// Ranks the candidates, gives the people of the top one their authorized names, and drafts

@@ -36,6 +36,6 @@ img {
   height: 8rem;
   object-fit: cover;
   border: 1px solid var(--line);
-  border-radius: 0.25rem;
+  border-radius: var(--radius-1);
 }
 </style>

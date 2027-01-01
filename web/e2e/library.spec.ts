@@ -1,3 +1,5 @@
+import { libraryRow } from '../test/support/data'
+
 import { expect, test } from './fixtures'
 import { MANAGER } from './urls'
 
@@ -117,4 +119,48 @@ test('bulk edits the selected works with a preview, applies the change, and undo
     },
     { path: '/api/bulk/undo' },
   ])
+})
+
+test('keeps the page and the tree where they were scrolled when a node low in a long tree is selected', async ({
+  page,
+  manager,
+}) => {
+  manager.library.tree = {
+    nodes: Array.from({ length: 80 }, (_, index) => ({
+      id: `subject-${String(index + 1)}`,
+      label: `Subject ${String(index + 1)}`,
+      parent: null,
+      count: 60,
+    })),
+    unsorted: 0,
+  }
+  manager.library.rows = Array.from({ length: 60 }, (_, index) =>
+    libraryRow({ id: index + 1, title: `Work ${String(index + 1)}` }),
+  )
+  await page.goto(`${MANAGER}/#/library`)
+  await expect(page.getByTestId('row')).toHaveCount(60)
+  const tree = page.getByRole('navigation', { name: 'Browse the library' })
+  await page.evaluate(() => {
+    globalThis.scrollTo(0, 600)
+  })
+  await tree.evaluate(element => {
+    element.scrollTop = element.scrollHeight
+  })
+  const positions = async () => ({
+    page: await page.evaluate(() => globalThis.scrollY),
+    tree: await tree.evaluate(element => element.scrollTop),
+  })
+  const before = await positions()
+  const last = page.getByRole('treeitem', { name: /^Subject 80 / })
+  await last.click()
+  await expect(page).toHaveURL(/node=subject-80/)
+  await expect(last).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByTestId('row')).toHaveCount(60)
+  expect({
+    before: before.page > 0 && before.tree > 0,
+    after: await positions(),
+  }).toEqual({
+    before: true,
+    after: before,
+  })
 })

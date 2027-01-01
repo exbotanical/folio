@@ -99,6 +99,7 @@ impl From<CaptureError> for ApiError {
         match error {
             CaptureError::PhotoType { .. } => Self::new(StatusCode::UNSUPPORTED_MEDIA_TYPE, &error),
             CaptureError::Isbn { .. } => Self::new(StatusCode::UNPROCESSABLE_ENTITY, &error),
+            CaptureError::Lookup { .. } => Self::new(StatusCode::BAD_GATEWAY, &error),
             CaptureError::Intake(intake) => intake.into(),
         }
     }

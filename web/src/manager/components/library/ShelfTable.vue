@@ -168,15 +168,24 @@ function selectAll(event: Event): void {
 
 .shelf th,
 .shelf td {
-  padding: 0.25rem 0.5rem;
+  padding: 6px 8px;
   border-bottom: 1px solid var(--line);
   vertical-align: middle;
 }
 
+.shelf tbody tr + tr > * {
+  border-top: 0;
+}
+
+/* Each checkbox is a target of 24 px, as WCAG 2.2 asks. */
+.shelf .select {
+  width: 40px;
+}
+
 .select input {
-  min-height: auto;
-  width: 1.1rem;
-  height: 1.1rem;
+  width: 24px;
+  height: 24px;
+  min-height: 24px;
 }
 
 .cover {
@@ -184,28 +193,26 @@ function selectAll(event: Event): void {
 }
 
 .sort {
-  min-height: 2rem;
-  padding: 0.1rem 0.4rem;
+  min-height: 28px;
+  padding: 2px 4px;
   border: 0;
   background: none;
-  font-weight: 700;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+}
+
+.sort:hover {
+  background: var(--surface-2);
+  color: var(--text);
 }
 
 tr.chosen td {
-  background: var(--surface-2);
+  background: color-mix(in oklch, var(--accent) 8%, var(--surface));
 }
 
-.tag {
-  display: inline-block;
-  margin: 0.1rem 0.25rem 0.1rem 0;
-  padding: 0 0.4rem;
-  border: 1px solid var(--control-line);
-  border-radius: 0.25rem;
-  font-size: 0.8rem;
-}
-
-.tag[data-badge='on_loan'] {
-  border-color: var(--tone-review);
-  font-weight: 700;
+tr.chosen td:first-child {
+  box-shadow: inset 3px 0 0 var(--accent);
 }
 </style>

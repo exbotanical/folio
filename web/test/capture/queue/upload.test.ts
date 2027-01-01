@@ -9,6 +9,13 @@ import type { QueuedCapture } from '../../../src/capture/queue/queue'
 
 const CAPTURE: QueuedCapture = {
   ...taken(),
+  details: {
+    title: 'The Decline of the West',
+    subtitle: null,
+    creators: ['Oswald Spengler'],
+    publisher: null,
+    year: 1991,
+  },
   uuid: '5f0c2b8e-7d1a-4c3e-9b2f-0a1b2c3d4e5f',
   createdAt: 0,
   attempts: 0,
@@ -17,7 +24,7 @@ const CAPTURE: QueuedCapture = {
 }
 
 describe('uploadCapture', () => {
-  it('sends the fields as the capture part and each photo as a photo part', async () => {
+  it('sends the fields and details as the capture part and each photo as a photo part', async () => {
     const api = new FakeApi()
       .on('POST', '/api/captures', () => json({ uuid: CAPTURE.uuid, entry: 4 }))
       .install()
@@ -43,6 +50,11 @@ describe('uploadCapture', () => {
         isbn: '9780195066340',
         fields: { condition: 'fine' },
         notes: null,
+        title: 'The Decline of the West',
+        subtitle: null,
+        creators: ['Oswald Spengler'],
+        publisher: null,
+        year: 1991,
       },
       photos: [['image/jpeg', [0xff, 0xd8, 0xff]]],
     })

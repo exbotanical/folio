@@ -3,6 +3,7 @@ import { LOCATIONS, revision, ROWS, SUBJECT_TREE, workPage } from '../test/suppo
 import type {
   LastBulkChange,
   LibraryRow,
+  LibraryTree,
   ValueChange,
   WorkPage,
 } from '../src/api/generated/types.gen'
@@ -21,6 +22,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 /** The library's API: the shelf, the work page of work 1, and bulk edit. */
 export class LibraryApi {
+  tree: LibraryTree = SUBJECT_TREE
+  rows: readonly LibraryRow[] = ROWS
+  /** The rows of each subject node; a node it lacks lists every row. */
+  subjectRows: Readonly<Record<string, readonly number[]>> = SUBJECT_ROWS
   page: WorkPage = workPage()
   last: LastBulkChange | null = null
   opened: string[] = []
@@ -49,11 +54,11 @@ export class LibraryApi {
   ): undefined | { status?: number; json: unknown } {
     switch (key) {
       case 'GET /api/library/works': {
-        const entries = rowsOf(url.searchParams)
+        const entries = this.rowsOf(url.searchParams)
         return { json: { total: entries.length, entries } }
       }
       case 'GET /api/library/tree/subject': {
-        return { json: SUBJECT_TREE }
+        return { json: this.tree }
       }
       case 'GET /api/locations': {
         return { json: LOCATIONS }
@@ -105,6 +110,20 @@ export class LibraryApi {
     }
   }
 
+  private rowsOf(query: URLSearchParams): LibraryRow[] {
+    const node = query.get('node')
+    const holding = query.get('holding')
+    const search = query.get('q')?.toLowerCase()
+    const ofNode = node === null ? undefined : this.subjectRows[node]
+    return this.rows.filter(
+      row =>
+        (ofNode === undefined || ofNode.includes(row.id)) &&
+        (query.get('unsorted') !== 'true' || row.id === 2) &&
+        (holding === null || row.badges.some(badge => badge === holding)) &&
+        (search === undefined || row.title.toLowerCase().includes(search)),
+    )
+  }
+
   private setLoans(loans: WorkPage['editions'][number]['items'][number]['loans']): void {
     const page = structuredClone(this.page)
     const copy = page.editions[0]?.items[1]
@@ -113,19 +132,6 @@ export class LibraryApi {
     }
     this.page = page
   }
-}
-
-function rowsOf(query: URLSearchParams): LibraryRow[] {
-  const node = query.get('node')
-  const holding = query.get('holding')
-  const search = query.get('q')?.toLowerCase()
-  return ROWS.filter(
-    row =>
-      (node === null || (SUBJECT_ROWS[node] ?? []).includes(row.id)) &&
-      (query.get('unsorted') !== 'true' || row.id === 2) &&
-      (holding === null || row.badges.some(badge => badge === holding)) &&
-      (search === undefined || row.title.toLowerCase().includes(search)),
-  )
 }
 
 /** The changes that a bulk change of the form of work 1 lists. */

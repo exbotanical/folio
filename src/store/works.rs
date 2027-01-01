@@ -24,7 +24,7 @@ struct WorkRow {
     form_source: Option<AssignmentSource>,
     notes: Option<String>,
     fields: Json<FieldValues>,
-    reading_status: Option<ReadingStatus>,
+    reading_status: ReadingStatus,
     reading_started: Option<Date>,
     reading_finished: Option<Date>,
 }
@@ -43,8 +43,8 @@ struct RelationRow {
 
 /// # Errors
 ///
-/// Returns [`Error::Fields`] when a user field value is invalid, [`Error::Invalid`] when a reading
-/// date has no status or the finish precedes the start, [`Error::BrokenReference`] when a
+/// Returns [`Error::Fields`] when a user field value is invalid, [`Error::Invalid`] when a work
+/// that is not read has a reading date or the finish precedes the start, [`Error::BrokenReference`] when a
 /// contributor or related work does not exist, and [`Error::Database`] when a query fails.
 pub async fn create(
     conn: &mut SqliteConnection,
@@ -54,7 +54,6 @@ pub async fn create(
     definitions.validate(FieldOwner::Work, &work.fields)?;
     let mut tx = conn.begin().await?;
     let (form, form_source) = form_columns(work.form.as_ref());
-    let (status, started, finished) = reading_columns(work.reading);
     let id = sqlx::query_scalar(
         "INSERT INTO works (preferred_title, original_language, first_published, work_type, form, \
          form_source, notes, fields, reading_status, reading_started, reading_finished) \
@@ -68,9 +67,9 @@ pub async fn create(
     .bind(form_source)
     .bind(&work.notes)
     .bind(Json(&work.fields))
-    .bind(status)
-    .bind(started)
-    .bind(finished)
+    .bind(work.reading.status)
+    .bind(work.reading.started)
+    .bind(work.reading.finished)
     .fetch_one(&mut *tx)
     .await
     .map_err(Error::constraint(ENTITY))?;
@@ -115,11 +114,11 @@ pub async fn get(conn: &mut SqliteConnection, id: WorkId) -> Result<Option<Work>
         .form
         .zip(row.form_source)
         .map(|(key, source)| Form { key, source });
-    let reading = row.reading_status.map(|status| Reading {
-        status,
+    let reading = Reading {
+        status: row.reading_status,
         started: row.reading_started,
         finished: row.reading_finished,
-    });
+    };
     Ok(Some(Work {
         preferred_title: row.preferred_title,
         original_language: row.original_language,
@@ -220,7 +219,6 @@ pub async fn update(
     definitions.validate(FieldOwner::Work, &work.fields)?;
     let mut tx = conn.begin().await?;
     let (form, form_source) = form_columns(work.form.as_ref());
-    let (status, started, finished) = reading_columns(work.reading);
     let updated = sqlx::query(
         "UPDATE works SET preferred_title = ?, original_language = ?, first_published = ?, \
          work_type = ?, form = ?, form_source = ?, notes = ?, fields = ?, reading_status = ?, \
@@ -234,9 +232,9 @@ pub async fn update(
     .bind(form_source)
     .bind(&work.notes)
     .bind(Json(&work.fields))
-    .bind(status)
-    .bind(started)
-    .bind(finished)
+    .bind(work.reading.status)
+    .bind(work.reading.started)
+    .bind(work.reading.finished)
     .bind(id)
     .execute(&mut *tx)
     .await
@@ -339,14 +337,6 @@ pub async fn delete(conn: &mut SqliteConnection, id: WorkId) -> Result<(), Error
         return Err(Error::not_found(ENTITY, &id.0));
     }
     Ok(())
-}
-
-fn reading_columns(
-    reading: Option<Reading>,
-) -> (Option<ReadingStatus>, Option<Date>, Option<Date>) {
-    reading.map_or((None, None, None), |reading| {
-        (Some(reading.status), reading.started, reading.finished)
-    })
 }
 
 fn form_columns(form: Option<&Form>) -> (Option<&str>, Option<AssignmentSource>) {

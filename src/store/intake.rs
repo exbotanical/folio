@@ -9,6 +9,7 @@ use super::Error;
 use crate::core::model::intake::{
     IntakeEntry, IntakeId, IntakeOrigin, IntakeStatus, StoredIntakeEntry,
 };
+use crate::core::model::work::WorkId;
 
 const ENTITY: &str = "intake entry";
 
@@ -47,6 +48,8 @@ impl FromRow<'_, SqliteRow> for EntryRow {
                 proposal: proposal.map(|proposal| proposal.0),
                 error: row.try_get("error")?,
             },
+            applied_work: row.try_get("applied_work")?,
+            applied_automatically: row.try_get("applied_automatically")?,
             created_at: row.try_get("created_at")?,
             updated_at: row.try_get("updated_at")?,
         }))
@@ -107,7 +110,8 @@ pub async fn get<'c>(
 ) -> Result<Option<StoredIntakeEntry>, Error> {
     let row = sqlx::query_as::<_, EntryRow>(
         "SELECT id, source, path, sha256, capture_uuid, payload, status, proposal, error, \
-         created_at, updated_at FROM intake_entries WHERE id = ?",
+         applied_work, applied_automatically, created_at, updated_at FROM intake_entries \
+         WHERE id = ?",
     )
     .bind(id)
     .fetch_optional(db)
@@ -130,6 +134,24 @@ pub async fn capture_id<'c>(
             .fetch_optional(db)
             .await?,
     )
+}
+
+/// Whether an entry that is not applied has the path, which makes the file recorded without its
+/// SHA-256.
+///
+/// # Errors
+///
+/// Returns [`Error::Database`] when a query fails.
+pub async fn has_open_path<'c>(
+    db: impl Executor<'c, Database = Sqlite>,
+    path: &str,
+) -> Result<bool, Error> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM intake_entries WHERE path = ? AND status <> 'applied')",
+    )
+    .bind(path)
+    .fetch_one(db)
+    .await?)
 }
 
 /// Whether an inbox file is already recorded: an entry that is not applied has its path, or an
@@ -165,7 +187,8 @@ pub async fn list<'c>(
 ) -> Result<Vec<StoredIntakeEntry>, Error> {
     let rows = sqlx::query_as::<_, EntryRow>(
         "SELECT id, source, path, sha256, capture_uuid, payload, status, proposal, error, \
-         created_at, updated_at FROM intake_entries WHERE ?1 IS NULL OR status = ?1 ORDER BY id",
+         applied_work, applied_automatically, created_at, updated_at FROM intake_entries \
+         WHERE ?1 IS NULL OR status = ?1 ORDER BY id",
     )
     .bind(status)
     .fetch_all(db)
@@ -228,6 +251,33 @@ pub async fn settle<'c>(
     .execute(db)
     .await?;
     Ok(updated.rows_affected() > 0)
+}
+
+/// Records the work that applying the entry filed it under, and whether folio applied it
+/// without a person's review.
+///
+/// # Errors
+///
+/// Returns [`Error::NotFound`] when no entry has the id, and [`Error::Database`] when a query
+/// fails.
+pub async fn set_applied<'c>(
+    db: impl Executor<'c, Database = Sqlite>,
+    id: IntakeId,
+    work: WorkId,
+    automatically: bool,
+) -> Result<(), Error> {
+    let updated = sqlx::query(
+        "UPDATE intake_entries SET applied_work = ?, applied_automatically = ? WHERE id = ?",
+    )
+    .bind(work)
+    .bind(automatically)
+    .bind(id)
+    .execute(db)
+    .await?;
+    if updated.rows_affected() == 0 {
+        return Err(Error::not_found(ENTITY, &id.0));
+    }
+    Ok(())
 }
 
 /// Deletes the entry with its photo records.

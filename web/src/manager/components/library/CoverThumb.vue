@@ -51,7 +51,7 @@ const initials = computed(() =>
   align-items: center;
   justify-content: center;
   border: 1px solid var(--line);
-  border-radius: 0.25rem;
+  border-radius: var(--radius-1);
   object-fit: cover;
 }
 
@@ -70,7 +70,7 @@ const initials = computed(() =>
 .placeholder {
   background: var(--surface-2);
   color: var(--text-2);
-  font-family: Georgia, 'Times New Roman', serif;
+  font-family: var(--font-display);
   font-weight: 700;
 }
 </style>

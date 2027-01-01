@@ -128,7 +128,7 @@ async fn the_shelf_lists_the_works_of_a_node_under_the_filters() {
             vec![decline],
         ),
         (
-            "holding=digital_and_physical&on_loan=true&condition=fine&reading=none".into(),
+            "holding=digital_and_physical&on_loan=true&condition=fine&reading=not_read".into(),
             StatusCode::OK,
             vec![decline],
         ),
@@ -330,32 +330,45 @@ async fn the_work_page_shows_editions_items_shelves_loans_and_the_latest_koreade
 }
 
 #[tokio::test]
-async fn reading_status_is_set_and_cleared_through_the_work_update_route() {
+async fn reading_status_is_set_and_reset_to_not_read_through_the_work_update_route() {
     let shelf = shelf(Archive::new("").await).await;
     let uri = format!("/api/works/{}", shelf.edda);
-    let work = |reading: Value| json!({"preferred_title": "Edda", "work_type": "monograph", "reading": reading});
+    let work = |reading: Option<Value>| {
+        let mut work = json!({"preferred_title": "Edda", "work_type": "monograph"});
+        if let Some(reading) = reading {
+            work["reading"] = reading;
+        }
+        work
+    };
+    let not_read = json!({"status": "not_read", "started": null, "finished": null});
+    let abandoned = json!({"status": "abandoned", "started": null, "finished": null});
     let cases = [
         (
-            json!({"status": "read", "started": "2026-11-01", "finished": "2026-12-24"}),
+            Some(json!({"status": "read", "started": "2026-11-01", "finished": "2026-12-24"})),
             StatusCode::OK,
         ),
-        (json!({"status": "want"}), StatusCode::OK),
+        (Some(json!({"status": "abandoned"})), StatusCode::OK),
         (
-            json!({"status": "read", "started": "2026-12-24", "finished": "2026-11-01"}),
+            Some(json!({"status": "read", "started": "2026-12-24", "finished": "2026-11-01"})),
             StatusCode::UNPROCESSABLE_ENTITY,
         ),
         (
-            json!({"status": "skimmed"}),
+            Some(json!({"status": "not_read", "started": "2026-11-01"})),
             StatusCode::UNPROCESSABLE_ENTITY,
         ),
-        (Value::Null, StatusCode::OK),
+        (
+            Some(json!({"status": "want"})),
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
+        (Some(Value::Null), StatusCode::UNPROCESSABLE_ENTITY),
+        (None, StatusCode::OK),
     ];
     let mut stored = Vec::new();
     for (reading, expected) in cases {
         let (status, _) = call(&shelf.archive, "PUT", &uri, Some(work(reading.clone()))).await;
         let (_, read) = call(&shelf.archive, "GET", &uri, None).await;
         stored.push((status, read["reading"].clone()));
-        assert_eq!(status, expected, "{reading}");
+        assert_eq!(status, expected, "{reading:?}");
     }
     assert_eq!(
         stored,
@@ -364,25 +377,18 @@ async fn reading_status_is_set_and_cleared_through_the_work_update_route() {
                 StatusCode::OK,
                 json!({"status": "read", "started": "2026-11-01", "finished": "2026-12-24"})
             ),
-            (
-                StatusCode::OK,
-                json!({"status": "want", "started": null, "finished": null})
-            ),
-            (
-                StatusCode::UNPROCESSABLE_ENTITY,
-                json!({"status": "want", "started": null, "finished": null})
-            ),
-            (
-                StatusCode::UNPROCESSABLE_ENTITY,
-                json!({"status": "want", "started": null, "finished": null})
-            ),
-            (StatusCode::OK, Value::Null),
+            (StatusCode::OK, abandoned.clone()),
+            (StatusCode::UNPROCESSABLE_ENTITY, abandoned.clone()),
+            (StatusCode::UNPROCESSABLE_ENTITY, abandoned.clone()),
+            (StatusCode::UNPROCESSABLE_ENTITY, abandoned.clone()),
+            (StatusCode::UNPROCESSABLE_ENTITY, abandoned),
+            (StatusCode::OK, not_read),
         ]
     );
     let (_, reading) = call(
         &shelf.archive,
         "GET",
-        "/api/library/works?reading=none",
+        "/api/library/works?reading=not_read",
         None,
     )
     .await;
@@ -481,7 +487,7 @@ async fn a_download_is_served_as_an_attachment_with_the_file_name() {
 
 #[tokio::test]
 async fn a_cover_is_fetched_once_and_a_missing_one_is_not_found() {
-    let archive = Archive::with_covers().await;
+    let archive = Archive::with_covers("").await;
     for (route, response) in [
         (
             "/covers/b/id/1-L.jpg",

@@ -2,10 +2,13 @@ import { describe, expect, it } from 'vitest'
 
 import {
   assembleDraft,
+  changedKeys,
   draftForm,
+  isDraftOf,
+  manualDraft,
   withCandidate,
 } from '../../../../src/manager/components/review/draft'
-import { candidate, draft, FIELDS } from '../../../support/data'
+import { candidate, draft, entry, FIELDS } from '../../../support/data'
 
 import type { DraftForm } from '../../../../src/manager/components/review/draft'
 
@@ -141,5 +144,66 @@ describe('withCandidate', () => {
       chosen.item.draft.notes,
       chosen.item.fields.condition,
     ]).toEqual(['Der Untergang', 'physical', 'foxed', { text: 'good', currency: '' }])
+  })
+})
+
+describe('changedKeys', () => {
+  it('names each work and edition value that differs, and no item value', () => {
+    const before = form()
+    const other = draft('file')
+    other.work.contributors = [{ name: 'Spengler, O.', role: 'aut' }]
+    other.edition.year = 1926
+    other.edition.identifiers = []
+    const after = withCandidate(before, other, FIELDS)
+    after.item.draft.notes = 'Foxed'
+    expect([...changedKeys(before, after)].sort()).toEqual([
+      'edition.identifiers',
+      'edition.year',
+      'work.contributors',
+    ])
+  })
+
+  it('finds nothing between a form and itself', () => {
+    expect(changedKeys(form(), form()).size).toBe(0)
+  })
+})
+
+describe('isDraftOf', () => {
+  it.each([
+    ['the draft itself', candidate('The Decline of the West', 1).draft, true],
+    ['another title', candidate('Decline', 1).draft, false],
+  ])('%s is %s', (_, given, expected) => {
+    expect(isDraftOf(given, { ...draft(), item: { kind: 'physical' } })).toBe(expected)
+  })
+})
+
+describe('manualDraft', () => {
+  it.each([
+    [
+      'an inbox file takes its file name as the title',
+      entry({ proposal: null, path: '/inbox/Der Untergang.pdf' }),
+      { title: 'Der Untergang', kind: 'file', identifiers: [] },
+    ],
+    [
+      'a capture takes its values and ISBN',
+      entry({
+        proposal: null,
+        source: 'capture',
+        path: null,
+        capture: { uuid: 'u', isbn: '9780195066340', title: 'Decline', year: 1991 },
+      }),
+      {
+        title: 'Decline',
+        kind: 'physical',
+        identifiers: [{ scheme: 'isbn13', value: '9780195066340' }],
+      },
+    ],
+  ])('%s', (_, given, expected) => {
+    const made = manualDraft(given)
+    expect({
+      title: made.edition.title_proper,
+      kind: made.item.kind,
+      identifiers: made.edition.identifiers,
+    }).toEqual(expected)
   })
 })

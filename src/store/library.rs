@@ -10,9 +10,9 @@ use super::{Error, Page, integer, search};
 use crate::core::genre::Forms;
 use crate::core::model::agent::AgentId;
 use crate::core::model::edition::EditionId;
-use crate::core::model::library::{Axis, Badge, Holding, Order, ReadingFilter, Sort};
+use crate::core::model::library::{Axis, Badge, Holding, Order, Sort};
 use crate::core::model::location::LocationId;
-use crate::core::model::work::WorkId;
+use crate::core::model::work::{ReadingStatus, WorkId};
 
 /// The filters of the shelf view; each one that is set narrows the works.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -37,7 +37,7 @@ pub struct Filters {
     pub condition: Option<String>,
     /// Whether a copy of the work is on loan.
     pub on_loan: Option<bool>,
-    pub reading: Option<ReadingFilter>,
+    pub reading: Option<ReadingStatus>,
     /// Words that the titles or names of the work contain as word prefixes.
     pub query: Option<String>,
 }
@@ -212,8 +212,7 @@ macro_rules! filtered {
                   JOIN editions ON editions.id = items.edition_id \
                   WHERE items.kind = 'physical' AND items.condition = ?9)) \
              AND (?10 IS NULL OR coalesce(holdings.on_loan, 0) = ?10) \
-             AND (?11 IS NULL OR CASE ?11 WHEN 'none' THEN works.reading_status IS NULL \
-                  ELSE works.reading_status = ?11 END) \
+             AND (?11 IS NULL OR works.reading_status = ?11) \
          ) "
     };
 }
@@ -624,7 +623,7 @@ mod tests {
                 key: "treatise".into(),
                 source: AssignmentSource::Manual,
             }),
-            reading: Some(reading(ReadingStatus::Read)),
+            reading: reading(ReadingStatus::Read),
             ..Work::new("Untergang des Abendlandes", WorkType::Monograph)
         };
         let untergang = self::work(pool, work, Some("philosophy/ethics")).await;
@@ -656,7 +655,7 @@ mod tests {
     async fn iliad(pool: &SqlitePool, homer: AgentId) -> WorkId {
         let work = Work {
             contributions: author(homer),
-            reading: Some(reading(ReadingStatus::Reading)),
+            reading: reading(ReadingStatus::Reading),
             ..Work::new("Iliad", WorkType::Monograph)
         };
         let iliad = self::work(pool, work, Some("history")).await;
@@ -841,15 +840,15 @@ mod tests {
         let catalogue = catalogue().await;
         let cases: Vec<(Filters, &[&str])> = vec![
             (
-                filters(|f| f.reading = Some(ReadingFilter::Read)),
+                filters(|f| f.reading = Some(ReadingStatus::Read)),
                 &[UNTERGANG],
             ),
             (
-                filters(|f| f.reading = Some(ReadingFilter::Reading)),
+                filters(|f| f.reading = Some(ReadingStatus::Reading)),
                 &["Iliad"],
             ),
             (
-                filters(|f| f.reading = Some(ReadingFilter::Unmarked)),
+                filters(|f| f.reading = Some(ReadingStatus::NotRead)),
                 &["Aeneid", "Edda"],
             ),
             (filters(|f| f.query = Some("poetic".into())), &["Edda"]),
@@ -928,7 +927,7 @@ mod tests {
         let catalogue = catalogue().await;
         let every = Filters::default();
         let read = Filters {
-            reading: Some(ReadingFilter::Read),
+            reading: Some(ReadingStatus::Read),
             ..Filters::default()
         };
         let cases: Vec<(Node, &Filters, &[&str])> = vec![

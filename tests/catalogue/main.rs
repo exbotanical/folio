@@ -2,6 +2,7 @@
 //! `KOReader` sync, and the capture listener.
 
 mod api;
+mod automate;
 mod capture;
 mod crud;
 mod intake;

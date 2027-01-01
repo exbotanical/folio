@@ -4,6 +4,8 @@ use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use super::work::WorkId;
+
 /// The key of a stored intake entry.
 #[derive(
     Debug,
@@ -64,6 +66,10 @@ pub struct IntakeEntry {
 pub struct StoredIntakeEntry {
     pub id: IntakeId,
     pub entry: IntakeEntry,
+    /// The work that applying the entry filed it under, while that work exists.
+    pub applied_work: Option<WorkId>,
+    /// Whether folio applied the entry without a person's review.
+    pub applied_automatically: bool,
     pub created_at: OffsetDateTime,
     pub updated_at: OffsetDateTime,
 }

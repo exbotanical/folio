@@ -5,7 +5,7 @@ import type {
   Holding,
   ListLibraryWorksData,
   Order,
-  ReadingFilter,
+  ReadingStatus,
   Sort,
 } from '../../api/generated/types.gen'
 import type { LocationQuery, LocationQueryRaw, LocationQueryValue } from 'vue-router'
@@ -33,11 +33,6 @@ export const HOLDINGS: readonly { value: Holding; label: string }[] = [
   { value: 'digital_and_physical', label: 'Digital and physical' },
 ]
 
-export const READINGS: readonly { value: ReadingFilter; label: string }[] = [
-  ...READING_STATUSES,
-  { value: 'none', label: 'No status' },
-]
-
 export const SORTS: readonly { value: Sort; label: string }[] = [
   { value: 'title', label: 'Title' },
   { value: 'author', label: 'Author' },
@@ -59,7 +54,7 @@ export interface Filters {
   location?: number
   condition?: string
   on_loan?: boolean
-  reading?: ReadingFilter
+  reading?: ReadingStatus
   q?: string
 }
 
@@ -99,7 +94,7 @@ export function parseShelf(query: LocationQuery): ShelfState {
     location: integer(query.location),
     condition: text(query.condition),
     on_loan: flag(query.on_loan),
-    reading: choice(query.reading, READINGS),
+    reading: choice(query.reading, READING_STATUSES),
     q: text(query.q),
   }
   const page = integer(query.page)

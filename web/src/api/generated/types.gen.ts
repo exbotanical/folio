@@ -129,7 +129,7 @@ export type CandidateScore = {
 /**
  * The fields of a capture as the client sends them.
  */
-export type Capture = {
+export type Capture = CaptureDetails & {
     /**
      * The values of the copy fields.
      */
@@ -153,6 +153,22 @@ export type Capture = {
 export type CaptureAck = {
     entry: IntakeId;
     uuid: string;
+};
+
+/**
+ * The bibliographic values of a capture that the ISBN lookup filled or the person typed. Each
+ * value that is given and differs from the top candidate's replaces it in the draft, and without
+ * a candidate the draft is made of them.
+ */
+export type CaptureDetails = {
+    /**
+     * The names of the authors in order.
+     */
+    creators?: Array<string>;
+    publisher?: string | null;
+    subtitle?: string | null;
+    title?: string | null;
+    year?: number | null;
 };
 
 /**
@@ -456,6 +472,11 @@ export type IdentifierScheme = 'isbn13' | 'isbn10' | 'lccn' | 'oclc' | 'olid' | 
  * An intake entry with its proposal.
  */
 export type IntakeEntryView = {
+    /**
+     * Whether folio applied the entry without a person's review.
+     */
+    applied_automatically: boolean;
+    applied_work?: WorkId | null;
     capture?: Capture | null;
     created_at: string;
     /**
@@ -483,6 +504,32 @@ export type IntakeEntryView = {
 export type IntakeId = number;
 
 export type IntakeStatus = 'pending' | 'identified' | 'review' | 'applied' | 'rejected';
+
+/**
+ * What the sources record for an ISBN.
+ */
+export type IsbnSummary = {
+    /**
+     * The key of the cover in the cover folder, which `/api/covers/{key}` serves; absent when
+     * Open Library has no cover or its fetch failed.
+     */
+    cover?: string | null;
+    /**
+     * The names of the work's authors in order, as the source gives them.
+     */
+    creators: Array<string>;
+    /**
+     * The ISBN as 13 digits.
+     */
+    isbn: string;
+    publisher?: string | null;
+    subtitle?: string | null;
+    /**
+     * The edition's title proper.
+     */
+    title: string;
+    year?: number | null;
+};
 
 /**
  * One copy of an edition, or of one part of it: a file in the archive or a physical copy.
@@ -901,17 +948,13 @@ export type Proposal = {
 
 /**
  * A work's reading status with the dates it was started and finished, written `YYYY-MM-DD`.
+ * A date needs a status other than not read.
  */
 export type Reading = {
     finished?: string | null;
     started?: string | null;
     status: ReadingStatus;
 };
-
-/**
- * The reading status that the library filters by, or `none` for works without one.
- */
-export type ReadingFilter = 'want' | 'reading' | 'read' | 'abandoned' | 'none';
 
 /**
  * A sync account's latest position in an item's file.
@@ -931,9 +974,9 @@ export type ReadingProgress = {
 };
 
 /**
- * Where a person is in reading a work.
+ * Where a person is in reading a work; every work starts as not read.
  */
-export type ReadingStatus = 'want' | 'reading' | 'read' | 'abandoned';
+export type ReadingStatus = 'not_read' | 'reading' | 'read' | 'abandoned';
 
 export type RelationKind = 'translation_of' | 'free_translation_of' | 'adaptation_of' | 'contains';
 
@@ -1079,7 +1122,10 @@ export type Work = {
      * The preferred title in the original language, without its initial article.
      */
     preferred_title: string;
-    reading?: Reading | null;
+    /**
+     * The reading status, not read unless given.
+     */
+    reading?: Reading;
     /**
      * The relations in order of position, which orders the works that an anthology contains.
      */
@@ -1514,6 +1560,33 @@ export type ListCopyFieldsResponses = {
 };
 
 export type ListCopyFieldsResponse = ListCopyFieldsResponses[keyof ListCopyFieldsResponses];
+
+export type GetKeptCoverData = {
+    body?: never;
+    path: {
+        /**
+         * The cover's key from an ISBN summary
+         */
+        key: string;
+    };
+    query?: never;
+    url: '/api/covers/{key}';
+};
+
+export type GetKeptCoverErrors = {
+    /**
+     * No cover is kept under the key
+     */
+    404: ErrorBody;
+};
+
+export type GetKeptCoverError = GetKeptCoverErrors[keyof GetKeptCoverErrors];
+
+export type GetKeptCoverResponses = {
+    200: CoverBytes;
+};
+
+export type GetKeptCoverResponse = GetKeptCoverResponses[keyof GetKeptCoverResponses];
 
 export type ListEditionsData = {
     body?: never;
@@ -1959,6 +2032,41 @@ export type RejectIntakeEntryResponses = {
 
 export type RejectIntakeEntryResponse = RejectIntakeEntryResponses[keyof RejectIntakeEntryResponses];
 
+export type LookUpIsbnData = {
+    body?: never;
+    path: {
+        /**
+         * The ISBN-10 or ISBN-13, with or without hyphens
+         */
+        isbn: string;
+    };
+    query?: never;
+    url: '/api/isbn/{isbn}';
+};
+
+export type LookUpIsbnErrors = {
+    /**
+     * No source knows the ISBN
+     */
+    404: ErrorBody;
+    /**
+     * The ISBN is not valid
+     */
+    422: ErrorBody;
+    /**
+     * Every lookup failed
+     */
+    502: ErrorBody;
+};
+
+export type LookUpIsbnError = LookUpIsbnErrors[keyof LookUpIsbnErrors];
+
+export type LookUpIsbnResponses = {
+    200: IsbnSummary;
+};
+
+export type LookUpIsbnResponse = LookUpIsbnResponses[keyof LookUpIsbnResponses];
+
 export type ListItemsData = {
     body?: never;
     path?: never;
@@ -2217,7 +2325,7 @@ export type GetLibraryTreeData = {
          * Whether a copy of the work is on loan.
          */
         on_loan?: boolean;
-        reading?: ReadingFilter;
+        reading?: ReadingStatus;
         /**
          * Words that the work's titles, its editions' titles, or its contributors' names contain as
          * word prefixes.
@@ -2275,7 +2383,7 @@ export type ListLibraryWorksData = {
          * Whether a copy of the work is on loan.
          */
         on_loan?: boolean;
-        reading?: ReadingFilter;
+        reading?: ReadingStatus;
         /**
          * Words that the work's titles, its editions' titles, or its contributors' names contain as
          * word prefixes.

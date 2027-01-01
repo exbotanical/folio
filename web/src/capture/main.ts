@@ -1,8 +1,7 @@
 import { createPinia } from 'pinia'
 import { createApp } from 'vue'
 
-import '../styles/tokens.css'
-import '../styles/base.css'
+import '../styles/index'
 
 import { configureClient } from '../api/client'
 

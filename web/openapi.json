@@ -601,6 +601,47 @@
         }
       }
     },
+    "/api/covers/{key}": {
+      "get": {
+        "tags": [
+          "captures"
+        ],
+        "summary": "Returns a cover that an ISBN lookup kept in the cover folder, without a fetch.",
+        "operationId": "getKeptCover",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "description": "The cover's key from an ISBN summary",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoverBytes"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No cover is kept under the key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/editions": {
       "get": {
         "tags": [
@@ -1077,7 +1118,7 @@
         "tags": [
           "intake"
         ],
-        "summary": "Records the new files of the configured inbox folders as pending entries.",
+        "summary": "Records the new files of the configured inbox folders as pending entries. With\n`intake.watch` on, folio then identifies them, and files those that `intake.auto_apply`\nfiles, after the response.",
         "operationId": "scanInbox",
         "responses": {
           "200": {
@@ -1259,7 +1300,7 @@
         "tags": [
           "intake"
         ],
-        "summary": "Looks the entry up in the sources and stores a proposal with ranked candidates.",
+        "summary": "Looks the entry up in the sources and stores a proposal with ranked candidates. With\n`intake.auto_apply` on, an entry that identification marks identified is then filed; a\nfailed apply leaves it identified.",
         "operationId": "identifyIntakeEntry",
         "parameters": [
           {
@@ -1397,6 +1438,67 @@
           },
           "409": {
             "description": "The entry is applied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/isbn/{isbn}": {
+      "get": {
+        "tags": [
+          "captures"
+        ],
+        "summary": "Looks an ISBN up in the sources and returns the top candidate's values, which fill the\ncapture form, and keeps its cover in the cover folder. Nothing in the catalogue changes.",
+        "operationId": "lookUpIsbn",
+        "parameters": [
+          {
+            "name": "isbn",
+            "in": "path",
+            "description": "The ISBN-10 or ISBN-13, with or without hyphens",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IsbnSummary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No source knows the ISBN",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The ISBN is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Every lookup failed",
             "content": {
               "application/json": {
                 "schema": {
@@ -1886,7 +1988,7 @@
             "in": "query",
             "required": false,
             "schema": {
-              "$ref": "#/components/schemas/ReadingFilter"
+              "$ref": "#/components/schemas/ReadingStatus"
             }
           },
           {
@@ -2016,7 +2118,7 @@
             "in": "query",
             "required": false,
             "schema": {
-              "$ref": "#/components/schemas/ReadingFilter"
+              "$ref": "#/components/schemas/ReadingStatus"
             }
           },
           {
@@ -3221,35 +3323,42 @@
         }
       },
       "Capture": {
-        "type": "object",
-        "description": "The fields of a capture as the client sends them.",
-        "required": [
-          "uuid"
-        ],
-        "properties": {
-          "fields": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/CaptureDetails"
+          },
+          {
             "type": "object",
-            "description": "The values of the copy fields."
-          },
-          "isbn": {
-            "type": [
-              "string",
-              "null"
+            "required": [
+              "uuid"
             ],
-            "description": "The ISBN that the barcode or the person gave."
-          },
-          "notes": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "uuid": {
-            "type": "string",
-            "format": "uuid",
-            "description": "The key that the client generates for the capture."
+            "properties": {
+              "fields": {
+                "type": "object",
+                "description": "The values of the copy fields."
+              },
+              "isbn": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The ISBN that the barcode or the person gave."
+              },
+              "notes": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "uuid": {
+                "type": "string",
+                "format": "uuid",
+                "description": "The key that the client generates for the capture."
+              }
+            }
           }
-        }
+        ],
+        "description": "The fields of a capture as the client sends them."
       },
       "CaptureAck": {
         "type": "object",
@@ -3265,6 +3374,44 @@
           "uuid": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "CaptureDetails": {
+        "type": "object",
+        "description": "The bibliographic values of a capture that the ISBN lookup filled or the person typed. Each\nvalue that is given and differs from the top candidate's replaces it in the draft, and without\na candidate the draft is made of them.",
+        "properties": {
+          "creators": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The names of the authors in order."
+          },
+          "publisher": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "subtitle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
           }
         }
       },
@@ -4025,10 +4172,26 @@
           "source",
           "photos",
           "status",
+          "applied_automatically",
           "created_at",
           "updated_at"
         ],
         "properties": {
+          "applied_automatically": {
+            "type": "boolean",
+            "description": "Whether folio applied the entry without a person's review."
+          },
+          "applied_work": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WorkId",
+                "description": "The work that applying the entry filed it under, while that work exists."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "capture": {
             "oneOf": [
               {
@@ -4104,6 +4267,58 @@
           "applied",
           "rejected"
         ]
+      },
+      "IsbnSummary": {
+        "type": "object",
+        "description": "What the sources record for an ISBN.",
+        "required": [
+          "isbn",
+          "title",
+          "creators"
+        ],
+        "properties": {
+          "cover": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The key of the cover in the cover folder, which `/api/covers/{key}` serves; absent when\nOpen Library has no cover or its fetch failed."
+          },
+          "creators": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The names of the work's authors in order, as the source gives them."
+          },
+          "isbn": {
+            "type": "string",
+            "description": "The ISBN as 13 digits."
+          },
+          "publisher": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "subtitle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "description": "The edition's title proper."
+          },
+          "year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          }
+        }
       },
       "Item": {
         "type": "object",
@@ -5093,7 +5308,7 @@
       },
       "Reading": {
         "type": "object",
-        "description": "A work's reading status with the dates it was started and finished, written `YYYY-MM-DD`.",
+        "description": "A work's reading status with the dates it was started and finished, written `YYYY-MM-DD`.\nA date needs a status other than not read.",
         "required": [
           "status"
         ],
@@ -5116,17 +5331,6 @@
             "$ref": "#/components/schemas/ReadingStatus"
           }
         }
-      },
-      "ReadingFilter": {
-        "type": "string",
-        "description": "The reading status that the library filters by, or `none` for works without one.",
-        "enum": [
-          "want",
-          "reading",
-          "read",
-          "abandoned",
-          "none"
-        ]
       },
       "ReadingProgress": {
         "type": "object",
@@ -5162,9 +5366,9 @@
       },
       "ReadingStatus": {
         "type": "string",
-        "description": "Where a person is in reading a work.",
+        "description": "Where a person is in reading a work; every work starts as not read.",
         "enum": [
-          "want",
+          "not_read",
           "reading",
           "read",
           "abandoned"
@@ -5483,15 +5687,8 @@
             "description": "The preferred title in the original language, without its initial article."
           },
           "reading": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/Reading",
-                "description": "The reading status, absent for a work without one."
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/Reading",
+            "description": "The reading status, not read unless given."
           },
           "relations": {
             "type": "array",

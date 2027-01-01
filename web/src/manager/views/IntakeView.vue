@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { TabsContent, TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 
 import { messageOf } from '../../api/client'
 import { STATUSES, statusLabel } from '../components/intake/describe'
@@ -13,9 +13,24 @@ type Filter = 'all' | IntakeStatus
 
 const FILTERS: readonly Filter[] = ['all', ...STATUSES]
 
+// The queue changes without a click while the server watches the inbox and files confident
+// entries, so the view reloads it this often.
+const REFRESH_MS = 10_000
+
 const entries = useIntakeEntries()
 const scan = useScan()
 const filter = ref<Filter>('all')
+let refresh: ReturnType<typeof setInterval> | undefined
+
+onMounted(() => {
+  refresh = setInterval(() => {
+    void entries.refetch()
+  }, REFRESH_MS)
+})
+
+onBeforeUnmount(() => {
+  clearInterval(refresh)
+})
 
 const all = computed(() => entries.data.value ?? [])
 const counts = computed(() => {

@@ -33,7 +33,7 @@ pub struct PartView {
 /// The bytes of a cover image.
 #[derive(ToSchema)]
 #[schema(value_type = String, format = Binary)]
-pub struct CoverBytes(Vec<u8>);
+pub struct CoverBytes(pub(super) Vec<u8>);
 
 impl IntoResponse for CoverBytes {
     fn into_response(self) -> Response {

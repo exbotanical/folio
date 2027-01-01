@@ -60,3 +60,30 @@ test('rejects an entry and returns to the queue', async ({ page, manager }) => {
   await expect(page.getByTestId('entry')).toHaveCount(1)
   expect(manager.find(2)?.status).toBe('rejected')
 })
+
+test('marks the chosen candidate and the draft values it changed until each is edited', async ({
+  page,
+  manager,
+}) => {
+  await page.goto(`${MANAGER}/#/intake/2`)
+  const candidates = page.getByTestId('candidate')
+  await expect(candidates.first().getByTestId('chosen')).toHaveText('✓ In the draft')
+  await candidates.nth(1).getByRole('button', { name: 'Use candidate 2' }).click()
+  await expect(
+    candidates.nth(1).getByRole('button', { name: 'Use candidate 2' }),
+  ).toHaveAttribute('aria-pressed', 'true')
+  await expect(
+    candidates.first().getByRole('button', { name: 'Use candidate 1' }),
+  ).toHaveAttribute('aria-pressed', 'false')
+  await expect(candidates.nth(1).getByTestId('chosen')).toBeVisible()
+  await expect(candidates.first().getByTestId('chosen')).toHaveCount(0)
+  await expect(page.getByTestId('chosen-status')).toContainText(
+    'Candidate 2 is in the draft; it changed 1 value',
+  )
+  const title = page.locator('#edition-title')
+  await expect(title).toHaveValue('Decline')
+  await expect(page.locator('[data-changed] > #edition-title')).toHaveCount(1)
+  await title.fill('Decline of the West')
+  await expect(page.locator('[data-changed] > #edition-title')).toHaveCount(0)
+  expect(manager.sent.filter(sent => sent.method !== 'GET')).toEqual([])
+})

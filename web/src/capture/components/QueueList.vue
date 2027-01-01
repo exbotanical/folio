@@ -8,7 +8,9 @@ const store = useCaptureStore()
 function describe(capture: QueuedCapture): string {
   const photos =
     capture.photos.length === 1 ? '1 photo' : `${String(capture.photos.length)} photos`
-  return capture.isbn ? `ISBN ${capture.isbn}, ${photos}` : `No ISBN, ${photos}`
+  const isbn = capture.isbn ? `ISBN ${capture.isbn}` : 'No ISBN'
+  const title = capture.details.title ? `${capture.details.title}, ` : ''
+  return `${title}${isbn}, ${photos}`
 }
 
 function taken(capture: QueuedCapture): string {

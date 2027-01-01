@@ -34,4 +34,15 @@ describe('ManagerApp', () => {
       'Settings · folio',
     ])
   })
+
+  it("leaves the focus where it is when only the view's query changes", async () => {
+    new FakeApi()
+      .on('GET', '/api/library/works', () => json({ total: 0, entries: [] }))
+      .install()
+    const { wrapper, router } = await mountManager('/library')
+    wrapper.get<HTMLInputElement>('#library-search').element.focus()
+    await router.push('/library?axis=author')
+    await settle()
+    expect(document.activeElement?.id).toBe('library-search')
+  })
 })

@@ -1,7 +1,12 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, watch } from 'vue'
 
-const props = defineProps<{ id: string; label: string }>()
+const props = defineProps<{
+  id: string
+  label: string
+  /** Where the photo came from, when no camera took it. */
+  source?: string
+}>()
 const file = defineModel<File | null>({ required: true })
 
 const preview = ref<null | string>(null)
@@ -46,6 +51,7 @@ function choose(event: Event): void {
     />
     <div v-if="preview" class="preview">
       <img :src="preview" :alt="label" />
+      <p v-if="source" class="muted source">{{ source }}</p>
       <button type="button" @click="file = null">
         Remove<span class="visually-hidden"> {{ label.toLowerCase() }}</span>
       </button>
@@ -56,8 +62,14 @@ function choose(event: Event): void {
 <style scoped>
 .preview {
   display: flex;
-  gap: 0.5rem;
+  flex-wrap: wrap;
+  gap: 8px;
   align-items: end;
+}
+
+.source {
+  margin: 0;
+  font-size: 12.5px;
 }
 
 img {
@@ -65,6 +77,6 @@ img {
   height: 8rem;
   object-fit: cover;
   border: 1px solid var(--line);
-  border-radius: 0.25rem;
+  border-radius: var(--radius-1);
 }
 </style>

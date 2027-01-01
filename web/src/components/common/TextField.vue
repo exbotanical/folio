@@ -1,5 +1,7 @@
 <script setup lang="ts">
-defineProps<{
+import { useChange } from './changes'
+
+const props = defineProps<{
   id: string
   label: string
   /** Shows the field as required; the form checks the value. */
@@ -7,20 +9,25 @@ defineProps<{
   inputmode?: 'decimal' | 'numeric' | 'text'
   /** The id of an element that describes the field. */
   describedby?: string
+  /** The key under which a chosen candidate marks the value changed. */
+  change?: string
 }>()
 const model = defineModel<null | string | undefined>({ required: true })
+const { changed, edited } = useChange(() => props.change)
 
 function update(event: Event): void {
   if (event.target instanceof HTMLInputElement) {
     model.value = event.target.value
+    edited()
   }
 }
 </script>
 
 <template>
-  <div class="field">
+  <div class="field" :data-changed="changed ? '' : undefined">
     <label :for="id"
-      >{{ label }}<span v-if="required" class="muted"> (required)</span></label
+      >{{ label }}<span v-if="required" class="muted"> (required)</span
+      ><span v-if="changed" class="changed-mark"> · changed</span></label
     >
     <input
       :id="id"

@@ -1,3 +1,5 @@
+import { Buffer } from 'node:buffer'
+
 import { test as base } from '@playwright/test'
 
 import { fieldsOf } from '../src/lib/fields/owners'
@@ -11,6 +13,7 @@ import type {
   Draft,
   FieldEntry,
   IntakeEntryView,
+  IsbnSummary,
   OwnedPage,
 } from '../src/api/generated/types.gen'
 import type { Page, Request, Route } from '@playwright/test'
@@ -159,6 +162,12 @@ export class ManagerApi {
   }
 }
 
+/** A JPEG image of one pixel. */
+const JPEG = Buffer.from(
+  '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AKp//2Q==',
+  'base64',
+)
+
 function draftOf(kind: 'file' | 'physical' = 'file'): Draft {
   const base = entry().proposal?.draft
   if (!base) {
@@ -181,12 +190,30 @@ function isDraft(value: unknown): value is Draft {
 export class CaptureApi {
   offline = false
   readonly uploads: string[] = []
+  /** The capture part and the count of photo parts of each upload. */
+  readonly bodies: unknown[] = []
+  readonly photos: number[] = []
   readonly recorded = new Set<string>()
   owned: OwnedPage = {
     entries: [{ edition: 1, title: 'The Decline of the West', isbns: ['9780195066340'] }],
     cursor: 1,
   }
   fields: FieldEntry[] = fieldsOf(FIELDS, 'physical')
+  /** The records of the ISBN lookup, whose covers are JPEG images under their keys. */
+  readonly summaries = new Map<string, IsbnSummary>([
+    [
+      '9780195066340',
+      {
+        isbn: '9780195066340',
+        title: 'The Decline of the West',
+        subtitle: null,
+        creators: ['Oswald Spengler'],
+        publisher: 'Oxford University Press',
+        year: 1991,
+        cover: 'c'.repeat(64),
+      },
+    ],
+  ])
 
   async install(page: Page): Promise<void> {
     await page.route('**/api/**', async route => this.answer(route))
@@ -199,7 +226,15 @@ export class CaptureApi {
     }
     const request = route.request()
     const url = new URL(request.url())
-    if (url.pathname === '/api/copy-fields') {
+    const isbn = /^\/api\/isbn\/([^/]+)$/.exec(url.pathname)?.[1]
+    const summary = isbn === undefined ? undefined : this.summaries.get(isbn)
+    if (isbn !== undefined) {
+      await (summary
+        ? route.fulfill({ json: summary })
+        : route.fulfill({ status: 404, json: { error: 'not found' } }))
+    } else if (/^\/api\/covers\/c{64}$/.test(url.pathname)) {
+      await route.fulfill({ contentType: 'image/jpeg', body: JPEG })
+    } else if (url.pathname === '/api/copy-fields') {
       await route.fulfill({ json: this.fields })
     } else if (url.pathname === '/api/owned') {
       const since = Number(url.searchParams.get('since') ?? 0)
@@ -207,7 +242,12 @@ export class CaptureApi {
         json: since >= this.owned.cursor ? { entries: [], cursor: since } : this.owned,
       })
     } else if (url.pathname === '/api/captures' && request.method() === 'POST') {
-      const uuid = /"uuid":"([^"]+)"/.exec(request.postData() ?? '')?.[1] ?? ''
+      const posted = request.postData() ?? ''
+      const uuid = /"uuid":"([^"]+)"/.exec(posted)?.[1] ?? ''
+      const part = /^\{"uuid".*\}$/m.exec(posted)?.[0]
+      const body: unknown = part === undefined ? null : JSON.parse(part)
+      this.bodies.push(body)
+      this.photos.push(posted.split('name="photo"').length - 1)
       this.uploads.push(uuid)
       this.recorded.add(uuid)
       const ack: CaptureAck = { uuid, entry: this.recorded.size }

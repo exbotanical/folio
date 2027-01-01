@@ -165,12 +165,35 @@ async function onKey(event: KeyboardEvent, item: TreeItem): Promise<void> {
 </template>
 
 <style scoped>
+/* The tree scrolls on its own beside the rows, so that a node low in a long tree stays in view
+   while the rows change. */
+.axis-tree {
+  position: sticky;
+  top: calc(var(--appbar-height) + 8px);
+  max-height: calc(100vh - var(--appbar-height) - 24px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding-right: 4px;
+}
+
+@media (max-width: 48rem) {
+  .axis-tree {
+    position: static;
+    max-height: 50vh;
+  }
+}
+
 .every {
-  margin-bottom: 0.5rem;
+  width: 100%;
+  margin-bottom: 8px;
+  justify-content: flex-start;
 }
 
 .every[aria-pressed='true'] {
-  font-weight: 700;
+  border-color: var(--accent);
+  background: var(--accent-weak);
+  color: var(--accent-ink);
+  font-weight: 600;
 }
 
 ul {
@@ -181,31 +204,49 @@ ul {
 
 li {
   display: flex;
-  gap: 0.25rem;
+  gap: 4px;
   align-items: center;
-  min-height: 2rem;
-  padding-inline-end: 0.25rem;
-  border-radius: 0.25rem;
+  min-height: 30px;
+  padding-inline-end: 6px;
+  border-radius: var(--radius-1);
   cursor: pointer;
 }
 
-li[aria-selected='true'] {
+li:hover {
   background: var(--surface-2);
-  font-weight: 700;
+}
+
+li[aria-selected='true'] {
+  background: var(--accent-weak);
+  color: var(--accent-ink);
+  font-weight: 600;
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+li:focus-visible {
+  outline-offset: -2px;
 }
 
 .twisty {
   display: inline-block;
-  width: 1rem;
+  width: 16px;
+  color: var(--text-2);
   text-align: center;
 }
 
 .label {
   flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .count {
   color: var(--text-2);
-  font-size: 0.875rem;
+  font-family: var(--font-readout);
+  font-size: 12px;
+}
+
+li[aria-selected='true'] .count {
+  color: inherit;
 }
 </style>

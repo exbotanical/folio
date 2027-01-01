@@ -73,6 +73,7 @@ function recountNonFiling(): void {
       <TextField
         :id="id('title')"
         v-model="form.draft.title_proper"
+        change="edition.title_proper"
         label="Title proper"
         required
         @update:model-value="recountNonFiling"
@@ -80,44 +81,77 @@ function recountNonFiling(): void {
       <TextField
         :id="id('non-filing')"
         v-model="form.nonFiling"
+        change="edition.non_filing"
         label="Non-filing characters, counted on save when empty"
         inputmode="numeric"
       />
-      <TextField :id="id('subtitle')" v-model="form.draft.subtitle" label="Subtitle" />
+      <TextField
+        :id="id('subtitle')"
+        v-model="form.draft.subtitle"
+        change="edition.subtitle"
+        label="Subtitle"
+      />
       <TextField
         :id="id('language')"
         v-model="form.draft.language"
+        change="edition.language"
         label="Language"
         @update:model-value="recountNonFiling"
       />
       <TextField
         :id="id('translated-from')"
         v-model="form.draft.translated_from"
+        change="edition.translated_from"
         label="Translated from"
       />
-      <TextField :id="id('publisher')" v-model="form.draft.publisher" label="Publisher" />
-      <TextField :id="id('place')" v-model="form.draft.place" label="Place" />
-      <TextField :id="id('year')" v-model="form.year" label="Year" inputmode="numeric" />
+      <TextField
+        :id="id('publisher')"
+        v-model="form.draft.publisher"
+        change="edition.publisher"
+        label="Publisher"
+      />
+      <TextField
+        :id="id('place')"
+        v-model="form.draft.place"
+        change="edition.place"
+        label="Place"
+      />
+      <TextField
+        :id="id('year')"
+        v-model="form.year"
+        change="edition.year"
+        label="Year"
+        inputmode="numeric"
+      />
       <TextField
         :id="id('statement')"
         v-model="form.draft.edition_statement"
+        change="edition.edition_statement"
         label="Edition statement"
       />
-      <TextField :id="id('series')" v-model="form.seriesTitle" label="Series" />
+      <TextField
+        :id="id('series')"
+        v-model="form.seriesTitle"
+        change="edition.series"
+        label="Series"
+      />
       <TextField
         :id="id('series-number')"
         v-model="form.seriesNumber"
+        change="edition.series_number"
         label="Number in series"
       />
       <template v-if="withPart">
         <TextField
           :id="id('part')"
           v-model="form.partDesignation"
+          change="edition.part"
           label="Part, such as v. 1"
         />
         <TextField
           :id="id('part-title')"
           v-model="form.partTitle"
+          change="edition.part_title"
           label="Title of the part"
         />
       </template>
@@ -126,11 +160,13 @@ function recountNonFiling(): void {
       v-model="form.contributors"
       level="edition"
       :id-prefix="id('contributor')"
+      change="edition.contributors"
     />
     <SchemeValueList
       v-model="form.identifiers"
       legend="Identifiers"
       :id-prefix="id('identifier')"
+      change="edition.identifiers"
       :schemes="IDENTIFIER_SCHEMES"
       :blank="blankIdentifier"
     />
@@ -138,6 +174,7 @@ function recountNonFiling(): void {
       v-model="form.classifications"
       legend="Classifications"
       :id-prefix="id('classification')"
+      change="edition.classifications"
       :schemes="CLASSIFICATION_SCHEMES"
       :blank="blankClassification"
     />
@@ -146,6 +183,7 @@ function recountNonFiling(): void {
       v-model="form.fields"
       :entries="editionFields"
       :id-prefix="id('field')"
+      change="edition.fields"
     />
   </section>
 </template>
@@ -157,7 +195,7 @@ section {
 
 .grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
   gap: 0 1rem;
 }
 </style>
