@@ -2,7 +2,8 @@ use sqlx::types::Json;
 use sqlx::{Executor, FromRow, Sqlite, SqliteConnection, SqlitePool};
 use time::{Date, OffsetDateTime};
 
-use super::{Error, integer};
+use super::search::ListFilter;
+use super::{Error, Page, integer, search};
 use crate::core::fields::{FieldDefinitions, FieldOwner, FieldValues};
 use crate::core::model::edition::{EditionId, PartId};
 use crate::core::model::item::{Item, ItemFile, ItemId, ItemKind, StoredItem};
@@ -72,6 +73,18 @@ struct LoanRow {
     returned_at: Option<Date>,
 }
 
+impl From<LoanRow> for Loan {
+    fn from(row: LoanRow) -> Self {
+        Self {
+            item: row.item_id,
+            borrower: row.borrower,
+            loaned_at: row.loaned_at,
+            due_at: row.due_at,
+            returned_at: row.returned_at,
+        }
+    }
+}
+
 /// Stores a new item under a random short ID.
 ///
 /// # Errors
@@ -137,13 +150,60 @@ pub async fn get(conn: &mut SqliteConnection, id: &ItemId) -> Result<Option<Stor
     }))
 }
 
+/// The items in the order they were stored, `limit` of them from `offset`. With a query, only
+/// the items of the works that it matches as [`works::list`](super::works::list) does.
+///
+/// # Errors
+///
+/// Returns [`Error::Database`] when a query fails.
+pub async fn list(
+    pool: &SqlitePool,
+    query: Option<&str>,
+    offset: u32,
+    limit: u32,
+) -> Result<Page<StoredItem>, Error> {
+    let expression = match search::filter(query) {
+        ListFilter::Every => None,
+        ListFilter::Matching(expression) => Some(expression),
+        ListFilter::Nothing => return Ok(Page::empty()),
+    };
+    let total: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM items WHERE ?1 IS NULL OR edition_id IN (SELECT id FROM editions \
+         WHERE work_id IN (SELECT rowid FROM work_search WHERE work_search MATCH ?1))",
+    )
+    .bind(&expression)
+    .fetch_one(pool)
+    .await?;
+    let ids: Vec<ItemId> = sqlx::query_scalar(
+        "SELECT id FROM items WHERE ?1 IS NULL OR edition_id IN (SELECT id FROM editions \
+         WHERE work_id IN (SELECT rowid FROM work_search WHERE work_search MATCH ?1)) \
+         ORDER BY rowid LIMIT ?2 OFFSET ?3",
+    )
+    .bind(&expression)
+    .bind(integer(limit))
+    .bind(integer(offset))
+    .fetch_all(pool)
+    .await?;
+    let mut conn = pool.acquire().await?;
+    let mut entries = Vec::with_capacity(ids.len());
+    for id in ids {
+        if let Some(item) = get(&mut conn, &id).await? {
+            entries.push(item);
+        }
+    }
+    Ok(Page {
+        total: u32::try_from(total).unwrap_or(u32::MAX),
+        entries,
+    })
+}
+
 /// Replaces the item's values and records the time of the change.
 ///
 /// # Errors
 ///
 /// Returns [`Error::NotFound`] when no item has the ID, and the errors of [`create`].
 pub async fn update(
-    pool: &SqlitePool,
+    conn: &mut SqliteConnection,
     definitions: &FieldDefinitions,
     id: &ItemId,
     item: &Item,
@@ -160,7 +220,7 @@ pub async fn update(
     .bind(&item.notes)
     .bind(OffsetDateTime::now_utc())
     .bind(id)
-    .execute(pool)
+    .execute(&mut *conn)
     .await
     .map_err(Error::constraint("edition or part"))?;
     if updated.rows_affected() == 0 {
@@ -174,10 +234,10 @@ pub async fn update(
 /// # Errors
 ///
 /// Returns [`Error::NotFound`] when no item has the ID, and [`Error::Database`] when a query fails.
-pub async fn delete(pool: &SqlitePool, id: &ItemId) -> Result<(), Error> {
+pub async fn delete(conn: &mut SqliteConnection, id: &ItemId) -> Result<(), Error> {
     let deleted = sqlx::query("DELETE FROM items WHERE id = ?")
         .bind(id)
-        .execute(pool)
+        .execute(&mut *conn)
         .await?;
     if deleted.rows_affected() == 0 {
         return Err(Error::not_found(ENTITY, &id.0));
@@ -220,8 +280,8 @@ pub async fn set_file<'c>(
 ///
 /// Returns [`Error::BrokenReference`] when the item or the location does not exist, and
 /// [`Error::Database`] when a query fails.
-pub async fn set_location(
-    pool: &SqlitePool,
+pub async fn set_location<'c>(
+    db: impl Executor<'c, Database = Sqlite>,
     id: &ItemId,
     location: Option<LocationId>,
 ) -> Result<(), Error> {
@@ -235,7 +295,7 @@ pub async fn set_location(
         None => sqlx::query("DELETE FROM item_location WHERE item_id = ?").bind(id),
     };
     statement
-        .execute(pool)
+        .execute(db)
         .await
         .map_err(Error::constraint("item or location"))?;
     Ok(())
@@ -253,6 +313,60 @@ pub async fn create_location(pool: &SqlitePool, location: &Location) -> Result<L
         .fetch_one(pool)
         .await
         .map_err(Error::constraint("location"))
+}
+
+/// # Errors
+///
+/// Returns [`Error::Database`] when a query fails.
+pub async fn location(pool: &SqlitePool, id: LocationId) -> Result<Option<Location>, Error> {
+    let row =
+        sqlx::query_as::<_, LocationRow>("SELECT id, parent_id, name FROM locations WHERE id = ?")
+            .bind(id)
+            .fetch_optional(pool)
+            .await?;
+    Ok(row.map(|row| Location {
+        parent: row.parent_id,
+        name: row.name,
+    }))
+}
+
+/// Renames a location or moves it under another parent.
+///
+/// # Errors
+///
+/// Returns [`Error::NotFound`] when no location has the id, [`Error::Invalid`] when the new parent
+/// is the location or one of its descendants, [`Error::Conflict`] and [`Error::BrokenReference`]
+/// as [`create_location`] does, and [`Error::Database`] when a query fails.
+pub async fn update_location(
+    pool: &SqlitePool,
+    id: LocationId,
+    location: &Location,
+) -> Result<(), Error> {
+    let mut tx = pool.begin().await?;
+    let cycle: bool = sqlx::query_scalar(
+        "WITH RECURSIVE below (id) AS (SELECT ?1 UNION \
+         SELECT locations.id FROM locations JOIN below ON locations.parent_id = below.id) \
+         SELECT EXISTS (SELECT 1 FROM below WHERE id = ?2)",
+    )
+    .bind(id)
+    .bind(location.parent)
+    .fetch_one(&mut *tx)
+    .await?;
+    if cycle {
+        return Err(Error::Invalid { entity: "location" });
+    }
+    let updated = sqlx::query("UPDATE locations SET parent_id = ?, name = ? WHERE id = ?")
+        .bind(location.parent)
+        .bind(&location.name)
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .map_err(Error::constraint("location"))?;
+    if updated.rows_affected() == 0 {
+        return Err(Error::not_found("location", &id.0));
+    }
+    tx.commit().await?;
+    Ok(())
 }
 
 /// Every location, in order of id, which puts each parent before its children.
@@ -300,8 +414,8 @@ pub async fn delete_location(pool: &SqlitePool, id: LocationId) -> Result<(), Er
 /// # Errors
 ///
 /// Returns [`Error::Conflict`] when the item has an open loan, [`Error::BrokenReference`] when the
-/// item does not exist, and [`Error::Database`] when the return date precedes the loan date or a
-/// query fails.
+/// item does not exist, [`Error::Invalid`] when the return date precedes the loan date, and
+/// [`Error::Database`] when a query fails.
 pub async fn lend(pool: &SqlitePool, loan: &Loan) -> Result<LoanId, Error> {
     sqlx::query_scalar(
         "INSERT INTO loans (item_id, borrower, loaned_at, due_at, returned_at) \
@@ -321,19 +435,33 @@ pub async fn lend(pool: &SqlitePool, loan: &Loan) -> Result<LoanId, Error> {
 ///
 /// # Errors
 ///
-/// Returns [`Error::NotFound`] when no open loan has the id, and [`Error::Database`] when the
-/// return date precedes the loan date or a query fails.
+/// Returns [`Error::NotFound`] when no open loan has the id, [`Error::Invalid`] when the return
+/// date precedes the loan date, and [`Error::Database`] when a query fails.
 pub async fn return_loan(pool: &SqlitePool, id: LoanId, returned_at: Date) -> Result<(), Error> {
     let updated =
         sqlx::query("UPDATE loans SET returned_at = ? WHERE id = ? AND returned_at IS NULL")
             .bind(returned_at)
             .bind(id)
             .execute(pool)
-            .await?;
+            .await
+            .map_err(Error::constraint("loan"))?;
     if updated.rows_affected() == 0 {
         return Err(Error::not_found("open loan", &id.0));
     }
     Ok(())
+}
+
+/// # Errors
+///
+/// Returns [`Error::Database`] when a query fails.
+pub async fn loan(pool: &SqlitePool, id: LoanId) -> Result<Option<Loan>, Error> {
+    let row = sqlx::query_as::<_, LoanRow>(
+        "SELECT id, item_id, borrower, loaned_at, due_at, returned_at FROM loans WHERE id = ?",
+    )
+    .bind(id)
+    .fetch_optional(pool)
+    .await?;
+    Ok(row.map(Loan::from))
 }
 
 /// The item's loans, oldest first.
@@ -341,27 +469,18 @@ pub async fn return_loan(pool: &SqlitePool, id: LoanId, returned_at: Date) -> Re
 /// # Errors
 ///
 /// Returns [`Error::Database`] when a query fails.
-pub async fn loans(pool: &SqlitePool, item: &ItemId) -> Result<Vec<(LoanId, Loan)>, Error> {
+pub async fn loans<'c>(
+    db: impl Executor<'c, Database = Sqlite>,
+    item: &ItemId,
+) -> Result<Vec<(LoanId, Loan)>, Error> {
     let rows = sqlx::query_as::<_, LoanRow>(
         "SELECT id, item_id, borrower, loaned_at, due_at, returned_at FROM loans \
          WHERE item_id = ? ORDER BY loaned_at, id",
     )
     .bind(item)
-    .fetch_all(pool)
+    .fetch_all(db)
     .await?;
-    Ok(rows
-        .into_iter()
-        .map(|row| {
-            let loan = Loan {
-                item: row.item_id,
-                borrower: row.borrower,
-                loaned_at: row.loaned_at,
-                due_at: row.due_at,
-                returned_at: row.returned_at,
-            };
-            (row.id, loan)
-        })
-        .collect())
+    Ok(rows.into_iter().map(|row| (row.id, row.into())).collect())
 }
 
 /// Every recorded file with the ID of its item, in order of path.
@@ -588,7 +707,14 @@ mod tests {
             notes: None,
             ..physical(edition)
         };
-        update(&pool, &definitions(), &id, &digital).await.unwrap();
+        update(
+            &mut pool.acquire().await.unwrap(),
+            &definitions(),
+            &id,
+            &digital,
+        )
+        .await
+        .unwrap();
         set_file(&pool, &id, &file("a.pdf")).await.unwrap();
         set_file(&pool, &id, &file("b.pdf")).await.unwrap();
         set_location(&pool, &id, None).await.unwrap();
@@ -602,7 +728,9 @@ mod tests {
         );
         assert!(stored.updated_at >= stored.created_at);
 
-        delete(&pool, &id).await.unwrap();
+        delete(&mut pool.acquire().await.unwrap(), &id)
+            .await
+            .unwrap();
         assert_eq!(
             get(&mut pool.acquire().await.unwrap(), &id).await.unwrap(),
             None
@@ -688,11 +816,17 @@ mod tests {
             Err(Error::BrokenReference { .. })
         ));
         assert!(matches!(
-            update(&pool, &definitions, &missing, &physical(edition)).await,
+            update(
+                &mut pool.acquire().await.unwrap(),
+                &definitions,
+                &missing,
+                &physical(edition)
+            )
+            .await,
             Err(Error::NotFound { .. })
         ));
         assert!(matches!(
-            delete(&pool, &missing).await,
+            delete(&mut pool.acquire().await.unwrap(), &missing).await,
             Err(Error::NotFound { .. })
         ));
         assert!(matches!(
@@ -720,11 +854,17 @@ mod tests {
             Err(Error::Conflict { .. })
         ));
         assert!(matches!(
-            editions::delete(&pool, edition).await,
+            editions::delete(&mut pool.acquire().await.unwrap(), edition).await,
             Err(Error::BrokenReference { .. })
         ));
         assert!(matches!(
-            update(&pool, &definitions, &first, &file_with_copy_fields).await,
+            update(
+                &mut pool.acquire().await.unwrap(),
+                &definitions,
+                &first,
+                &file_with_copy_fields
+            )
+            .await,
             Err(Error::Fields(_))
         ));
     }
@@ -808,6 +948,100 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn locations_are_renamed_and_moved_without_cycles() {
+        let pool = memory().await;
+        let location = |parent, name: &str| Location {
+            parent,
+            name: name.into(),
+        };
+        let room = create_location(&pool, &location(None, "Study"))
+            .await
+            .unwrap();
+        let case = create_location(&pool, &location(Some(room), "Case"))
+            .await
+            .unwrap();
+        let shelf = create_location(&pool, &location(Some(case), "Shelf"))
+            .await
+            .unwrap();
+        let cases = [
+            (room, location(Some(shelf), "Study")),
+            (room, location(Some(room), "Study")),
+            (case, location(Some(shelf), "Case")),
+        ];
+        for (id, moved) in cases {
+            assert!(
+                matches!(
+                    update_location(&pool, id, &moved).await,
+                    Err(Error::Invalid { .. })
+                ),
+                "{moved:?}"
+            );
+        }
+        assert!(matches!(
+            update_location(&pool, shelf, &location(Some(room), "Case")).await,
+            Err(Error::Conflict { .. })
+        ));
+        assert!(matches!(
+            update_location(&pool, LocationId(99), &location(None, "Attic")).await,
+            Err(Error::NotFound { .. })
+        ));
+        update_location(&pool, shelf, &location(Some(room), "Top shelf"))
+            .await
+            .unwrap();
+        assert_eq!(
+            (
+                location_of(&pool, shelf).await,
+                location_of(&pool, LocationId(99)).await
+            ),
+            (Some(location(Some(room), "Top shelf")), None)
+        );
+    }
+
+    async fn location_of(pool: &SqlitePool, id: LocationId) -> Option<Location> {
+        location(pool, id).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn list_pages_in_stored_order_and_filters_by_the_works_search() {
+        let pool = memory().await;
+        let decline = edition(&pool).await;
+        let iliad = edition_of_other_work(&pool).await;
+        let mut ids = Vec::new();
+        for edition in [decline, iliad, decline] {
+            ids.push(
+                create(
+                    &mut pool.acquire().await.unwrap(),
+                    &definitions(),
+                    &physical(edition),
+                )
+                .await
+                .unwrap(),
+            );
+        }
+        let listed = |page: Page<StoredItem>| {
+            let ids: Vec<ItemId> = page.entries.into_iter().map(|stored| stored.id).collect();
+            (page.total, ids)
+        };
+        let cases = [
+            (None, 0, 2, (3, vec![ids[0].clone(), ids[1].clone()])),
+            (None, 2, 2, (3, vec![ids[2].clone()])),
+            (Some("iliad"), 0, 10, (1, vec![ids[1].clone()])),
+            (Some("*"), 0, 10, (0, vec![])),
+        ];
+        for (query, offset, limit, expected) in cases {
+            assert_eq!(
+                listed(list(&pool, query, offset, limit).await.unwrap()),
+                expected,
+                "{query:?} {offset}"
+            );
+        }
+    }
+
+    async fn loan_of(pool: &SqlitePool, id: LoanId) -> Option<Loan> {
+        loan(pool, id).await.unwrap()
+    }
+
+    #[tokio::test]
     async fn an_item_has_at_most_one_open_loan() {
         let pool = memory().await;
         let edition = edition(&pool).await;
@@ -858,13 +1092,20 @@ mod tests {
                 ),
             ]
         );
-        assert!(
+        assert!(matches!(
             lend(
                 &pool,
                 &loan(date!(2026 - 01 - 02), Some(date!(2026 - 01 - 01)))
             )
-            .await
-            .is_err()
+            .await,
+            Err(Error::Invalid { .. })
+        ));
+        assert_eq!(
+            (loan_of(&pool, open).await, loan_of(&pool, LoanId(99)).await),
+            (
+                Some(loan(date!(2026 - 01 - 01), Some(date!(2026 - 01 - 15)))),
+                None
+            )
         );
     }
 }

@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use axum::Json;
 use axum::extract::{Multipart, Query, State};
 use axum::http::StatusCode;
@@ -5,7 +7,9 @@ use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
 use crate::core::model::edition::EditionId;
+use crate::core::report::report;
 use crate::intake::capture::{self, Capture, CaptureAck, Photo};
+use crate::intake::review;
 use crate::interfaces::web::AppState;
 use crate::interfaces::web::error::{ApiError, ErrorBody};
 use crate::store;
@@ -79,8 +83,9 @@ pub struct OwnedEntry {
     pub isbns: Vec<String>,
 }
 
-/// Records a capture from the phone app. An upload whose UUID is already stored returns the
-/// same acknowledgement and records nothing.
+/// Records a capture from the phone app and starts its identification, which the response
+/// does not wait for. An upload whose UUID is already stored returns the same acknowledgement,
+/// records nothing, and retries the identification of a capture that is still pending.
 #[utoipa::path(
     post,
     path = "/api/captures",
@@ -97,9 +102,15 @@ pub async fn create(
     multipart: Multipart,
 ) -> Result<Json<CaptureAck>, ApiError> {
     let upload = CaptureUpload::read(multipart).await?;
-    Ok(Json(
-        capture::record(&state.intake, &upload.capture, upload.photo).await?,
-    ))
+    let ack = capture::record(&state.intake, &upload.capture, upload.photo).await?;
+    let intake = Arc::clone(&state.intake);
+    tokio::spawn(async move {
+        if let Err(error) = review::identify_pending(&intake, ack.entry).await {
+            let error = report(&error);
+            tracing::warn!(entry = ack.entry.0, %error, "identifying a capture failed");
+        }
+    });
+    Ok(Json(ack))
 }
 
 /// Lists the ISBNs and titles of the owned editions whose copies changed after the cursor.

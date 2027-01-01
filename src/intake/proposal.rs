@@ -11,6 +11,7 @@ use crate::core::model::edition::{Classification, Identifier, Part, Series};
 use crate::core::model::item::ItemKind;
 use crate::core::model::role::Role;
 use crate::core::model::work::WorkType;
+use crate::core::naming;
 use crate::formats::{Creator, Metadata, WriteBlock};
 use crate::sources::{Contributor, year};
 
@@ -175,6 +176,9 @@ pub struct EditionDraft {
     /// The volume or issue that the item carries.
     #[serde(default)]
     pub part: Option<Part>,
+    /// The URL of a cover image, such as one that Open Library serves.
+    #[serde(default)]
+    pub cover_url: Option<String>,
     #[serde(default)]
     #[schema(value_type = Object)]
     pub fields: FieldValues,
@@ -278,9 +282,9 @@ impl Draft {
                 fields: FieldValues::new(),
             },
             edition: EditionDraft {
+                non_filing: naming::non_filing(&title, edition.language.as_deref()),
                 title_proper: title,
                 subtitle: edition.subtitle.clone(),
-                non_filing: 0,
                 language: edition.language.clone(),
                 translated_from: work.original_language.clone(),
                 publisher: edition.publisher.clone(),
@@ -292,6 +296,7 @@ impl Draft {
                 classifications,
                 contributors: edition_people,
                 part: None,
+                cover_url: edition.cover_url.clone(),
                 fields: FieldValues::new(),
             },
             item,
@@ -324,9 +329,9 @@ impl Draft {
                 fields: FieldValues::new(),
             },
             edition: EditionDraft {
+                non_filing: naming::non_filing(&title, embedded.language.as_deref()),
                 title_proper: title,
                 subtitle: embedded.subtitle.clone(),
-                non_filing: 0,
                 language: embedded.language.clone(),
                 translated_from: None,
                 publisher: embedded.publisher.clone(),
@@ -338,6 +343,7 @@ impl Draft {
                 classifications: Vec::new(),
                 contributors: edition_people,
                 part: None,
+                cover_url: None,
                 fields: FieldValues::new(),
             },
             item,
@@ -385,7 +391,9 @@ mod tests {
             },
             edition: EditionRecord {
                 title: Some("The decline of the West".into()),
+                language: Some("eng".into()),
                 year: Some(1991),
+                cover_url: Some("https://covers.test/b/id/121686-L.jpg".into()),
                 contributors: vec![
                     Contributor::new("Atkinson, Charles Francis", Some(Role::Translator)),
                     Contributor::new("Helps, Arthur", None),
@@ -403,6 +411,8 @@ mod tests {
             (
                 draft.work.preferred_title.as_str(),
                 draft.edition.title_proper.as_str(),
+                draft.edition.non_filing,
+                draft.edition.cover_url.as_deref(),
                 draft.edition.translated_from.as_deref(),
                 draft.edition.classifications.len(),
                 names(&draft.work.contributors),
@@ -411,6 +421,8 @@ mod tests {
             (
                 "Untergang des Abendlandes",
                 "The decline of the West",
+                4,
+                Some("https://covers.test/b/id/121686-L.jpg"),
                 Some("ger"),
                 1,
                 vec![

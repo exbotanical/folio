@@ -73,7 +73,11 @@ impl Format for Pdf {
     }
 
     fn write_block(&self, path: &Path) -> Result<Option<WriteBlock>, FormatError> {
-        Ok(is_signed(&load(path)?).then_some(WriteBlock::Signed))
+        let document = load(path)?;
+        if document.was_encrypted() {
+            return Ok(Some(WriteBlock::Encrypted));
+        }
+        Ok(is_signed(&document).then_some(WriteBlock::Signed))
     }
 
     /// Writes `/Info` and the XMP packet with the same values, keeping the XMP properties that
@@ -664,7 +668,13 @@ mod tests {
         document.encrypt(&state).unwrap();
         document.save(&path).unwrap();
         let before = std::fs::read(&path).unwrap();
-        assert_eq!(Pdf.read(&path).unwrap().title.as_deref(), Some("Locked"));
+        assert_eq!(
+            (
+                Pdf.read(&path).unwrap().title.as_deref(),
+                Pdf.write_block(&path).unwrap()
+            ),
+            (Some("Locked"), Some(WriteBlock::Encrypted))
+        );
         assert!(matches!(
             Pdf.write(&path, &Metadata::default()),
             Err(FormatError::Encrypted)

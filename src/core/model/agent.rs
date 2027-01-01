@@ -21,7 +21,7 @@ use utoipa::ToSchema;
 pub struct AgentId(pub i64);
 
 /// A person, family, or corporate body, named as the LC Name Authority File names it.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema)]
 pub struct Agent {
     /// The authorized access point, such as `Spengler, Oswald, 1880-1936`.
     pub authorized_name: String,
@@ -34,5 +34,6 @@ pub struct Agent {
     pub original_script_name: Option<String>,
     pub notes: Option<String>,
     /// Variant names, which search matches.
+    #[serde(default)]
     pub aliases: Vec<String>,
 }

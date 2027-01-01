@@ -4,7 +4,7 @@
 
 use std::fs;
 use std::io::Write;
-use std::path::Path;
+use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -161,6 +161,22 @@ pub async fn physical(
     Ok(identify(intake, ack.entry).await?)
 }
 
+/// The file of a stored photo under the capture folder `folder`, with its image type by its
+/// extension, or `None` for a stored path that leaves the folder or has another extension.
+#[must_use]
+pub fn photo_file(folder: &Path, stored: &str) -> Option<(PathBuf, &'static str)> {
+    let relative = Path::new(stored);
+    if !relative
+        .components()
+        .all(|component| matches!(component, Component::Normal(_)))
+    {
+        return None;
+    }
+    let extension = relative.extension()?.to_str()?;
+    let (content_type, _) = PHOTO_TYPES.iter().find(|(_, known)| *known == extension)?;
+    Some((folder.join(relative), content_type))
+}
+
 fn extension(content_type: &str) -> Result<&'static str, CaptureError> {
     let essence = content_type
         .split(';')
@@ -211,4 +227,28 @@ fn write_photo(path: &Path, bytes: &[u8]) -> Result<(), IntakeError> {
     file.persist(path)
         .map_err(|error| IntakeError::io(path)(error.error))?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_photo_file_stays_in_the_capture_folder_and_has_an_accepted_type() {
+        let folder = Path::new("/captures");
+        let cases = [
+            ("5f0c/0.jpg", Some(("/captures/5f0c/0.jpg", "image/jpeg"))),
+            ("5f0c/1.heic", Some(("/captures/5f0c/1.heic", "image/heic"))),
+            ("5f0c/0.pdf", None),
+            ("5f0c/0", None),
+            ("../5f0c/0.jpg", None),
+            ("5f0c/../../0.jpg", None),
+            ("/etc/0.jpg", None),
+            ("./0.jpg", None),
+        ];
+        for (stored, expected) in cases {
+            let expected = expected.map(|(path, content_type)| (PathBuf::from(path), content_type));
+            assert_eq!(photo_file(folder, stored), expected, "{stored}");
+        }
+    }
 }

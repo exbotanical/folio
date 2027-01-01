@@ -1,7 +1,8 @@
 use sqlx::types::Json;
 use sqlx::{Connection, Executor, FromRow, Sqlite, SqliteConnection, SqlitePool};
 
-use super::{ContributionRow, Error, Transaction, integer};
+use super::search::ListFilter;
+use super::{ContributionRow, Error, Page, Transaction, integer, search};
 use crate::core::fields::{FieldDefinitions, FieldOwner, FieldValues};
 use crate::core::model::agent::AgentId;
 use crate::core::model::edition::Identifier;
@@ -134,10 +135,58 @@ pub async fn get(conn: &mut SqliteConnection, id: WorkId) -> Result<Option<Work>
 /// # Errors
 ///
 /// Returns [`Error::Database`] when a query fails.
-pub async fn ids(pool: &SqlitePool) -> Result<Vec<WorkId>, Error> {
+pub async fn ids<'c>(db: impl Executor<'c, Database = Sqlite>) -> Result<Vec<WorkId>, Error> {
     Ok(sqlx::query_scalar("SELECT id FROM works ORDER BY id")
-        .fetch_all(pool)
+        .fetch_all(db)
         .await?)
+}
+
+/// The works in order of preferred title, `limit` of them from `offset`. With a query, only the
+/// works whose titles, edition titles, or contributors' names contain every word of it as a word
+/// prefix.
+///
+/// # Errors
+///
+/// Returns [`Error::Database`] when a query fails.
+pub async fn list(
+    pool: &SqlitePool,
+    query: Option<&str>,
+    offset: u32,
+    limit: u32,
+) -> Result<Page<(WorkId, Work)>, Error> {
+    let expression = match search::filter(query) {
+        ListFilter::Every => None,
+        ListFilter::Matching(expression) => Some(expression),
+        ListFilter::Nothing => return Ok(Page::empty()),
+    };
+    let total: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM works WHERE ?1 IS NULL \
+         OR id IN (SELECT rowid FROM work_search WHERE work_search MATCH ?1)",
+    )
+    .bind(&expression)
+    .fetch_one(pool)
+    .await?;
+    let ids: Vec<WorkId> = sqlx::query_scalar(
+        "SELECT id FROM works WHERE ?1 IS NULL \
+         OR id IN (SELECT rowid FROM work_search WHERE work_search MATCH ?1) \
+         ORDER BY preferred_title COLLATE NOCASE, id LIMIT ?2 OFFSET ?3",
+    )
+    .bind(&expression)
+    .bind(integer(limit))
+    .bind(integer(offset))
+    .fetch_all(pool)
+    .await?;
+    let mut conn = pool.acquire().await?;
+    let mut entries = Vec::with_capacity(ids.len());
+    for id in ids {
+        if let Some(work) = get(&mut conn, id).await? {
+            entries.push((id, work));
+        }
+    }
+    Ok(Page {
+        total: u32::try_from(total).unwrap_or(u32::MAX),
+        entries,
+    })
 }
 
 /// Replaces the work's values, titles, contributions, and relations.
@@ -146,13 +195,13 @@ pub async fn ids(pool: &SqlitePool) -> Result<Vec<WorkId>, Error> {
 ///
 /// Returns [`Error::NotFound`] when no work has the id, and the errors of [`create`].
 pub async fn update(
-    pool: &SqlitePool,
+    conn: &mut SqliteConnection,
     definitions: &FieldDefinitions,
     id: WorkId,
     work: &Work,
 ) -> Result<(), Error> {
     definitions.validate(FieldOwner::Work, &work.fields)?;
-    let mut tx = pool.begin().await?;
+    let mut tx = conn.begin().await?;
     let (form, form_source) = form_columns(work.form.as_ref());
     let updated = sqlx::query(
         "UPDATE works SET preferred_title = ?, original_language = ?, first_published = ?, \
@@ -257,10 +306,10 @@ pub async fn find_by_title<'c>(
 ///
 /// Returns [`Error::NotFound`] when no work has the id, [`Error::BrokenReference`] when the work
 /// has editions or another work relates to it, and [`Error::Database`] when a query fails.
-pub async fn delete(pool: &SqlitePool, id: WorkId) -> Result<(), Error> {
+pub async fn delete(conn: &mut SqliteConnection, id: WorkId) -> Result<(), Error> {
     let deleted = sqlx::query("DELETE FROM works WHERE id = ?")
         .bind(id)
-        .execute(pool)
+        .execute(&mut *conn)
         .await
         .map_err(Error::constraint(ENTITY))?;
     if deleted.rows_affected() == 0 {
@@ -338,18 +387,13 @@ mod tests {
     #[tokio::test]
     async fn works_round_trip_through_create_update_and_delete() {
         let pool = memory().await;
-        let author = agents::create(
-            &mut pool.acquire().await.unwrap(),
-            &testing::agent("Spengler, Oswald"),
-        )
-        .await
-        .unwrap();
-        let translator = agents::create(
-            &mut pool.acquire().await.unwrap(),
-            &testing::agent("Atkinson, Charles Francis"),
-        )
-        .await
-        .unwrap();
+        let mut conn = pool.acquire().await.unwrap();
+        let author = agents::create(&mut conn, &testing::agent("Spengler, Oswald"))
+            .await
+            .unwrap();
+        let translator = agents::create(&mut conn, &testing::agent("Atkinson, Charles Francis"))
+            .await
+            .unwrap();
         let mut work = Work {
             original_language: Some("ger".into()),
             first_published: Some("1918-1922".into()),
@@ -375,19 +419,11 @@ mod tests {
             ],
             ..Work::new("Untergang des Abendlandes", WorkType::Monograph)
         };
-        let id = create(&mut pool.acquire().await.unwrap(), &definitions(), &work)
-            .await
-            .unwrap();
-        assert_eq!(
-            get(&mut pool.acquire().await.unwrap(), id)
-                .await
-                .unwrap()
-                .as_ref(),
-            Some(&work)
-        );
+        let id = create(&mut conn, &definitions(), &work).await.unwrap();
+        assert_eq!(get(&mut conn, id).await.unwrap().as_ref(), Some(&work));
 
         let abridgement = create(
-            &mut pool.acquire().await.unwrap(),
+            &mut conn,
             &definitions(),
             &Work {
                 relations: vec![WorkRelation {
@@ -407,29 +443,61 @@ mod tests {
             kind: RelationKind::Contains,
             target: abridgement,
         }];
-        update(&pool, &definitions(), id, &work).await.unwrap();
-        assert_eq!(
-            get(&mut pool.acquire().await.unwrap(), id)
-                .await
-                .unwrap()
-                .as_ref(),
-            Some(&work)
-        );
-        assert_eq!(ids(&pool).await.unwrap(), [id, abridgement]);
+        update(&mut conn, &definitions(), id, &work).await.unwrap();
+        assert_eq!(get(&mut conn, id).await.unwrap().as_ref(), Some(&work));
+        assert_eq!(ids(&mut *conn).await.unwrap(), [id, abridgement]);
 
         assert!(matches!(
-            delete(&pool, abridgement).await,
+            delete(&mut conn, abridgement).await,
             Err(Error::BrokenReference { .. })
         ));
         assert!(matches!(
-            delete(&pool, id).await,
+            delete(&mut conn, id).await,
             Err(Error::BrokenReference { .. })
         ));
         work.relations.clear();
-        update(&pool, &definitions(), id, &work).await.unwrap();
-        delete(&pool, abridgement).await.unwrap();
-        delete(&pool, id).await.unwrap();
-        assert_eq!(ids(&pool).await.unwrap(), []);
+        update(&mut conn, &definitions(), id, &work).await.unwrap();
+        delete(&mut conn, abridgement).await.unwrap();
+        delete(&mut conn, id).await.unwrap();
+        assert_eq!(ids(&mut *conn).await.unwrap(), []);
+    }
+
+    #[tokio::test]
+    async fn list_pages_by_preferred_title_and_filters_by_search() {
+        let pool = memory().await;
+        for title in ["Iliad", "Aeneid", "Odyssey"] {
+            create(
+                &mut pool.acquire().await.unwrap(),
+                &definitions(),
+                &Work::new(title, WorkType::Monograph),
+            )
+            .await
+            .unwrap();
+        }
+        let titles = |page: Page<(WorkId, Work)>| {
+            let titles: Vec<String> = page
+                .entries
+                .into_iter()
+                .map(|(_, work)| work.preferred_title)
+                .collect();
+            (page.total, titles)
+        };
+        let cases: [testing::ListCase; 4] = [
+            (None, 0, 2, (3, &["Aeneid", "Iliad"])),
+            (None, 2, 2, (3, &["Odyssey"])),
+            (Some("ody"), 0, 10, (1, &["Odyssey"])),
+            (Some("\"*"), 0, 10, (0, &[])),
+        ];
+        for (query, offset, limit, (total, expected)) in cases {
+            assert_eq!(
+                titles(list(&pool, query, offset, limit).await.unwrap()),
+                (
+                    total,
+                    expected.iter().map(|title| (*title).to_owned()).collect()
+                ),
+                "{query:?} {offset}"
+            );
+        }
     }
 
     #[tokio::test]
@@ -495,7 +563,13 @@ mod tests {
             Err(Error::BrokenReference { .. })
         ));
         assert!(matches!(
-            update(&pool, &definitions, missing, &work).await,
+            update(
+                &mut pool.acquire().await.unwrap(),
+                &definitions,
+                missing,
+                &work
+            )
+            .await,
             Err(Error::NotFound { .. })
         ));
         assert!(matches!(
@@ -503,7 +577,7 @@ mod tests {
             Err(Error::NotFound { .. })
         ));
         assert!(matches!(
-            delete(&pool, missing).await,
+            delete(&mut pool.acquire().await.unwrap(), missing).await,
             Err(Error::NotFound { .. })
         ));
         assert_eq!(ids(&pool).await.unwrap(), []);

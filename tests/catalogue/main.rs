@@ -3,6 +3,7 @@
 
 mod api;
 mod capture;
+mod crud;
 mod intake;
 mod kosync;
 mod opds;

@@ -11,3 +11,12 @@ pub fn agent(name: &str) -> Agent {
         ..Agent::default()
     }
 }
+
+/// A case of a list test: the query, the offset, and the limit, with the total and the names of
+/// the entries on the page.
+pub type ListCase = (
+    Option<&'static str>,
+    u32,
+    u32,
+    (u32, &'static [&'static str]),
+);

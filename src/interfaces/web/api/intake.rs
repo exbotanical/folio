@@ -1,6 +1,7 @@
 use axum::Json;
 use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
+use axum::http::{StatusCode, header};
+use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use utoipa::{IntoParams, ToSchema};
@@ -71,6 +72,17 @@ pub struct PhysicalEntry {
     pub notes: Option<String>,
 }
 
+/// The bytes of a photo.
+#[derive(ToSchema)]
+#[schema(value_type = String, format = Binary)]
+pub struct PhotoBytes(Vec<u8>);
+
+impl IntoResponse for PhotoBytes {
+    fn into_response(self) -> Response {
+        self.0.into_response()
+    }
+}
+
 /// Lists the intake entries, oldest first.
 #[utoipa::path(
     get,
@@ -109,6 +121,39 @@ pub async fn get(
         .await?
         .ok_or_else(|| ApiError::not_found("the intake entry"))?;
     Ok(Json(view(&state, stored).await?))
+}
+
+/// Returns a photo of a capture, with the image type it was stored as.
+#[utoipa::path(
+    get,
+    path = "/api/intake/{id}/photos/{index}",
+    tag = "intake",
+    params(
+        ("id" = i64, Path, description = "The entry's id"),
+        ("index" = usize, Path, description = "The photo's position among the entry's photos, from 0"),
+    ),
+    responses(
+        (status = OK, body = PhotoBytes, content_type = "image/*"),
+        (status = NOT_FOUND, body = ErrorBody, description = "The entry has no photo at the index"),
+    )
+)]
+pub async fn photo(
+    State(state): State<AppState>,
+    Path((id, index)): Path<(IntakeId, usize)>,
+) -> Result<Response, ApiError> {
+    let intake = &state.intake;
+    let photos = store::intake::photos(&intake.pool, id).await?;
+    let (path, content_type) = photos
+        .get(index)
+        .and_then(|stored| capture::photo_file(&intake.config.intake.captures, stored))
+        .ok_or_else(|| ApiError::not_found("the photo"))?;
+    let bytes = tokio::fs::read(&path)
+        .await
+        .map_err(|error| match error.kind() {
+            std::io::ErrorKind::NotFound => ApiError::not_found("the photo"),
+            _ => ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, &error),
+        })?;
+    Ok(([(header::CONTENT_TYPE, content_type)], PhotoBytes(bytes)).into_response())
 }
 
 /// Records the new files of the configured inbox folders as pending entries.

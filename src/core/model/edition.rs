@@ -98,12 +98,13 @@ pub struct Part {
 
 /// A published expression of a work: its title as printed, its publication, and its
 /// contributors.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 pub struct Edition {
     pub work: WorkId,
     pub title_proper: String,
     pub subtitle: Option<String>,
     /// The count of leading characters that sorting skips, such as 4 for `The `.
+    #[serde(default)]
     pub non_filing: u32,
     pub language: Option<String>,
     pub translated_from: Option<String>,
@@ -114,11 +115,18 @@ pub struct Edition {
     pub series_title: Option<String>,
     pub series_number: Option<String>,
     pub notes: Option<String>,
+    /// The URL of a cover image, such as one that Open Library serves.
+    pub cover_url: Option<String>,
+    #[serde(default)]
+    #[schema(value_type = Object)]
     pub fields: FieldValues,
+    #[serde(default)]
     pub identifiers: Vec<Identifier>,
-    /// The contributions in order of position.
+    /// The contributions in order of position; their roles are every role but the work's.
+    #[serde(default)]
     pub contributions: Vec<Contribution>,
     /// The classifications in the order the source gave them.
+    #[serde(default)]
     pub classifications: Vec<Classification>,
 }
 
@@ -140,6 +148,7 @@ impl Edition {
             series_title: None,
             series_number: None,
             notes: None,
+            cover_url: None,
             fields: FieldValues::new(),
             identifiers: Vec::new(),
             contributions: Vec::new(),

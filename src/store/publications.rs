@@ -4,7 +4,7 @@
 use sqlx::{FromRow, SqliteConnection, SqlitePool};
 use time::OffsetDateTime;
 
-use super::{Error, agents, editions, integer, search, works};
+use super::{Error, Page, agents, editions, integer, search, works};
 use crate::core::model::agent::{Agent, AgentId};
 use crate::core::model::edition::{Edition, EditionId, Part, PartId};
 use crate::core::model::item::ItemId;
@@ -42,13 +42,6 @@ pub struct Publication {
     pub modified: OffsetDateTime,
 }
 
-/// One page of a list and the count of entries in the whole list.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Page<T> {
-    pub total: u32,
-    pub entries: Vec<T>,
-}
-
 #[derive(FromRow)]
 struct GroupRow {
     edition_id: EditionId,
@@ -81,10 +74,7 @@ pub async fn page(
         Filter::Form(key) => (None, None, Some(key), None),
         Filter::Search(text) => {
             let Some(expression) = search::match_expression(text) else {
-                return Ok(Page {
-                    total: 0,
-                    entries: Vec::new(),
-                });
+                return Ok(Page::empty());
             };
             (None, None, None, Some(expression))
         }
@@ -123,7 +113,8 @@ pub async fn page(
                 (SELECT rowid FROM work_search WHERE work_search MATCH ?4)) \
          GROUP BY items.edition_id, items.part_id \
          ORDER BY CASE WHEN ?5 THEN max(items.updated_at) END DESC, \
-                  editions.title_proper COLLATE NOCASE, editions.id, edition_parts.position \
+                  substr(editions.title_proper, editions.non_filing + 1) COLLATE NOCASE, \
+                  editions.id, edition_parts.position \
          LIMIT ?6 OFFSET ?7",
     )
     .bind(subject)

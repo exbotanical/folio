@@ -45,6 +45,9 @@ pub enum Error {
     #[error("the change would leave a reference to a missing {entity}")]
     BrokenReference { entity: &'static str },
 
+    #[error("the change breaks a rule of the {entity}")]
+    Invalid { entity: &'static str },
+
     #[error("invalid user fields")]
     Fields(#[from] FieldError),
 }
@@ -56,8 +59,8 @@ impl From<sqlx::Error> for Error {
 }
 
 impl Error {
-    /// Maps a unique-constraint violation to [`Error::Conflict`] and a foreign-key violation to
-    /// [`Error::BrokenReference`].
+    /// Maps a unique-constraint violation to [`Error::Conflict`], a foreign-key violation to
+    /// [`Error::BrokenReference`], and a check-constraint violation to [`Error::Invalid`].
     fn constraint(entity: &'static str) -> impl FnOnce(sqlx::Error) -> Self {
         move |error| match &error {
             sqlx::Error::Database(database) if database.is_unique_violation() => {
@@ -65,6 +68,9 @@ impl Error {
             }
             sqlx::Error::Database(database) if database.is_foreign_key_violation() => {
                 Self::BrokenReference { entity }
+            }
+            sqlx::Error::Database(database) if database.is_check_violation() => {
+                Self::Invalid { entity }
             }
             _ => Self::Database(error),
         }
@@ -123,6 +129,22 @@ pub(crate) async fn memory() -> SqlitePool {
         .unwrap();
     MIGRATOR.run(&pool).await.unwrap();
     pool
+}
+
+/// One page of a list and the count of entries in the whole list.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Page<T> {
+    pub total: u32,
+    pub entries: Vec<T>,
+}
+
+impl<T> Page<T> {
+    fn empty() -> Self {
+        Self {
+            total: 0,
+            entries: Vec::new(),
+        }
+    }
 }
 
 type Transaction<'a> = sqlx::Transaction<'a, sqlx::Sqlite>;

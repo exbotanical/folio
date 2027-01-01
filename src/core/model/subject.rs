@@ -1,7 +1,11 @@
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
+
 /// Whether the genre rules or a person assigned a subject or a form. Re-evaluating the rules
 /// replaces only rule assignments.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, sqlx::Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, sqlx::Type, Serialize, Deserialize, ToSchema)]
 #[sqlx(rename_all = "snake_case")]
+#[serde(rename_all = "snake_case")]
 pub enum AssignmentSource {
     Rule,
     Manual,

@@ -38,21 +38,22 @@ pub enum WorkType {
 
 /// A work's form: a key of the configured form vocabulary, and whether the genre rules or a
 /// person chose it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct Form {
     pub key: String,
     pub source: AssignmentSource,
 }
 
 /// A variant or translated title of a work.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct WorkTitle {
     pub title: String,
     pub language: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, sqlx::Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, sqlx::Type, Serialize, Deserialize, ToSchema)]
 #[sqlx(rename_all = "snake_case")]
+#[serde(rename_all = "snake_case")]
 pub enum RelationKind {
     TranslationOf,
     FreeTranslationOf,
@@ -61,14 +62,14 @@ pub enum RelationKind {
 }
 
 /// A relation from a work to another work, such as an anthology that contains it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct WorkRelation {
     pub kind: RelationKind,
     pub target: WorkId,
 }
 
 /// The intellectual content common to every edition of it.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 pub struct Work {
     /// The preferred title in the original language, without its initial article.
     pub preferred_title: String,
@@ -78,11 +79,16 @@ pub struct Work {
     pub work_type: WorkType,
     pub form: Option<Form>,
     pub notes: Option<String>,
+    #[serde(default)]
+    #[schema(value_type = Object)]
     pub fields: FieldValues,
+    #[serde(default)]
     pub titles: Vec<WorkTitle>,
-    /// The contributions in order of position.
+    /// The contributions in order of position; their roles are `aut`, `com`, `att`, or `dub`.
+    #[serde(default)]
     pub contributions: Vec<Contribution>,
     /// The relations in order of position, which orders the works that an anthology contains.
+    #[serde(default)]
     pub relations: Vec<WorkRelation>,
 }
 

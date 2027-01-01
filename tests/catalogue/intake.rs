@@ -18,7 +18,7 @@ use folio::intake::scan::scan;
 use folio::store;
 use serde_json::json;
 
-use crate::support::{Archive, DECLINE_OPF, ISBN, sign_pdf, write_epub, write_pdf};
+use crate::support::{Archive, DECLINE_OPF, ISBN, encrypt_pdf, sign_pdf, write_epub, write_pdf};
 
 const SPENGLER: &str = "Spengler, Oswald, 1880-1936";
 const SPENGLER_URI: &str = "http://id.loc.gov/authorities/names/n50021162";
@@ -79,6 +79,7 @@ fn decline(isbn: &str, kind: ItemKind) -> Draft {
             ],
             contributors: vec![person("Charles Francis Atkinson", Role::Translator)],
             part: None,
+            cover_url: None,
             fields: serde_json::Map::new(),
         },
         item: ItemDraft::new(kind),
@@ -278,39 +279,47 @@ async fn volumes_of_a_set_are_parts_of_one_edition() {
 }
 
 #[tokio::test]
-async fn a_signed_pdf_is_filed_with_its_bytes_unchanged_and_the_reason_recorded() {
-    let archive = Archive::new("").await;
-    let source = archive.inbox().join("signed.pdf");
-    write_pdf(
-        &source,
-        &["text"],
-        Some("Signed Book"),
-        Some("Oswald Spengler"),
-    );
-    sign_pdf(&source);
-    let digest = sha256(&source).unwrap();
-    let id = scanned(&archive).await;
+async fn a_signed_or_encrypted_pdf_is_filed_with_its_bytes_unchanged_and_the_reason_recorded() {
+    type Block = fn(&Path);
+    let cases: [(Block, &str, WriteBlock); 2] = [
+        (sign_pdf, "signed", WriteBlock::Signed),
+        (encrypt_pdf, "encrypted", WriteBlock::Encrypted),
+    ];
+    for (block, reason, expected) in cases {
+        let archive = Archive::new("").await;
+        let source = archive.inbox().join("blocked.pdf");
+        write_pdf(
+            &source,
+            &["text"],
+            Some("Blocked Book"),
+            Some("Oswald Spengler"),
+        );
+        block(&source);
+        let digest = sha256(&source).unwrap();
+        let id = scanned(&archive).await;
 
-    let identified = identify(&archive.intake, id).await.unwrap();
-    let proposal = identified.entry.proposal.unwrap();
-    let applied = apply(&archive.intake, id).await.unwrap();
-    let target = archive.root().join(applied.file.unwrap());
-    assert_eq!(
-        (
-            proposal["write_block"].as_str(),
-            proposal["draft"]["edition"]["title_proper"].as_str(),
-            applied.write_block,
-            sha256(&target).unwrap(),
-            source.exists(),
-        ),
-        (
-            Some("signed"),
-            Some("Signed Book"),
-            Some(WriteBlock::Signed),
-            digest,
-            false
-        )
-    );
+        let identified = identify(&archive.intake, id).await.unwrap();
+        let proposal = identified.entry.proposal.unwrap();
+        let applied = apply(&archive.intake, id).await.unwrap();
+        let target = archive.root().join(applied.file.unwrap());
+        assert_eq!(
+            (
+                proposal["write_block"].as_str(),
+                proposal["draft"]["edition"]["title_proper"].as_str(),
+                applied.write_block,
+                sha256(&target).unwrap(),
+                source.exists(),
+            ),
+            (
+                Some(reason),
+                Some("Blocked Book"),
+                Some(expected),
+                digest,
+                false
+            ),
+            "{reason}"
+        );
+    }
 }
 
 #[tokio::test]

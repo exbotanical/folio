@@ -1,6 +1,7 @@
 use sqlx::{Connection, Executor, FromRow, Sqlite, SqliteConnection, SqlitePool};
 
-use super::{Error, Transaction};
+use super::search::ListFilter;
+use super::{Error, Page, Transaction, integer, search};
 use crate::core::model::agent::{Agent, AgentId};
 
 const ENTITY: &str = "agent";
@@ -98,8 +99,8 @@ pub async fn find<'c>(
 ///
 /// Returns [`Error::NotFound`] when no agent has the id, [`Error::Conflict`] as [`create`] does,
 /// and [`Error::Database`] when a query fails.
-pub async fn update(pool: &SqlitePool, id: AgentId, agent: &Agent) -> Result<(), Error> {
-    let mut tx = pool.begin().await?;
+pub async fn update(conn: &mut SqliteConnection, id: AgentId, agent: &Agent) -> Result<(), Error> {
+    let mut tx = conn.begin().await?;
     let updated = sqlx::query(
         "UPDATE agents SET authorized_name = ?, display_name = ?, sort_name = ?, lc_uri = ?, \
          wikidata_id = ?, original_script_name = ?, notes = ? WHERE id = ?",
@@ -133,10 +134,10 @@ pub async fn update(pool: &SqlitePool, id: AgentId, agent: &Agent) -> Result<(),
 ///
 /// Returns [`Error::NotFound`] when no agent has the id, [`Error::BrokenReference`] when a work or
 /// edition names the agent, and [`Error::Database`] when a query fails.
-pub async fn delete(pool: &SqlitePool, id: AgentId) -> Result<(), Error> {
+pub async fn delete(conn: &mut SqliteConnection, id: AgentId) -> Result<(), Error> {
     let deleted = sqlx::query("DELETE FROM agents WHERE id = ?")
         .bind(id)
-        .execute(pool)
+        .execute(&mut *conn)
         .await
         .map_err(Error::constraint(ENTITY))?;
     if deleted.rows_affected() == 0 {
@@ -164,18 +165,84 @@ pub async fn link(pool: &SqlitePool, first: AgentId, second: AgentId) -> Result<
     Ok(())
 }
 
+/// Removes the link between two agents, if there is one.
+///
+/// # Errors
+///
+/// Returns [`Error::Database`] when a query fails.
+pub async fn unlink(pool: &SqlitePool, first: AgentId, second: AgentId) -> Result<(), Error> {
+    sqlx::query("DELETE FROM agent_links WHERE agent_id = ? AND linked_agent_id = ?")
+        .bind(first.min(second))
+        .bind(first.max(second))
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+/// The agents in order of sort name, `limit` of them from `offset`. With a query, only the
+/// agents who contributed to a work whose contributors' names contain every word of it as a
+/// word prefix.
+///
+/// # Errors
+///
+/// Returns [`Error::Database`] when a query fails.
+pub async fn list(
+    pool: &SqlitePool,
+    query: Option<&str>,
+    offset: u32,
+    limit: u32,
+) -> Result<Page<(AgentId, Agent)>, Error> {
+    let expression = match search::filter(query) {
+        ListFilter::Every => None,
+        ListFilter::Matching(expression) => Some(expression),
+        ListFilter::Nothing => return Ok(Page::empty()),
+    };
+    let expression = expression.map(|expression| format!("names : ({expression})"));
+    let total: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM agents WHERE ?1 IS NULL OR id IN (SELECT agent_id FROM work_agents \
+         WHERE work_id IN (SELECT rowid FROM work_search WHERE work_search MATCH ?1))",
+    )
+    .bind(&expression)
+    .fetch_one(pool)
+    .await?;
+    let ids: Vec<AgentId> = sqlx::query_scalar(
+        "SELECT id FROM agents WHERE ?1 IS NULL OR id IN (SELECT agent_id FROM work_agents \
+         WHERE work_id IN (SELECT rowid FROM work_search WHERE work_search MATCH ?1)) \
+         ORDER BY sort_name COLLATE NOCASE, id LIMIT ?2 OFFSET ?3",
+    )
+    .bind(&expression)
+    .bind(integer(limit))
+    .bind(integer(offset))
+    .fetch_all(pool)
+    .await?;
+    let mut conn = pool.acquire().await?;
+    let mut entries = Vec::with_capacity(ids.len());
+    for id in ids {
+        if let Some(agent) = get(&mut conn, id).await? {
+            entries.push((id, agent));
+        }
+    }
+    Ok(Page {
+        total: u32::try_from(total).unwrap_or(u32::MAX),
+        entries,
+    })
+}
+
 /// The agents linked to `id`, in order of id.
 ///
 /// # Errors
 ///
 /// Returns [`Error::Database`] when a query fails.
-pub async fn linked(pool: &SqlitePool, id: AgentId) -> Result<Vec<AgentId>, Error> {
+pub async fn linked<'c>(
+    db: impl Executor<'c, Database = Sqlite>,
+    id: AgentId,
+) -> Result<Vec<AgentId>, Error> {
     Ok(sqlx::query_scalar(
         "SELECT linked_agent_id FROM agent_links WHERE agent_id = ?1 \
          UNION SELECT agent_id FROM agent_links WHERE linked_agent_id = ?1 ORDER BY 1",
     )
     .bind(id)
-    .fetch_all(pool)
+    .fetch_all(db)
     .await?)
 }
 
@@ -198,7 +265,11 @@ async fn insert_aliases(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::store::{memory, testing};
+    use crate::core::fields::FieldDefinitions;
+    use crate::core::model::contribution::Contribution;
+    use crate::core::model::role::Role;
+    use crate::core::model::work::{Work, WorkType};
+    use crate::store::{memory, testing, works};
 
     fn spengler() -> Agent {
         Agent {
@@ -229,13 +300,17 @@ mod tests {
             aliases: vec!["Spengler, O.".into()],
             ..spengler()
         };
-        update(&pool, id, &revised).await.unwrap();
+        update(&mut pool.acquire().await.unwrap(), id, &revised)
+            .await
+            .unwrap();
         assert_eq!(
             get(&mut pool.acquire().await.unwrap(), id).await.unwrap(),
             Some(revised)
         );
 
-        delete(&pool, id).await.unwrap();
+        delete(&mut pool.acquire().await.unwrap(), id)
+            .await
+            .unwrap();
         assert_eq!(
             get(&mut pool.acquire().await.unwrap(), id).await.unwrap(),
             None
@@ -264,11 +339,11 @@ mod tests {
             Err(Error::Conflict { .. })
         ));
         assert!(matches!(
-            update(&pool, missing, &spengler()).await,
+            update(&mut pool.acquire().await.unwrap(), missing, &spengler()).await,
             Err(Error::NotFound { .. })
         ));
         assert!(matches!(
-            delete(&pool, missing).await,
+            delete(&mut pool.acquire().await.unwrap(), missing).await,
             Err(Error::NotFound { .. })
         ));
     }
@@ -308,6 +383,63 @@ mod tests {
             link(&pool, twain, AgentId(99)).await,
             Err(Error::BrokenReference { .. })
         ));
-        assert!(link(&pool, twain, twain).await.is_err());
+        assert!(matches!(
+            link(&pool, twain, twain).await,
+            Err(Error::Invalid { .. })
+        ));
+        unlink(&pool, twain, clemens).await.unwrap();
+        unlink(&pool, twain, other).await.unwrap();
+        assert_eq!(linked(&pool, clemens).await.unwrap(), []);
+    }
+
+    #[tokio::test]
+    async fn list_pages_by_sort_name_and_filters_by_contributors_names() {
+        let pool = memory().await;
+        let mut ids = Vec::new();
+        for name in ["Orwell, George", "Blair, Eric", "Huxley, Aldous"] {
+            ids.push(
+                create(&mut pool.acquire().await.unwrap(), &testing::agent(name))
+                    .await
+                    .unwrap(),
+            );
+        }
+        let work = Work {
+            contributions: vec![Contribution {
+                agent: ids[0],
+                role: Role::Author,
+            }],
+            ..Work::new("Animal Farm", WorkType::Monograph)
+        };
+        works::create(
+            &mut pool.acquire().await.unwrap(),
+            &FieldDefinitions::default(),
+            &work,
+        )
+        .await
+        .unwrap();
+        let names = |page: Page<(AgentId, Agent)>| {
+            let names: Vec<String> = page
+                .entries
+                .into_iter()
+                .map(|(_, agent)| agent.sort_name)
+                .collect();
+            (page.total, names)
+        };
+        let cases: [testing::ListCase; 4] = [
+            (None, 0, 2, (3, &["Blair, Eric", "Huxley, Aldous"])),
+            (None, 2, 2, (3, &["Orwell, George"])),
+            (Some("orw"), 0, 10, (1, &["Orwell, George"])),
+            (Some("* -"), 0, 10, (0, &[])),
+        ];
+        for (query, offset, limit, (total, expected)) in cases {
+            assert_eq!(
+                names(list(&pool, query, offset, limit).await.unwrap()),
+                (
+                    total,
+                    expected.iter().map(|name| (*name).to_owned()).collect()
+                ),
+                "{query:?} {offset}"
+            );
+        }
     }
 }

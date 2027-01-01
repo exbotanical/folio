@@ -45,6 +45,13 @@ impl ApiError {
             message: message.into(),
         }
     }
+
+    pub fn unprocessable(message: impl Into<String>) -> Self {
+        Self {
+            status: StatusCode::UNPROCESSABLE_ENTITY,
+            message: message.into(),
+        }
+    }
 }
 
 impl IntoResponse for ApiError {
@@ -109,9 +116,9 @@ fn store_status(error: &store::Error) -> StatusCode {
     match error {
         store::Error::NotFound { .. } => StatusCode::NOT_FOUND,
         store::Error::Conflict { .. } => StatusCode::CONFLICT,
-        store::Error::BrokenReference { .. } | store::Error::Fields(_) => {
-            StatusCode::UNPROCESSABLE_ENTITY
-        }
+        store::Error::BrokenReference { .. }
+        | store::Error::Invalid { .. }
+        | store::Error::Fields(_) => StatusCode::UNPROCESSABLE_ENTITY,
         store::Error::Open { .. } | store::Error::Migrate(_) | store::Error::Database(_) => {
             StatusCode::INTERNAL_SERVER_ERROR
         }

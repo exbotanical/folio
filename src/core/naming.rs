@@ -20,6 +20,35 @@ const MINOR_WORDS: [&str; 30] = [
     "upon", "via", "with",
 ];
 
+/// The initial articles of each language by its ISO 639-1 and 639-2 codes, from the Library of
+/// Congress list of initial definite and indefinite articles (MARC 21 Bibliographic, Appendix
+/// F), English limited to `the`, `a`, and `an`. An article that ends with an apostrophe is
+/// elided and joins the next word.
+const ARTICLES: [(&[&str], &[&str]); 5] = [
+    (&["en", "eng"], &["the", "a", "an"]),
+    (
+        &["de", "ger", "deu"],
+        &[
+            "der", "die", "das", "des", "dem", "den", "ein", "eine", "einer", "eines", "einem",
+            "einen", "'s",
+        ],
+    ),
+    (
+        &["fr", "fre", "fra"],
+        &["le", "la", "les", "l'", "un", "une"],
+    ),
+    (
+        &["es", "spa"],
+        &["el", "la", "las", "lo", "los", "un", "una"],
+    ),
+    (
+        &["it", "ita"],
+        &[
+            "il", "lo", "la", "i", "gli", "gl'", "le", "l'", "un", "uno", "una", "un'",
+        ],
+    ),
+];
+
 /// The values a filename is built from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileName<'a> {
@@ -171,6 +200,42 @@ pub fn inverted(name: &str) -> String {
         }
         _ => words.join(" "),
     }
+}
+
+/// The count of characters of the leading article of a title in `language`, with the space
+/// after it, that sorting skips: 4 for `The Iliad` in English, 2 for `L'Étranger` in French.
+/// A title without a known language, or whose article is the whole title, has none.
+#[must_use]
+pub fn non_filing(title: &str, language: Option<&str>) -> u32 {
+    let Some(articles) = language.and_then(articles_of) else {
+        return 0;
+    };
+    let lower = title.to_lowercase().replace('\u{2019}', "'");
+    let skipped = articles.iter().find_map(|article| {
+        let rest = lower.strip_prefix(article)?;
+        let (space, word) = if article.ends_with('\'') {
+            (0, rest)
+        } else {
+            let space = rest.chars().next().filter(|c| c.is_whitespace())?;
+            (1, &rest[space.len_utf8()..])
+        };
+        word.starts_with(char::is_alphanumeric)
+            .then(|| article.chars().count() + space)
+    });
+    skipped.map_or(0, |count| u32::try_from(count).unwrap_or_default())
+}
+
+/// The articles of a language code such as `eng` or `en-GB`, compared without case.
+fn articles_of(language: &str) -> Option<&'static [&'static str]> {
+    let primary = language
+        .split(['-', '_'])
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    ARTICLES
+        .iter()
+        .find(|(codes, _)| codes.contains(&primary.as_str()))
+        .map(|(_, articles)| *articles)
 }
 
 /// The first run of digits in a part designation as a volume number, such as 1 for `v. 1`.
@@ -475,6 +540,43 @@ mod tests {
         ];
         for (name, expected) in cases {
             assert_eq!(inverted(name), expected, "{name}");
+        }
+    }
+
+    #[test]
+    fn non_filing_counts_the_leading_article_of_the_title_language() {
+        let cases = [
+            ("The Iliad", Some("eng"), 4),
+            ("the iliad", Some("en-GB"), 4),
+            ("A Tale of Two Cities", Some("en"), 2),
+            ("An Essay on Man", Some("ENG"), 3),
+            ("Another Country", Some("eng"), 0),
+            ("The", Some("eng"), 0),
+            ("The Iliad", None, 0),
+            ("The Iliad", Some("lat"), 0),
+            ("Der Untergang des Abendlandes", Some("ger"), 4),
+            ("Die Welt als Wille", Some("deu"), 4),
+            ("Eine kleine Nachtmusik", Some("de"), 5),
+            ("'s Heilige Land", Some("ger"), 3),
+            ("Le Rouge et le noir", Some("fre"), 3),
+            ("L'Étranger", Some("fra"), 2),
+            ("L\u{2019}Étranger", Some("fre"), 2),
+            ("Les Misérables", Some("fre"), 4),
+            ("El ingenioso hidalgo", Some("spa"), 3),
+            ("Los de abajo", Some("es"), 4),
+            ("Il nome della rosa", Some("ita"), 3),
+            ("Gl'innamorati", Some("ita"), 3),
+            ("I promessi sposi", Some("it"), 2),
+            ("Un'avventura", Some("ita"), 3),
+            ("Die Welt", Some("eng"), 0),
+            ("L' Étranger", Some("fre"), 0),
+        ];
+        for (title, language, expected) in cases {
+            assert_eq!(
+                non_filing(title, language),
+                expected,
+                "{title} {language:?}"
+            );
         }
     }
 

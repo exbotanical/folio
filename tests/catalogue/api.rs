@@ -4,30 +4,9 @@ use folio::formats::digest::kosync_key;
 use folio::store;
 use serde_json::{Value, json};
 
-use crate::support::{Archive, DECLINE_OPF, ISBN, request, send, write_epub};
-
-const ORIGIN: &str = "http://127.0.0.1:8350";
-
-async fn call(
-    archive: &Archive,
-    method: &str,
-    uri: &str,
-    body: Option<Value>,
-) -> (StatusCode, Value) {
-    let mut builder = request(method, uri).header(header::ORIGIN, ORIGIN);
-    let body = match body {
-        Some(body) => {
-            builder = builder.header(header::CONTENT_TYPE, "application/json");
-            Body::from(body.to_string())
-        }
-        None => Body::empty(),
-    };
-    let (status, _, bytes) = send(archive.ui(), builder.body(body).unwrap()).await;
-    (
-        status,
-        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
-    )
-}
+use crate::support::{
+    Archive, DECLINE_OPF, ISBN, ORIGIN, call, hashed_file, request, send, write_epub,
+};
 
 /// A draft of the abridged Decline of the West.
 fn draft() -> Value {
@@ -285,22 +264,15 @@ async fn settings_health_the_manager_app_and_the_openapi_document_are_served() {
     let (_, forms) = call(&archive, "GET", "/api/settings/forms", None).await;
     let (_, document) = call(&archive, "GET", "/api/openapi.json", None).await;
     let get = |uri: &str| request("GET", uri).body(Body::empty()).unwrap();
-    let hashed = std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/web/dist/assets"))
-        .unwrap()
-        .next()
-        .unwrap()
-        .unwrap()
-        .file_name()
-        .into_string()
-        .unwrap();
-    let asset = format!("/assets/{hashed}");
-    let (_, asset_headers, _) = send(archive.ui(), get(&asset)).await;
-    let (_, capture_asset, _) = send(archive.capture(), get(&asset)).await;
+    let manager_asset = format!("/assets/{}", hashed_file("manager"));
+    let capture_asset = format!("/assets/{}", hashed_file("capture"));
+    let (_, asset_headers, _) = send(archive.ui(), get(&manager_asset)).await;
+    let (_, capture_headers, _) = send(archive.capture(), get(&capture_asset)).await;
     let (missing_asset, _, _) = send(archive.ui(), get("/assets/missing-0000.js")).await;
     assert_eq!(
         (
             asset_headers[header::CACHE_CONTROL].to_str().unwrap(),
-            capture_asset[header::CACHE_CONTROL].to_str().unwrap(),
+            capture_headers[header::CACHE_CONTROL].to_str().unwrap(),
             missing_asset,
         ),
         (

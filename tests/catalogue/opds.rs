@@ -288,3 +288,29 @@ async fn unknown_feeds_are_not_found_and_an_empty_search_finds_nothing() {
         (StatusCode::OK, json!([]))
     );
 }
+
+#[tokio::test]
+async fn a_publication_with_a_cover_lists_it_as_an_image() {
+    let (archive, _, items) = catalogue().await;
+    let mut conn = store::acquire(&archive.intake.pool).await.unwrap();
+    let item = items::get(&mut conn, &items[0]).await.unwrap().unwrap();
+    let id = item.item.edition;
+    let mut edition = editions::get(&mut conn, id).await.unwrap().unwrap();
+    edition.cover_url = Some("https://covers.test/b/id/121686-L.jpg".into());
+    editions::update(&mut conn, &archive.intake.config.fields, id, &edition)
+        .await
+        .unwrap();
+    drop(conn);
+    let (_, _, found) = feed(&archive, "/opds/search?query=decline%2000").await;
+    let (_, _, other) = feed(&archive, "/opds/search?query=edda").await;
+    assert_eq!(
+        (
+            found["publications"][0]["images"].clone(),
+            other["publications"][0].get("images"),
+        ),
+        (
+            json!([{"href": "https://covers.test/b/id/121686-L.jpg", "type": "image/jpeg"}]),
+            None,
+        )
+    );
+}

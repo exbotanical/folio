@@ -35,6 +35,24 @@ pub async fn works(
     Ok(found)
 }
 
+/// What a list of the catalogue filters by.
+pub(super) enum ListFilter {
+    /// No query: every entry.
+    Every,
+    /// The entries of the works that the match expression matches.
+    Matching(String),
+    /// A query without words: no entry.
+    Nothing,
+}
+
+pub(super) fn filter(query: Option<&str>) -> ListFilter {
+    match query.map(match_expression) {
+        None => ListFilter::Every,
+        Some(Some(expression)) => ListFilter::Matching(expression),
+        Some(None) => ListFilter::Nothing,
+    }
+}
+
 /// Quotes each word of `query` as an FTS5 prefix phrase, so that no character of the query is
 /// read as FTS5 syntax. Words without a letter or digit are dropped.
 pub(super) fn match_expression(query: &str) -> Option<String> {
@@ -167,12 +185,21 @@ mod tests {
             .unwrap();
         let author = work.contributions[0].agent;
         work.titles.clear();
-        works::update(pool, &definitions, catalogue.spengler, &work)
-            .await
-            .unwrap();
-        agents::update(pool, author, &testing::agent("Spengler, O."))
-            .await
-            .unwrap();
+        works::update(
+            &mut pool.acquire().await.unwrap(),
+            &definitions,
+            catalogue.spengler,
+            &work,
+        )
+        .await
+        .unwrap();
+        agents::update(
+            &mut pool.acquire().await.unwrap(),
+            author,
+            &testing::agent("Spengler, O."),
+        )
+        .await
+        .unwrap();
         assert_eq!(found(&catalogue, "decline").await, []);
         assert_eq!(found(&catalogue, "shpengler").await, []);
         assert_eq!(found(&catalogue, "spengler").await, [catalogue.spengler]);
@@ -185,10 +212,12 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(found(&catalogue, "der").await, [catalogue.spengler]);
-        editions::delete(pool, edition).await.unwrap();
+        editions::delete(&mut pool.acquire().await.unwrap(), edition)
+            .await
+            .unwrap();
         assert_eq!(found(&catalogue, "der").await, []);
         works::update(
-            pool,
+            &mut pool.acquire().await.unwrap(),
             &definitions,
             catalogue.spengler,
             &Work {
@@ -198,7 +227,9 @@ mod tests {
         )
         .await
         .unwrap();
-        works::delete(pool, catalogue.spengler).await.unwrap();
+        works::delete(&mut pool.acquire().await.unwrap(), catalogue.spengler)
+            .await
+            .unwrap();
         assert_eq!(found(&catalogue, "untergang").await, []);
         assert_eq!(found(&catalogue, "   ").await, []);
     }

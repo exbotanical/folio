@@ -1,7 +1,8 @@
 use sqlx::types::Json;
 use sqlx::{Connection, Executor, FromRow, Sqlite, SqliteConnection, SqlitePool};
 
-use super::{ContributionRow, Error, Transaction, integer};
+use super::search::ListFilter;
+use super::{ContributionRow, Error, Page, Transaction, integer, search};
 use crate::core::fields::{FieldDefinitions, FieldOwner, FieldValues};
 use crate::core::model::edition::{
     Classification, ClassificationScheme, Edition, EditionId, Identifier, IdentifierScheme, Part,
@@ -26,6 +27,7 @@ struct EditionRow {
     series_title: Option<String>,
     series_number: Option<String>,
     notes: Option<String>,
+    cover_url: Option<String>,
     fields: Json<FieldValues>,
 }
 
@@ -74,7 +76,8 @@ pub async fn create(
     let id = sqlx::query_scalar(
         "INSERT INTO editions (work_id, title_proper, subtitle, non_filing, language, \
          translated_from, publisher, place, year, edition_statement, series_title, series_number, \
-         notes, fields) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+         notes, cover_url, fields) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) \
+         RETURNING id",
     )
     .bind(edition.work)
     .bind(&edition.title_proper)
@@ -89,6 +92,7 @@ pub async fn create(
     .bind(&edition.series_title)
     .bind(&edition.series_number)
     .bind(&edition.notes)
+    .bind(&edition.cover_url)
     .bind(Json(&edition.fields))
     .fetch_one(&mut *tx)
     .await
@@ -104,7 +108,7 @@ pub async fn create(
 pub async fn get(conn: &mut SqliteConnection, id: EditionId) -> Result<Option<Edition>, Error> {
     let Some(row) = sqlx::query_as::<_, EditionRow>(
         "SELECT work_id, title_proper, subtitle, non_filing, language, translated_from, publisher, \
-         place, year, edition_statement, series_title, series_number, notes, fields \
+         place, year, edition_statement, series_title, series_number, notes, cover_url, fields \
          FROM editions WHERE id = ?",
     )
     .bind(id)
@@ -146,6 +150,7 @@ pub async fn get(conn: &mut SqliteConnection, id: EditionId) -> Result<Option<Ed
         series_title: row.series_title,
         series_number: row.series_number,
         notes: row.notes,
+        cover_url: row.cover_url,
         fields: row.fields.0,
         identifiers: identifiers
             .into_iter()
@@ -181,6 +186,54 @@ pub async fn find_by_identifier<'c>(
     .await?)
 }
 
+/// The editions in order of title without its non-filing characters, `limit` of them from
+/// `offset`. With a query, only the editions of the works that it matches as
+/// [`works::list`](super::works::list) does.
+///
+/// # Errors
+///
+/// Returns [`Error::Database`] when a query fails.
+pub async fn list(
+    pool: &SqlitePool,
+    query: Option<&str>,
+    offset: u32,
+    limit: u32,
+) -> Result<Page<(EditionId, Edition)>, Error> {
+    let expression = match search::filter(query) {
+        ListFilter::Every => None,
+        ListFilter::Matching(expression) => Some(expression),
+        ListFilter::Nothing => return Ok(Page::empty()),
+    };
+    let total: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM editions WHERE ?1 IS NULL \
+         OR work_id IN (SELECT rowid FROM work_search WHERE work_search MATCH ?1)",
+    )
+    .bind(&expression)
+    .fetch_one(pool)
+    .await?;
+    let ids: Vec<EditionId> = sqlx::query_scalar(
+        "SELECT id FROM editions WHERE ?1 IS NULL \
+         OR work_id IN (SELECT rowid FROM work_search WHERE work_search MATCH ?1) \
+         ORDER BY substr(title_proper, non_filing + 1) COLLATE NOCASE, id LIMIT ?2 OFFSET ?3",
+    )
+    .bind(&expression)
+    .bind(integer(limit))
+    .bind(integer(offset))
+    .fetch_all(pool)
+    .await?;
+    let mut conn = pool.acquire().await?;
+    let mut entries = Vec::with_capacity(ids.len());
+    for id in ids {
+        if let Some(edition) = get(&mut conn, id).await? {
+            entries.push((id, edition));
+        }
+    }
+    Ok(Page {
+        total: u32::try_from(total).unwrap_or(u32::MAX),
+        entries,
+    })
+}
+
 /// Replaces the edition's values, identifiers, contributions, and classifications. Its parts
 /// are kept, because items refer to them.
 ///
@@ -188,18 +241,18 @@ pub async fn find_by_identifier<'c>(
 ///
 /// Returns [`Error::NotFound`] when no edition has the id, and the errors of [`create`].
 pub async fn update(
-    pool: &SqlitePool,
+    conn: &mut SqliteConnection,
     definitions: &FieldDefinitions,
     id: EditionId,
     edition: &Edition,
 ) -> Result<(), Error> {
     definitions.validate(FieldOwner::Edition, &edition.fields)?;
-    let mut tx = pool.begin().await?;
+    let mut tx = conn.begin().await?;
     let updated = sqlx::query(
         "UPDATE editions SET work_id = ?, title_proper = ?, subtitle = ?, non_filing = ?, \
          language = ?, translated_from = ?, publisher = ?, place = ?, year = ?, \
-         edition_statement = ?, series_title = ?, series_number = ?, notes = ?, fields = ? \
-         WHERE id = ?",
+         edition_statement = ?, series_title = ?, series_number = ?, notes = ?, cover_url = ?, \
+         fields = ? WHERE id = ?",
     )
     .bind(edition.work)
     .bind(&edition.title_proper)
@@ -214,6 +267,7 @@ pub async fn update(
     .bind(&edition.series_title)
     .bind(&edition.series_number)
     .bind(&edition.notes)
+    .bind(&edition.cover_url)
     .bind(Json(&edition.fields))
     .bind(id)
     .execute(&mut *tx)
@@ -240,10 +294,10 @@ pub async fn update(
 ///
 /// Returns [`Error::NotFound`] when no edition has the id, [`Error::BrokenReference`] when an item
 /// carries the edition, and [`Error::Database`] when a query fails.
-pub async fn delete(pool: &SqlitePool, id: EditionId) -> Result<(), Error> {
+pub async fn delete(conn: &mut SqliteConnection, id: EditionId) -> Result<(), Error> {
     let deleted = sqlx::query("DELETE FROM editions WHERE id = ?")
         .bind(id)
-        .execute(pool)
+        .execute(&mut *conn)
         .await
         .map_err(Error::constraint(ENTITY))?;
     if deleted.rows_affected() == 0 {
@@ -449,6 +503,7 @@ mod tests {
             series_title: Some("Borzoi books".into()),
             series_number: Some("12".into()),
             notes: Some("2 v.".into()),
+            cover_url: Some("https://covers.test/b/id/1-L.jpg".into()),
             fields: json!({"printing": 2}).as_object().unwrap().clone(),
             identifiers: vec![Identifier {
                 scheme: IdentifierScheme::Lccn,
@@ -482,7 +537,14 @@ mod tests {
         }];
         edition.contributions.clear();
         edition.classifications.reverse();
-        update(&pool, &definitions(), id, &edition).await.unwrap();
+        update(
+            &mut pool.acquire().await.unwrap(),
+            &definitions(),
+            id,
+            &edition,
+        )
+        .await
+        .unwrap();
         assert_eq!(
             get(&mut pool.acquire().await.unwrap(), id)
                 .await
@@ -491,11 +553,57 @@ mod tests {
             Some(&edition)
         );
 
-        delete(&pool, id).await.unwrap();
+        delete(&mut pool.acquire().await.unwrap(), id)
+            .await
+            .unwrap();
         assert_eq!(
             get(&mut pool.acquire().await.unwrap(), id).await.unwrap(),
             None
         );
+    }
+
+    #[tokio::test]
+    async fn list_pages_by_filing_title_and_filters_by_the_works_search() {
+        let pool = memory().await;
+        let iliad = work(&pool, "Iliad").await;
+        let aeneid = work(&pool, "Aeneid").await;
+        for (work, title, non_filing) in [
+            (iliad, "The Iliad", 4),
+            (aeneid, "Aeneid", 0),
+            (iliad, "A Bestiary", 2),
+        ] {
+            let edition = Edition {
+                non_filing,
+                ..Edition::new(work, title)
+            };
+            create(&mut pool.acquire().await.unwrap(), &definitions(), &edition)
+                .await
+                .unwrap();
+        }
+        let titles = |page: Page<(EditionId, Edition)>| {
+            let titles: Vec<String> = page
+                .entries
+                .into_iter()
+                .map(|(_, edition)| edition.title_proper)
+                .collect();
+            (page.total, titles)
+        };
+        let cases: [testing::ListCase; 4] = [
+            (None, 0, 2, (3, &["Aeneid", "A Bestiary"])),
+            (None, 2, 2, (3, &["The Iliad"])),
+            (Some("aeneid"), 0, 10, (1, &["Aeneid"])),
+            (Some("-"), 0, 10, (0, &[])),
+        ];
+        for (query, offset, limit, (total, expected)) in cases {
+            assert_eq!(
+                titles(list(&pool, query, offset, limit).await.unwrap()),
+                (
+                    total,
+                    expected.iter().map(|title| (*title).to_owned()).collect()
+                ),
+                "{query:?} {offset}"
+            );
+        }
     }
 
     #[tokio::test]
@@ -638,22 +746,34 @@ mod tests {
             Err(Error::BrokenReference { .. })
         ));
         assert!(matches!(
-            update(&pool, &definitions, EditionId(99), &edition).await,
+            update(
+                &mut pool.acquire().await.unwrap(),
+                &definitions,
+                EditionId(99),
+                &edition
+            )
+            .await,
             Err(Error::NotFound { .. })
         ));
         assert!(matches!(
-            delete(&pool, EditionId(99)).await,
+            delete(&mut pool.acquire().await.unwrap(), EditionId(99)).await,
             Err(Error::NotFound { .. })
         ));
         let id = create(&mut pool.acquire().await.unwrap(), &definitions, &edition)
             .await
             .unwrap();
         assert!(matches!(
-            works::delete(&pool, work).await,
+            works::delete(&mut pool.acquire().await.unwrap(), work).await,
             Err(Error::BrokenReference { .. })
         ));
         assert!(matches!(
-            update(&pool, &definitions, id, &invalid_fields).await,
+            update(
+                &mut pool.acquire().await.unwrap(),
+                &definitions,
+                id,
+                &invalid_fields
+            )
+            .await,
             Err(Error::Fields(_))
         ));
     }

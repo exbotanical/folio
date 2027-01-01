@@ -39,22 +39,12 @@ struct Inspected {
 pub async fn identify(intake: &Intake, id: IntakeId) -> Result<StoredIntakeEntry, IntakeError> {
     let stored = entry(intake, id).await?;
     ensure_open(&stored)?;
-    let proposed = match &stored.entry.origin {
-        IntakeOrigin::Inbox { path, .. } => propose_file(intake, Path::new(path)).await,
-        IntakeOrigin::Capture { payload, .. } => propose_capture(intake, id, payload).await,
-    };
-    let (status, proposal, error) = match proposed {
-        Ok(proposal) => {
-            let confident = proposal.file.is_some()
-                && proposal.top_score() >= intake.config.intake.apply_threshold
-                && validate(&proposal.draft, &intake.config).is_ok();
-            let status = if confident {
-                IntakeStatus::Identified
-            } else {
-                IntakeStatus::Review
-            };
-            (status, Some(encode(id, &proposal)?), None)
-        }
+    let (status, proposal, error) = match propose_entry(intake, &stored).await {
+        Ok(proposal) => (
+            status_of(intake, &proposal),
+            Some(encode(id, &proposal)?),
+            None,
+        ),
         Err(error) => (IntakeStatus::Review, None, Some(report(&error))),
     };
     store::intake::set_state(
@@ -66,6 +56,41 @@ pub async fn identify(intake: &Intake, id: IntakeId) -> Result<StoredIntakeEntry
     )
     .await?;
     entry(intake, id).await
+}
+
+/// Identifies a pending entry as [`identify`] does, unless it leaves the pending status before
+/// the proposal is stored. A failure, or a lookup in which every source failed, leaves the
+/// entry pending with the error.
+///
+/// # Errors
+///
+/// Returns [`IntakeError::NotFound`], and [`IntakeError::Store`] when a query fails.
+pub async fn identify_pending(intake: &Intake, id: IntakeId) -> Result<(), IntakeError> {
+    let stored = entry(intake, id).await?;
+    if stored.entry.status != IntakeStatus::Pending {
+        return Ok(());
+    }
+    let (status, proposal, error) = match propose_entry(intake, &stored).await {
+        Ok(proposal) if proposal.candidates.is_empty() && !proposal.lookup_errors.is_empty() => {
+            let errors = proposal.lookup_errors.join("; ");
+            (IntakeStatus::Pending, None, Some(errors))
+        }
+        Ok(proposal) => (
+            status_of(intake, &proposal),
+            Some(encode(id, &proposal)?),
+            None,
+        ),
+        Err(error) => (IntakeStatus::Pending, None, Some(report(&error))),
+    };
+    store::intake::settle(
+        &intake.pool,
+        id,
+        status,
+        proposal.as_ref(),
+        error.as_deref(),
+    )
+    .await?;
+    Ok(())
 }
 
 /// Replaces the draft of the entry's proposal, creating the proposal of a pending entry, which
@@ -143,6 +168,29 @@ pub(super) fn decode(id: IntakeId, value: Value) -> Result<Proposal, IntakeError
 
 pub(super) fn encode(id: IntakeId, proposal: &Proposal) -> Result<Value, IntakeError> {
     serde_json::to_value(proposal).map_err(|source| IntakeError::Proposal { id: id.0, source })
+}
+
+/// The status of an identified entry: identified for an inbox entry whose top candidate scores
+/// at or above `intake.apply_threshold` and whose draft can be filed as it is, else review.
+fn status_of(intake: &Intake, proposal: &Proposal) -> IntakeStatus {
+    let confident = proposal.file.is_some()
+        && proposal.top_score() >= intake.config.intake.apply_threshold
+        && validate(&proposal.draft, &intake.config).is_ok();
+    if confident {
+        IntakeStatus::Identified
+    } else {
+        IntakeStatus::Review
+    }
+}
+
+async fn propose_entry(
+    intake: &Intake,
+    stored: &StoredIntakeEntry,
+) -> Result<Proposal, IntakeError> {
+    match &stored.entry.origin {
+        IntakeOrigin::Inbox { path, .. } => propose_file(intake, Path::new(path)).await,
+        IntakeOrigin::Capture { payload, .. } => propose_capture(intake, stored.id, payload).await,
+    }
 }
 
 pub(super) fn ensure_open(stored: &StoredIntakeEntry) -> Result<(), IntakeError> {

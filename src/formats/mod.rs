@@ -71,6 +71,8 @@ impl Sections {
 pub enum WriteBlock {
     /// The file carries a digital signature, which a rewrite would invalidate.
     Signed,
+    /// The file is encrypted, which a rewrite cannot preserve.
+    Encrypted,
 }
 
 /// A file that cannot be read or written as its format.

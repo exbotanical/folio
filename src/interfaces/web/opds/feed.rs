@@ -73,6 +73,9 @@ impl Link {
 pub struct PublicationEntry {
     pub metadata: PublicationMetadata,
     pub links: Vec<Link>,
+    /// The cover of the edition, when one is known.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<Link>,
 }
 
 /// The metadata of a publication; properties without a value are left out, as OPDS 2.0 asks.
@@ -153,6 +156,17 @@ impl From<&Publication> for PublicationEntry {
                 templated: false,
             })
             .collect();
+        let images = edition
+            .cover_url
+            .iter()
+            .map(|href| Link {
+                href: href.clone(),
+                rel: None,
+                media_type: image_type(href).map(str::to_owned),
+                title: None,
+                templated: false,
+            })
+            .collect();
         Self {
             metadata: PublicationMetadata {
                 kind: BOOK,
@@ -175,6 +189,7 @@ impl From<&Publication> for PublicationEntry {
                 contributors,
             },
             links,
+            images,
         }
     }
 }
@@ -185,6 +200,20 @@ pub fn media_type(format: &str) -> &'static str {
         "epub" => "application/epub+zip",
         "pdf" => "application/pdf",
         _ => "application/octet-stream",
+    }
+}
+
+/// The media type of an image by the extension of its URL's path.
+fn image_type(href: &str) -> Option<&'static str> {
+    let path = href.split(['?', '#']).next().unwrap_or_default();
+    let extension = path.rsplit_once('.')?.1.to_ascii_lowercase();
+    match extension.as_str() {
+        "jpg" | "jpeg" => Some("image/jpeg"),
+        "png" => Some("image/png"),
+        "gif" => Some("image/gif"),
+        "webp" => Some("image/webp"),
+        "avif" => Some("image/avif"),
+        _ => None,
     }
 }
 

@@ -17,8 +17,8 @@ use self::feed::{FEED_TYPE, Feed, FeedMetadata, Link, PublicationEntry};
 use super::AppState;
 use super::error::ApiError;
 use crate::core::model::agent::AgentId;
-use crate::store::publications::{self, Filter, Page};
-use crate::store::{self, agents, subjects};
+use crate::store::publications::{self, Filter};
+use crate::store::{self, Page, agents, subjects};
 
 const PAGE_SIZE: u32 = 50;
 const ROOT: &str = "/opds";

@@ -203,6 +203,33 @@ pub async fn set_state<'c>(
     Ok(())
 }
 
+/// Sets the state of an entry that is still pending, as [`set_state`] does, and returns whether
+/// it was pending.
+///
+/// # Errors
+///
+/// Returns [`Error::Database`] when a query fails.
+pub async fn settle<'c>(
+    db: impl Executor<'c, Database = Sqlite>,
+    id: IntakeId,
+    status: IntakeStatus,
+    proposal: Option<&Value>,
+    error: Option<&str>,
+) -> Result<bool, Error> {
+    let updated = sqlx::query(
+        "UPDATE intake_entries SET status = ?, proposal = ?, error = ?, updated_at = ? \
+         WHERE id = ? AND status = 'pending'",
+    )
+    .bind(status)
+    .bind(proposal.map(Json))
+    .bind(error)
+    .bind(OffsetDateTime::now_utc())
+    .bind(id)
+    .execute(db)
+    .await?;
+    Ok(updated.rows_affected() > 0)
+}
+
 /// Deletes the entry with its photo records.
 ///
 /// # Errors
@@ -409,6 +436,42 @@ mod tests {
             .await
             .unwrap();
         assert!(!is_recorded(&pool, "/inbox/a.pdf", &other).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn settle_changes_only_a_pending_entry() {
+        let pool = memory().await;
+        let pending = create(&pool, &inbox("/inbox/a.pdf")).await.unwrap();
+        let uuid = Uuid::new_v4();
+        let reviewed = create(&pool, &capture(uuid)).await.unwrap();
+        let proposal = json!({"work": "Edda"});
+        let settled = (
+            settle(&pool, pending, IntakeStatus::Review, Some(&proposal), None)
+                .await
+                .unwrap(),
+            settle(&pool, reviewed, IntakeStatus::Pending, None, Some("x"))
+                .await
+                .unwrap(),
+            settle(&pool, IntakeId(9), IntakeStatus::Review, None, None)
+                .await
+                .unwrap(),
+        );
+        let entry = |id| {
+            let pool = pool.clone();
+            async move { get(&pool, id).await.unwrap().unwrap().entry }
+        };
+        assert_eq!(
+            (settled, entry(pending).await, entry(reviewed).await),
+            (
+                (true, false, false),
+                IntakeEntry {
+                    status: IntakeStatus::Review,
+                    proposal: Some(proposal),
+                    ..inbox("/inbox/a.pdf")
+                },
+                capture(uuid),
+            )
+        );
     }
 
     #[tokio::test]

@@ -278,6 +278,7 @@ async fn create_edition(
         identifiers,
         contributions: contributions(conn, &draft.contributors).await?,
         classifications: draft.classifications.clone(),
+        cover_url: draft.cover_url.clone(),
         ..Edition::new(work, &draft.title_proper)
     };
     Ok(editions::create(&mut *conn, &config.fields, &edition).await?)

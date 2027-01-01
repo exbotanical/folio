@@ -18,6 +18,7 @@ use folio::store;
 use http_body_util::BodyExt;
 use lopdf::content::{Content, Operation};
 use lopdf::{Dictionary, Document, Object, Stream, dictionary};
+use serde_json::Value;
 use tempfile::TempDir;
 use tower::ServiceExt;
 use wiremock::matchers::{path, query_param};
@@ -153,6 +154,44 @@ impl Archive {
     }
 }
 
+pub const ORIGIN: &str = "http://127.0.0.1:8350";
+
+/// Sends a request with the UI listener's Host and Origin and a JSON body, and returns the
+/// status and the JSON response, or `null` for a body that is not JSON.
+pub async fn call(
+    archive: &Archive,
+    method: &str,
+    uri: &str,
+    body: Option<Value>,
+) -> (StatusCode, Value) {
+    let mut builder = request(method, uri).header(header::ORIGIN, ORIGIN);
+    let body = match body {
+        Some(body) => {
+            builder = builder.header(header::CONTENT_TYPE, "application/json");
+            Body::from(body.to_string())
+        }
+        None => Body::empty(),
+    };
+    let (status, _, bytes) = send(archive.ui(), builder.body(body).unwrap()).await;
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
+}
+
+/// The name of a content-hashed file of the app built into `web/dist/<app>`.
+pub fn hashed_file(app: &str) -> String {
+    let directory = format!("{}/web/dist/{app}/assets", env!("CARGO_MANIFEST_DIR"));
+    std::fs::read_dir(directory)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .file_name()
+        .into_string()
+        .unwrap()
+}
+
 /// The recorded response in `testdata/sources`.
 pub fn fixture(name: &str) -> String {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -249,6 +288,24 @@ pub fn sign_pdf(path: &Path) {
         .catalog_mut()
         .unwrap()
         .set("AcroForm", dictionary! { "Fields" => vec![field.into()] });
+    document.save(path).unwrap();
+}
+
+/// Encrypts the PDF at `path` with an owner password and an empty user password, which readers
+/// open without asking.
+pub fn encrypt_pdf(path: &Path) {
+    let mut document = Document::load(path).unwrap();
+    let id = Object::string_literal("0123456789abcdef");
+    document.trailer.set("ID", vec![id.clone(), id]);
+    let version = lopdf::EncryptionVersion::V2 {
+        document: &document,
+        owner_password: "owner",
+        user_password: "",
+        key_length: 128,
+        permissions: lopdf::Permissions::all(),
+    };
+    let state = lopdf::EncryptionState::try_from(version).unwrap();
+    document.encrypt(&state).unwrap();
     document.save(path).unwrap();
 }
 

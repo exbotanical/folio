@@ -23,17 +23,19 @@ pub enum ItemKind {
 }
 
 /// One copy of an edition, or of one part of it: a file in the archive or a physical copy.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 pub struct Item {
     pub edition: EditionId,
     pub part: Option<PartId>,
     pub kind: ItemKind,
+    #[serde(default)]
+    #[schema(value_type = Object)]
     pub fields: FieldValues,
     pub notes: Option<String>,
 }
 
 /// The file of a file item.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 pub struct ItemFile {
     /// The path relative to the archive root.
     pub path: String,
