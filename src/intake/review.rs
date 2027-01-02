@@ -1,11 +1,14 @@
 //! Identification of an entry into a proposal, and the edit and rejection of a proposal.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use serde_json::Value;
 
 use super::apply::validate;
-use super::capture::{Capture, CaptureDetails};
+use super::capture::{Capture, CaptureDetails, photo_file};
+use super::check::{self, EntryCheck};
+use super::duplicate;
 use super::identify::isbns::isbn_candidates;
 use super::identify::lookup::{self, Lookup, authorize_people};
 use super::identify::score::rank;
@@ -16,7 +19,7 @@ use crate::core::model::edition::{Identifier, IdentifierScheme};
 use crate::core::model::intake::{IntakeId, IntakeOrigin, IntakeStatus, StoredIntakeEntry};
 use crate::core::model::item::ItemKind;
 use crate::core::report::report;
-use crate::formats::{Creator, Metadata, Registry, WriteBlock};
+use crate::formats::{Creator, Format, Metadata, Registry, WriteBlock};
 use crate::store;
 
 /// What identification reads from a file.
@@ -27,25 +30,34 @@ struct Inspected {
     write_block: Option<WriteBlock>,
 }
 
-/// Identifies an entry that is neither applied nor rejected and stores the proposal. An inbox
-/// entry whose top candidate scores at or above `intake.apply_threshold` and whose draft can be
-/// filed as it is becomes identified; every other entry goes to review, a capture always. A file
-/// that cannot be read leaves the entry in review with the error.
+/// Checks the entry's files, then identifies an entry that is neither applied nor rejected and
+/// stores the proposal. An inbox entry whose checks pass, that duplicates no archived item, whose
+/// top candidate scores at or above `intake.apply_threshold`, and whose draft can be filed as it
+/// is becomes identified; a file identical to an archived file is rejected as its duplicate; every
+/// other entry goes to review, a capture always. A file in which a check finds something is not
+/// read, and its entry goes to review without a proposal. A file that cannot be read leaves the
+/// entry in review with the error.
 ///
 /// # Errors
 ///
 /// Returns [`IntakeError::NotFound`], [`IntakeError::WrongStatus`] for an applied or rejected
-/// entry, and [`IntakeError::Store`] when a query fails.
+/// entry, [`IntakeError::Io`] when a file cannot be hashed, and [`IntakeError::Store`] when a
+/// query fails.
 pub async fn identify(intake: &Intake, id: IntakeId) -> Result<StoredIntakeEntry, IntakeError> {
     let stored = entry(intake, id).await?;
     ensure_open(&stored)?;
-    let (status, proposal, error) = match propose_entry(intake, &stored).await {
-        Ok(proposal) => (
-            status_of(intake, &proposal),
-            Some(encode(id, &proposal)?),
-            None,
-        ),
-        Err(error) => (IntakeStatus::Review, None, Some(report(&error))),
+    let checks = check::run(intake, &stored, None).await?;
+    let (status, proposal, error) = if check::found(&checks) {
+        (IntakeStatus::Review, None, None)
+    } else {
+        match propose_entry(intake, &stored).await {
+            Ok(proposal) => (
+                status_of(intake, &proposal, &checks),
+                Some(encode(id, &proposal)?),
+                None,
+            ),
+            Err(error) => (IntakeStatus::Review, None, Some(report(&error))),
+        }
     };
     store::intake::set_state(
         &intake.pool,
@@ -58,29 +70,41 @@ pub async fn identify(intake: &Intake, id: IntakeId) -> Result<StoredIntakeEntry
     entry(intake, id).await
 }
 
-/// Identifies a pending entry as [`identify`] does, unless it leaves the pending status before
-/// the proposal is stored. A failure, or a lookup in which every source failed, leaves the
-/// entry pending with the error.
+/// Checks and identifies a pending entry as [`identify`] does, unless it leaves the pending
+/// status before the proposal is stored. A failure, or a lookup in which every source failed,
+/// leaves the entry pending with the error.
 ///
 /// # Errors
 ///
-/// Returns [`IntakeError::NotFound`], and [`IntakeError::Store`] when a query fails.
+/// Returns [`IntakeError::NotFound`], [`IntakeError::Io`] when a file cannot be hashed, and
+/// [`IntakeError::Store`] when a query fails.
 pub async fn identify_pending(intake: &Intake, id: IntakeId) -> Result<(), IntakeError> {
     let stored = entry(intake, id).await?;
     if stored.entry.status != IntakeStatus::Pending {
         return Ok(());
     }
-    let (status, proposal, error) = match propose_entry(intake, &stored).await {
-        Ok(proposal) if proposal.candidates.is_empty() && !proposal.lookup_errors.is_empty() => {
+    let checks = check::run(intake, &stored, None).await?;
+    let proposed = if check::found(&checks) {
+        None
+    } else {
+        Some(propose_entry(intake, &stored).await)
+    };
+    let (status, proposal, error) = match proposed {
+        None => (IntakeStatus::Review, None, None),
+        Some(Ok(proposal))
+            if proposal.candidates.is_empty()
+                && !proposal.lookup_errors.is_empty()
+                && proposal.duplicate.is_none() =>
+        {
             let errors = proposal.lookup_errors.join("; ");
             (IntakeStatus::Pending, None, Some(errors))
         }
-        Ok(proposal) => (
-            status_of(intake, &proposal),
+        Some(Ok(proposal)) => (
+            status_of(intake, &proposal, &checks),
             Some(encode(id, &proposal)?),
             None,
         ),
-        Err(error) => (IntakeStatus::Pending, None, Some(report(&error))),
+        Some(Err(error)) => (IntakeStatus::Pending, None, Some(report(&error))),
     };
     store::intake::settle(
         &intake.pool,
@@ -94,13 +118,14 @@ pub async fn identify_pending(intake: &Intake, id: IntakeId) -> Result<(), Intak
 }
 
 /// Replaces the draft of the entry's proposal, creating the proposal of a pending entry, which
-/// then goes to review. A draft without a non-filing count is stored with the count of its
-/// title's leading article.
+/// then goes to review, and finds the archived item that the draft duplicates. A draft without
+/// a non-filing count is stored with the count of its title's leading article.
 ///
 /// # Errors
 ///
 /// Returns [`IntakeError::NotFound`], [`IntakeError::WrongStatus`] for an applied or rejected
-/// entry, [`IntakeError::Proposal`] when the stored proposal does not decode, and
+/// entry, [`IntakeError::Proposal`] when the stored proposal does not decode,
+/// [`IntakeError::Format`] when the inbox file's format cannot be read, and
 /// [`IntakeError::Store`] when a query fails.
 pub async fn edit(
     intake: &Intake,
@@ -110,7 +135,9 @@ pub async fn edit(
     let stored = entry(intake, id).await?;
     ensure_open(&stored)?;
     draft.edition.non_filing = Some(draft.edition.non_filing_count());
-    let proposal = match stored.entry.proposal {
+    let sha256 = check::recorded_sha256(&stored).map(str::to_owned);
+    let format = inbox_format(intake, &stored).await?;
+    let mut proposal = match stored.entry.proposal {
         Some(value) => Proposal {
             draft,
             ..decode(id, value)?
@@ -121,8 +148,11 @@ pub async fn edit(
             draft,
             write_block: None,
             lookup_errors: Vec::new(),
+            duplicate: None,
+            copies: 0,
         },
     };
+    duplicate::annotate(intake, &mut proposal, sha256.as_deref(), format).await?;
     let status = match stored.entry.status {
         IntakeStatus::Pending => IntakeStatus::Review,
         status => status,
@@ -163,6 +193,69 @@ pub async fn reject(intake: &Intake, id: IntakeId) -> Result<StoredIntakeEntry, 
     entry(intake, id).await
 }
 
+/// Moves the files of an open entry in which a check found something to the Trash, the inbox
+/// file or the capture's photos, and rejects the entry.
+///
+/// # Errors
+///
+/// Returns [`IntakeError::NotFound`], [`IntakeError::WrongStatus`] for an applied or rejected
+/// entry or one in which no check found anything, [`IntakeError::Trash`] when a file is not moved, and
+/// [`IntakeError::Store`] when a query fails.
+pub async fn discard(intake: &Intake, id: IntakeId) -> Result<StoredIntakeEntry, IntakeError> {
+    let stored = entry(intake, id).await?;
+    ensure_open(&stored)?;
+    let checks = check::status(intake, &stored).await?;
+    if !check::found(&checks) {
+        return Err(IntakeError::WrongStatus {
+            id: id.0,
+            status: stored.entry.status,
+        });
+    }
+    let paths = match &stored.entry.origin {
+        IntakeOrigin::Inbox { path, .. } => vec![PathBuf::from(path)],
+        IntakeOrigin::Capture { .. } => store::intake::photos(&intake.pool, id)
+            .await?
+            .iter()
+            .filter_map(|photo| photo_file(&intake.config.intake.captures, photo))
+            .map(|(path, _)| path)
+            .collect(),
+    };
+    let trash = Arc::clone(&intake.trash);
+    tokio::task::spawn_blocking(move || trash.trash(&paths)).await??;
+    let mut tx = intake.pool.begin().await.map_err(store::Error::from)?;
+    store::intake::delete_photos(&mut *tx, id).await?;
+    store::intake::set_state(
+        &mut *tx,
+        id,
+        IntakeStatus::Rejected,
+        stored.entry.proposal.as_ref(),
+        stored.entry.error.as_deref(),
+    )
+    .await?;
+    tx.commit().await.map_err(store::Error::from)?;
+    entry(intake, id).await
+}
+
+/// The name of the format of the entry's inbox file, read from the file so that a draft entered
+/// before identification is compared with the archived files of its format; `None` for a capture.
+async fn inbox_format(
+    intake: &Intake,
+    stored: &StoredIntakeEntry,
+) -> Result<Option<&'static str>, IntakeError> {
+    let IntakeOrigin::Inbox { path, .. } = &stored.entry.origin else {
+        return Ok(None);
+    };
+    let formats = intake.formats.clone();
+    let path = PathBuf::from(path);
+    tokio::task::spawn_blocking(move || {
+        formats
+            .detect(&path)
+            .map(|format| format.map(Format::name))
+            .map_err(IntakeError::format(&path))
+    })
+    .await?
+}
+
 /// Decodes the proposal stored on entry `id`.
 pub(super) fn decode(id: IntakeId, value: Value) -> Result<Proposal, IntakeError> {
     serde_json::from_value(value).map_err(|source| IntakeError::Proposal { id: id.0, source })
@@ -172,10 +265,21 @@ pub(super) fn encode(id: IntakeId, proposal: &Proposal) -> Result<Value, IntakeE
     serde_json::to_value(proposal).map_err(|source| IntakeError::Proposal { id: id.0, source })
 }
 
-/// The status of an identified entry: identified for an inbox entry whose top candidate scores
-/// at or above `intake.apply_threshold` and whose draft can be filed as it is, else review.
-fn status_of(intake: &Intake, proposal: &Proposal) -> IntakeStatus {
+/// The status of an identified entry: rejected for an inbox file identical to an archived file;
+/// identified for an inbox entry whose checks pass, that duplicates no archived item, whose top
+/// candidate scores at or above `intake.apply_threshold`, and whose draft can be filed as it is;
+/// else review.
+fn status_of(intake: &Intake, proposal: &Proposal, checks: &[EntryCheck]) -> IntakeStatus {
+    if proposal
+        .duplicate
+        .as_ref()
+        .is_some_and(|duplicate| duplicate.identical)
+    {
+        return IntakeStatus::Rejected;
+    }
     let confident = proposal.file.is_some()
+        && proposal.duplicate.is_none()
+        && check::blocking(checks).is_none()
         && proposal.top_score() >= intake.config.intake.apply_threshold
         && validate(&proposal.draft, &intake.config).is_ok();
     if confident {
@@ -190,7 +294,7 @@ async fn propose_entry(
     stored: &StoredIntakeEntry,
 ) -> Result<Proposal, IntakeError> {
     match &stored.entry.origin {
-        IntakeOrigin::Inbox { path, .. } => propose_file(intake, Path::new(path)).await,
+        IntakeOrigin::Inbox { path, sha256 } => propose_file(intake, Path::new(path), sha256).await,
         IntakeOrigin::Capture { payload, .. } => propose_capture(intake, stored.id, payload).await,
     }
 }
@@ -205,10 +309,33 @@ pub(super) fn ensure_open(stored: &StoredIntakeEntry) -> Result<(), IntakeError>
     }
 }
 
-async fn propose_file(intake: &Intake, path: &Path) -> Result<Proposal, IntakeError> {
+/// The proposal of an inbox file: of its embedded metadata alone when it is identical to an
+/// archived file, else of the sources' candidates, with the archived item it duplicates.
+async fn propose_file(intake: &Intake, path: &Path, sha256: &str) -> Result<Proposal, IntakeError> {
     let formats = intake.formats.clone();
     let owned = path.to_owned();
     let inspected = tokio::task::spawn_blocking(move || inspect(&formats, &owned)).await??;
+    let stem = path
+        .file_stem()
+        .map_or_else(String::new, |stem| stem.to_string_lossy().into_owned());
+    let item = ItemDraft::new(ItemKind::File);
+    let fallback = Draft::from_embedded(&inspected.embedded, &stem, item.clone());
+    let facts = FileFacts::new(
+        inspected.format,
+        &inspected.embedded,
+        inspected.isbns.clone(),
+    );
+    if let Some(identical) = duplicate::identical(intake, sha256).await? {
+        return Ok(Proposal {
+            file: Some(facts),
+            candidates: Vec::new(),
+            draft: fallback,
+            write_block: inspected.write_block,
+            lookup_errors: Vec::new(),
+            duplicate: Some(identical),
+            copies: 0,
+        });
+    }
     let mut found = lookup::by_isbns(&intake.sources, &inspected.isbns).await;
     if found.candidates.is_empty()
         && let Some(title) = &inspected.embedded.title
@@ -222,11 +349,6 @@ async fn propose_file(intake: &Intake, path: &Path) -> Result<Proposal, IntakeEr
         found.candidates = searched.candidates;
         found.errors.extend(searched.errors);
     }
-    let stem = path
-        .file_stem()
-        .map_or_else(String::new, |stem| stem.to_string_lossy().into_owned());
-    let item = ItemDraft::new(ItemKind::File);
-    let fallback = Draft::from_embedded(&inspected.embedded, &stem, item.clone());
     let mut proposal = propose(
         intake,
         found,
@@ -236,12 +358,9 @@ async fn propose_file(intake: &Intake, path: &Path) -> Result<Proposal, IntakeEr
         &item,
     )
     .await;
-    proposal.file = Some(FileFacts::new(
-        inspected.format,
-        &inspected.embedded,
-        inspected.isbns,
-    ));
+    proposal.file = Some(facts);
     proposal.write_block = inspected.write_block;
+    duplicate::annotate(intake, &mut proposal, None, None).await?;
     Ok(proposal)
 }
 
@@ -274,6 +393,7 @@ async fn propose_capture(
     let fallback = Draft::from_embedded(&embedded, "", item.clone());
     let mut proposal = propose(intake, found, &embedded, &isbns, fallback, &item).await;
     proposal.draft.take_details(&capture.details);
+    duplicate::annotate(intake, &mut proposal, None, None).await?;
     Ok(proposal)
 }
 
@@ -336,6 +456,8 @@ async fn propose(
         draft,
         write_block: None,
         lookup_errors: errors,
+        duplicate: None,
+        copies: 0,
     }
 }
 

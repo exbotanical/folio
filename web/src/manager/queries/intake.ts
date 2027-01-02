@@ -8,10 +8,11 @@ import {
   listIntakeEntries,
   rejectIntakeEntry,
   scanInbox,
+  trashIntakeEntry,
   updateIntakeDraft,
 } from '../../api/generated/sdk.gen'
 
-import type { Draft, PhysicalEntry } from '../../api/generated/types.gen'
+import type { Draft, DuplicateChoice, PhysicalEntry } from '../../api/generated/types.gen'
 
 const INTAKE = 'intake'
 
@@ -64,17 +65,37 @@ export function useReject() {
   )
 }
 
+/** Moves the files of an entry in which a check found something to the Trash. */
+export function useTrashEntry() {
+  return useIntakeMutation(
+    async (id: number) =>
+      (await trashIntakeEntry({ path: { id }, throwOnError: true })).data,
+  )
+}
+
+/** What saving a draft does: store it, or store and apply it with a choice for a duplicate. */
+export interface DraftSubmission {
+  id: number
+  draft: Draft
+  apply: boolean
+  duplicate: DuplicateChoice
+}
+
 /** Stores the draft and, when `apply` is set, files it. */
 export function useSaveDraft() {
-  return useIntakeMutation(
-    async ({ id, draft, apply }: { id: number; draft: Draft; apply: boolean }) => {
-      const saved = (
-        await updateIntakeDraft({ path: { id }, body: draft, throwOnError: true })
-      ).data
-      const applied = apply
-        ? (await applyIntakeEntry({ path: { id }, throwOnError: true })).data
-        : null
-      return { saved, applied }
-    },
-  )
+  return useIntakeMutation(async ({ id, draft, apply, duplicate }: DraftSubmission) => {
+    const saved = (
+      await updateIntakeDraft({ path: { id }, body: draft, throwOnError: true })
+    ).data
+    const applied = apply
+      ? (
+          await applyIntakeEntry({
+            path: { id },
+            body: { duplicate },
+            throwOnError: true,
+          })
+        ).data
+      : null
+    return { saved, applied }
+  })
 }

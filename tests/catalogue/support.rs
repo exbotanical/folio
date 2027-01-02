@@ -1,21 +1,27 @@
 //! Fixtures that the integration tests share: a temporary archive with its configuration and
 //! catalogue, the recorded source responses served by a mock server, and small book files.
 
+use std::ffi::OsString;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use axum::Router;
 use axum::body::{Body, Bytes};
 use axum::http::{HeaderMap, Request, StatusCode, header};
 use folio::core::config::Config;
+use folio::core::model::intake::IntakeId;
 use folio::core::paths::Dirs;
 use folio::desktop::Launcher;
 use folio::formats::Registry;
-use folio::intake::Intake;
+use folio::intake::apply::{Applied, ApplyOutcome, DuplicateChoice, apply};
+use folio::intake::{Intake, IntakeError, Services};
 use folio::interfaces::web::{capture_router, ui_router};
+use folio::process::{Output, Runner};
 use folio::sources::{Endpoints, Sources};
 use folio::store;
+use folio::trash::{Trash, TrashError};
 use http_body_util::BodyExt;
 use lopdf::content::{Content, Operation};
 use lopdf::{Dictionary, Document, Object, Stream, dictionary};
@@ -48,13 +54,133 @@ impl Launcher for Opened {
     }
 }
 
+/// The content that the stand-in `ClamAV` reports as malware.
+pub const MALWARE: &str = "FOLIO-TEST-MALWARE";
+
+/// How the stand-in `ClamAV` behaves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scanner {
+    /// clamscan with fresh signatures finds each listed file that contains [`MALWARE`].
+    Working,
+    /// clamscan scans as [`Scanner::Working`] does with signatures built in 2026.
+    Old,
+    /// clamscan is not installed.
+    Missing,
+}
+
+/// A `ClamAV` that never runs: clamd does not answer, and clamscan answers as [`Scanner`] says,
+/// counting the scans it is asked for.
+#[derive(Debug)]
+pub struct Clamav {
+    pub scanner: Mutex<Scanner>,
+    pub scans: AtomicUsize,
+}
+
+impl Clamav {
+    pub fn set(&self, scanner: Scanner) {
+        *self.scanner.lock().unwrap() = scanner;
+    }
+
+    pub fn scans(&self) -> usize {
+        self.scans.load(Ordering::SeqCst)
+    }
+}
+
+impl Runner for Clamav {
+    fn run(&self, program: &str, args: &[OsString]) -> std::io::Result<Output> {
+        if program != "clamscan" || *self.scanner.lock().unwrap() == Scanner::Missing {
+            return Err(std::io::ErrorKind::NotFound.into());
+        }
+        if args.first().is_some_and(|arg| arg == "--version") {
+            let built = match *self.scanner.lock().unwrap() {
+                Scanner::Old => "Tue Nov 24 22:26:59 2026".to_owned(),
+                _ => time::OffsetDateTime::now_utc()
+                    .format(time::macros::format_description!(
+                        "[weekday repr:short] [month repr:short] [day padding:space] [hour]:[minute]:[second] [year]"
+                    ))
+                    .unwrap(),
+            };
+            return Ok(Output {
+                status: Some(0),
+                stdout: format!("ClamAV 1.5.4/28194/{built}\n").into_bytes(),
+                stderr: Vec::new(),
+            });
+        }
+        self.scans.fetch_add(1, Ordering::SeqCst);
+        let list = args
+            .iter()
+            .find_map(|arg| {
+                arg.to_str()?
+                    .strip_prefix("--file-list=")
+                    .map(PathBuf::from)
+            })
+            .unwrap();
+        let mut found = String::new();
+        for path in std::fs::read_to_string(list)?.lines() {
+            let infected = std::fs::read(path).is_ok_and(|bytes| {
+                bytes
+                    .windows(MALWARE.len())
+                    .any(|w| w == MALWARE.as_bytes())
+            });
+            if infected {
+                found.push_str(path);
+                found.push_str(": Eicar-Test-Signature FOUND\n");
+            }
+        }
+        Ok(Output {
+            status: Some(i32::from(!found.is_empty())),
+            stdout: found.into_bytes(),
+            stderr: Vec::new(),
+        })
+    }
+}
+
+/// A Trash in a temporary folder that moves each file into its `files` folder, or fails every
+/// move while `failing` is set.
+#[derive(Debug)]
+pub struct TempTrash {
+    pub files: PathBuf,
+    pub failing: AtomicBool,
+}
+
+impl TempTrash {
+    /// The names of the files in the Trash, in order.
+    pub fn names(&self) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(&self.files)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    }
+}
+
+impl Trash for TempTrash {
+    fn trash(&self, paths: &[PathBuf]) -> Result<(), TrashError> {
+        for path in paths {
+            let failed = |source: Box<dyn std::error::Error + Send + Sync>| TrashError {
+                path: path.clone(),
+                source,
+            };
+            if self.failing.load(Ordering::SeqCst) {
+                return Err(failed("the Trash refuses".into()));
+            }
+            let name = path.file_name().unwrap();
+            std::fs::rename(path, self.files.join(name)).map_err(|error| failed(error.into()))?;
+        }
+        Ok(())
+    }
+}
+
 /// An archive in a temporary folder: its root, an inbox, a capture folder, and the catalogue,
-/// with the sources pointed at a mock server.
+/// with the sources pointed at a mock server, a stand-in `ClamAV`, and a temporary Trash.
 pub struct Archive {
     pub dir: TempDir,
     pub intake: Arc<Intake>,
     pub server: MockServer,
     pub opened: Arc<Opened>,
+    pub clamav: Arc<Clamav>,
+    pub trash: Arc<TempTrash>,
 }
 
 /// The intake switches of an archive whose tests run each intake step themselves, and whose
@@ -97,7 +223,7 @@ impl Archive {
 
     async fn build(intake: &str, extra: &str, covers: &str) -> Self {
         let dir = tempfile::tempdir().unwrap();
-        for folder in ["books", "inbox", "captures"] {
+        for folder in ["books", "inbox", "captures", "trash"] {
             std::fs::create_dir_all(dir.path().join(folder)).unwrap();
         }
         let root = dir.path().display();
@@ -129,12 +255,32 @@ impl Archive {
             wikidata: server.uri(),
         };
         let sources = Sources::new(&config.sources, &endpoints).unwrap();
-        let intake = Arc::new(Intake::new(pool, config, sources, Registry::default()));
+        let clamav = Arc::new(Clamav {
+            scanner: Mutex::new(Scanner::Working),
+            scans: AtomicUsize::new(0),
+        });
+        let trash = Arc::new(TempTrash {
+            files: dir.path().join("trash"),
+            failing: AtomicBool::new(false),
+        });
+        let services = Services {
+            runner: clamav.clone(),
+            trash: trash.clone(),
+        };
+        let intake = Arc::new(Intake::new(
+            pool,
+            config,
+            sources,
+            Registry::default(),
+            services,
+        ));
         Self {
             dir,
             intake,
             server,
             opened: Arc::new(Opened::default()),
+            clamav,
+            trash,
         }
     }
 
@@ -208,6 +354,19 @@ impl Archive {
 
     pub fn capture(&self) -> Router {
         capture_router(Arc::clone(&self.intake), CAPTURE.parse().unwrap())
+    }
+}
+
+/// Applies the entry with `choice` for a duplicate and returns what it filed, failing the test
+/// when the apply skips the entry.
+pub async fn applied(
+    archive: &Archive,
+    id: IntakeId,
+    choice: DuplicateChoice,
+) -> Result<Applied, IntakeError> {
+    match apply(&archive.intake, id, choice).await? {
+        ApplyOutcome::Applied(applied) => Ok(applied),
+        ApplyOutcome::Skipped(skipped) => panic!("skipped as a duplicate: {skipped:?}"),
     }
 }
 

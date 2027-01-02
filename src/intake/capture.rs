@@ -18,7 +18,9 @@ use crate::core::isbn;
 use crate::core::model::intake::{
     IntakeEntry, IntakeId, IntakeOrigin, IntakeStatus, StoredIntakeEntry,
 };
+use crate::formats::digest;
 use crate::store;
+use crate::store::intake::StoredPhoto;
 
 /// The photo types that a capture accepts, with the extension each is stored under.
 const PHOTO_TYPES: [(&str, &str); 5] = [
@@ -213,13 +215,13 @@ fn extension(content_type: &str) -> Result<&'static str, CaptureError> {
 }
 
 /// Writes each photo to `<folder>/<uuid>/<position>.<extension>` and returns the paths relative
-/// to `folder`.
+/// to `folder` with the SHA-256 of each photo.
 fn store_photos(
     folder: &Path,
     uuid: Uuid,
     photos: &[Photo],
     extensions: &[&str],
-) -> Result<Vec<String>, IntakeError> {
+) -> Result<Vec<StoredPhoto>, IntakeError> {
     let directory = folder.join(uuid.hyphenated().to_string());
     if !photos.is_empty() {
         fs::create_dir_all(&directory).map_err(IntakeError::io(&directory))?;
@@ -231,7 +233,10 @@ fn store_photos(
         .map(|(position, (photo, extension))| {
             let name = format!("{position}.{extension}");
             write_photo(&directory.join(&name), &photo.bytes)?;
-            Ok(format!("{}/{name}", uuid.hyphenated()))
+            Ok(StoredPhoto {
+                path: format!("{}/{name}", uuid.hyphenated()),
+                sha256: Some(digest::sha256_of(&photo.bytes)),
+            })
         })
         .collect()
 }

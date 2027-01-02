@@ -9,7 +9,7 @@ use super::identify::Candidate;
 use super::identify::score::Score;
 use crate::core::fields::FieldValues;
 use crate::core::model::edition::{Classification, Identifier, Part, Series};
-use crate::core::model::item::ItemKind;
+use crate::core::model::item::{ItemFile, ItemId, ItemKind};
 use crate::core::model::role::Role;
 use crate::core::model::work::WorkType;
 use crate::core::naming;
@@ -34,6 +34,40 @@ pub struct Proposal {
     /// The lookups that failed, each as the error and its causes.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub lookup_errors: Vec<String>,
+    /// The archived file item that the inbox file duplicates: an identical file, or a file of
+    /// the same edition, part, and format.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duplicate: Option<Duplicate>,
+    /// The physical copies of the draft's edition that the catalogue holds.
+    #[serde(default)]
+    pub copies: u32,
+}
+
+/// An archived file item that an inbox file duplicates.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct Duplicate {
+    pub item: ItemId,
+    /// The file's name in the archive root.
+    pub file: String,
+    /// The format name, such as `epub`.
+    pub format: String,
+    pub byte_size: u64,
+    /// Whether the inbox file has the archived file's SHA-256, or that of the inbox file it was
+    /// made from; an identical file is never filed.
+    pub identical: bool,
+}
+
+impl Duplicate {
+    #[must_use]
+    pub fn of(item: ItemId, file: ItemFile, identical: bool) -> Self {
+        Self {
+            item,
+            file: file.path,
+            format: file.format,
+            byte_size: file.byte_size,
+            identical,
+        }
+    }
 }
 
 impl Proposal {
@@ -664,6 +698,14 @@ mod tests {
             draft,
             write_block: Some(WriteBlock::Signed),
             lookup_errors: vec!["requesting x".into()],
+            duplicate: Some(Duplicate {
+                item: ItemId("k2m9qd".into()),
+                file: "Spengler, Oswald - The Decline of the West (1991) [k2m9qd].pdf".into(),
+                format: "pdf".into(),
+                byte_size: 4096,
+                identical: false,
+            }),
+            copies: 2,
         };
         let json = serde_json::to_value(&proposal).unwrap();
         assert_eq!(

@@ -3,6 +3,7 @@
 
 pub mod agents;
 pub mod bulk;
+pub mod checks;
 pub mod editions;
 pub mod intake;
 pub mod items;
@@ -294,6 +295,7 @@ mod tests {
                 "edition_identifiers",
                 "edition_parts",
                 "editions",
+                "file_checks",
                 "intake_entries",
                 "item_files",
                 "item_location",

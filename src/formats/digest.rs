@@ -37,6 +37,12 @@ pub fn sha256(path: &Path) -> io::Result<String> {
     Ok(hex(&hasher.finalize()))
 }
 
+/// Returns the lowercase hexadecimal SHA-256 of `bytes`.
+#[must_use]
+pub fn sha256_of(bytes: &[u8]) -> String {
+    hex(&Sha256::digest(bytes))
+}
+
 /// Returns `KOReader`'s partial MD5 of the file: the MD5 of the 1,024-byte samples read at
 /// offsets `1024 << (2 * i)` for i from −1 to 10, stopping at the first offset at or past the
 /// end of the file. The shift is `LuaJIT`'s `bit.lshift`, which keeps the lower 5 bits of the

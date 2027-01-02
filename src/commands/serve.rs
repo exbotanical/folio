@@ -91,6 +91,7 @@ mod tests {
             },
             config_path: config,
             endpoints: crate::sources::Endpoints::default(),
+            services: crate::checks::testing::services(),
         }
     }
 

@@ -153,6 +153,7 @@ mod tests {
                 openlibrary: server.uri(),
                 ..Endpoints::default()
             },
+            services: crate::checks::testing::services(),
         };
         let opf = package(
             "<dc:identifier id=\"uid\">urn:isbn:9780195066340</dc:identifier>\

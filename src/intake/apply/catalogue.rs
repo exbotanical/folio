@@ -135,6 +135,39 @@ pub(super) async fn file(
     })
 }
 
+/// Files the draft onto the stored item `item` that its file replaces: the item keeps its
+/// record, edition, and part, and the work gets the draft's hand-chosen subjects and form.
+pub(super) async fn refile(
+    conn: &mut SqliteConnection,
+    draft: &Draft,
+    item: &ItemId,
+) -> Result<Filed, IntakeError> {
+    let missing = |entity| IntakeError::Store(crate::store::Error::BrokenReference { entity });
+    let stored = items::get(&mut *conn, item)
+        .await?
+        .ok_or_else(|| missing("item"))?;
+    let edition = stored.item.edition;
+    let work = editions::get(&mut *conn, edition)
+        .await?
+        .ok_or_else(|| missing("edition"))?
+        .work;
+    assign_by_hand(conn, work, &draft.work).await?;
+    let part = match stored.item.part {
+        Some(id) => editions::parts(&mut *conn, edition)
+            .await?
+            .into_iter()
+            .find(|(part, _)| *part == id)
+            .map(|(_, part)| part),
+        None => None,
+    };
+    Ok(Filed {
+        work,
+        edition,
+        part,
+        item: item.clone(),
+    })
+}
+
 /// Reads the filed work and edition with their agents.
 pub(super) async fn describe(
     conn: &mut SqliteConnection,

@@ -30,6 +30,10 @@ const DEFAULT_SETTLE_SECONDS: u64 = 30;
 /// The score at or above which `folio import --apply` files the top candidate: a matching ISBN
 /// and a matching title reach it, and title, creators, and year without an ISBN do not.
 const DEFAULT_APPLY_THRESHOLD: f64 = 0.7;
+/// The age in days above which the `ClamAV` signatures are reported as old.
+const DEFAULT_SIGNATURE_MAX_AGE_DAYS: u32 = 3;
+/// The clamdscan processes that scan at once; at most clamd's `MaxThreads`.
+const DEFAULT_PARALLEL_SCANS: u32 = 8;
 
 /// The resolved configuration, with every path absolute.
 #[derive(Debug, Clone, PartialEq)]
@@ -38,6 +42,7 @@ pub struct Config {
     pub intake: Intake,
     pub server: Server,
     pub sources: Sources,
+    pub checks: Checks,
     pub naming: NamingOptions,
     pub fields: FieldDefinitions,
     pub genres: Genres,
@@ -92,6 +97,23 @@ pub struct Sources {
     pub wikidata: Source,
 }
 
+/// The checks that every inbox file and capture photo passes before it is identified.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Checks {
+    pub malware: Malware,
+}
+
+/// The malware check, which scans with `ClamAV`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Malware {
+    /// Whether files are scanned; without the scan, the intake queue reports the check skipped.
+    pub enabled: bool,
+    /// The age in days above which the signatures are reported as old.
+    pub signature_max_age_days: u32,
+    /// The clamdscan processes that scan at once, at least 1; clamscan always scans alone.
+    pub parallel_scans: u32,
+}
+
 /// The options of one metadata source.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -129,6 +151,9 @@ pub enum ConfigError {
 
     #[error("intake.apply_threshold is {value}; it must be between 0 and 1")]
     Threshold { value: f64 },
+
+    #[error("checks.malware.parallel_scans is 0; it must be at least 1")]
+    ParallelScans,
 
     #[error("the path {path} is not valid UTF-8")]
     NonUtf8Path { path: PathBuf },
@@ -200,6 +225,13 @@ impl Config {
                 locnames: self.sources.locnames,
                 wikidata: self.sources.wikidata,
             },
+            checks: ChecksFile {
+                malware: MalwareFile {
+                    enabled: Some(self.checks.malware.enabled),
+                    signature_max_age_days: Some(self.checks.malware.signature_max_age_days),
+                    parallel_scans: Some(self.checks.malware.parallel_scans),
+                },
+            },
             naming: NamingFile {
                 title_case: Some(self.naming.title_case),
                 item_id: Some(self.naming.item_id),
@@ -218,6 +250,7 @@ struct ConfigFile {
     intake: IntakeFile,
     server: ServerFile,
     sources: SourcesFile,
+    checks: ChecksFile,
     naming: NamingFile,
     #[serde(skip_serializing_if = "Option::is_none")]
     fields: Option<Vec<FieldEntry>>,
@@ -279,6 +312,23 @@ struct SourcesFile {
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
+struct ChecksFile {
+    malware: MalwareFile,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct MalwareFile {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    enabled: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    signature_max_age_days: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    parallel_scans: Option<u32>,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 struct NamingFile {
     #[serde(skip_serializing_if = "Option::is_none")]
     title_case: Option<bool>,
@@ -318,6 +368,14 @@ fn resolve(file: ConfigFile, dirs: &Dirs) -> Result<Config, ConfigError> {
             value: apply_threshold,
         });
     }
+    let parallel_scans = file
+        .checks
+        .malware
+        .parallel_scans
+        .unwrap_or(DEFAULT_PARALLEL_SCANS);
+    if parallel_scans == 0 {
+        return Err(ConfigError::ParallelScans);
+    }
     let loopback = |port| SocketAddr::from((Ipv4Addr::LOCALHOST, port));
     Ok(Config {
         archive: Archive {
@@ -350,6 +408,17 @@ fn resolve(file: ConfigFile, dirs: &Dirs) -> Result<Config, ConfigError> {
             loc: file.sources.loc,
             locnames: file.sources.locnames,
             wikidata: file.sources.wikidata,
+        },
+        checks: Checks {
+            malware: Malware {
+                enabled: file.checks.malware.enabled.unwrap_or(true),
+                signature_max_age_days: file
+                    .checks
+                    .malware
+                    .signature_max_age_days
+                    .unwrap_or(DEFAULT_SIGNATURE_MAX_AGE_DAYS),
+                parallel_scans,
+            },
         },
         naming: NamingOptions {
             title_case: file.naming.title_case.unwrap_or(true),
@@ -504,6 +573,14 @@ mod tests {
                 },
             )
         );
+        assert_eq!(
+            config.checks.malware,
+            Malware {
+                enabled: true,
+                signature_max_age_days: 3,
+                parallel_scans: 8,
+            }
+        );
         assert_eq!(config.fields.iter().count(), 10);
         assert_eq!(config.genres.iter().count(), 21);
         assert_eq!(config.forms.iter().count(), 10);
@@ -535,6 +612,11 @@ mod tests {
             user_agent_contact = "someone@example.org"
             openlibrary.enabled = false
             wikidata.enabled = false
+
+            [checks.malware]
+            enabled = false
+            signature_max_age_days = 7
+            parallel_scans = 2
 
             [naming]
             title_case = false
@@ -597,6 +679,14 @@ mod tests {
                 item_id: false
             }
         );
+        assert_eq!(
+            config.checks.malware,
+            Malware {
+                enabled: false,
+                signature_max_age_days: 7,
+                parallel_scans: 2,
+            }
+        );
         let shelfmark = serde_json::json!({"shelfmark": "A1"});
         let owner = FieldOwner::Item { physical: false };
         assert_eq!(
@@ -633,6 +723,9 @@ mod tests {
             ("[intake]\nsettle_seconds = -1", "parse"),
             ("[intake]\napply_threshold = 1.5", "threshold"),
             ("[intake]\napply_threshold = -0.1", "threshold"),
+            ("[checks.malware]\nparallel_scans = 0", "parallel"),
+            ("[checks.malware]\nsignature_max_age_days = -1", "parse"),
+            ("[checks.malware]\nscanner = \"clamscan\"", "parse"),
             (
                 "[[fields]]\nname = \"binding\"\napplies_to = \"item\"\ntype = \"enum\"",
                 "fields",
@@ -658,6 +751,7 @@ mod tests {
                 Err(ConfigError::Fields(_)) => "fields",
                 Err(ConfigError::Genres(_)) => "genres",
                 Err(ConfigError::Threshold { .. }) => "threshold",
+                Err(ConfigError::ParallelScans) => "parallel",
                 other => panic!("{text}: {other:?}"),
             };
             assert_eq!(kind, expected, "{text}");

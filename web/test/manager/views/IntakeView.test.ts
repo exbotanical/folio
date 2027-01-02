@@ -136,6 +136,89 @@ describe('IntakeView', () => {
     ])
   })
 
+  it('shows each entry blocked by a check, offers to move its file to the Trash, and marks duplicates', async () => {
+    const infected = entry({
+      id: 5,
+      proposal: null,
+      checks: [
+        {
+          name: 'malware',
+          outcome: 'found',
+          detail: 'Eicar-Test-Signature',
+          file: '/inbox/decline.epub',
+          warning: 'the ClamAV signatures are 9 days old; run sudo freshclam',
+        },
+      ],
+      blocked: 'the malware check found Eicar-Test-Signature in /inbox/decline.epub',
+    })
+    const failed = entry({
+      id: 6,
+      checks: [
+        {
+          name: 'malware',
+          outcome: 'error',
+          detail: 'clamscan is not installed',
+          file: '/inbox/decline.epub',
+          warning: null,
+        },
+      ],
+      blocked:
+        'the malware check failed on /inbox/decline.epub: clamscan is not installed',
+    })
+    const base = entry().proposal
+    const duplicate = entry({
+      id: 8,
+      status: 'rejected',
+      proposal: base && {
+        ...base,
+        duplicate: {
+          item: 'b7q2',
+          file: 'Spengler, Oswald - The Decline of the West (1991) [b7q2].epub',
+          format: 'epub',
+          byte_size: 1_250_000,
+          identical: true,
+        },
+      },
+    })
+    const api = new FakeApi()
+      .on('GET', '/api/intake', () => json([infected, failed, duplicate]))
+      .on('POST', '/api/intake/:id/trash', () =>
+        json({ ...infected, status: 'rejected' }),
+      )
+      .install()
+    const { wrapper } = await mountManager('/intake')
+    const cards = wrapper.findAll('[data-test="entry"]')
+    const trash = (card: (typeof cards)[number] | undefined) =>
+      card?.findAll('button').find(button => button.text().startsWith('Move to Trash'))
+    const shown = {
+      blocked: cards.map(card => card.find('[data-test="blocked"]').exists()),
+      checks: cards.map(card =>
+        card.find('[data-test="checks"]').text().replaceAll(/\s+/g, ' '),
+      ),
+      warning: cards[0]?.find('[data-test="check-warning"]').exists(),
+      trash: cards.map(card => trash(card) !== undefined),
+      duplicate: cards[2]?.get('[data-test="duplicate"]').text().replaceAll(/\s+/g, ' '),
+    }
+    await trash(cards[0])?.trigger('click')
+    await settle()
+    expect({
+      ...shown,
+      trashed: api.bodies('POST', '/api/intake/5/trash').length,
+    }).toEqual({
+      blocked: [true, true, false],
+      checks: [
+        'Malware check: Found It found Eicar-Test-Signature in /inbox/decline.epub, so the entry cannot be applied. the ClamAV signatures are 9 days old; run sudo freshclam',
+        'Malware check: Failed It failed on /inbox/decline.epub, so the entry cannot be applied until it runs: clamscan is not installed',
+        'Malware check: Clean Every file passed.',
+      ],
+      warning: true,
+      trash: [true, false, false],
+      duplicate:
+        'Identical to item b7q2, Spengler, Oswald - The Decline of the West (1991) [b7q2].epub (EPUB, 1.3 MB); it is never filed, and the inbox file stays where it is.',
+      trashed: 1,
+    })
+  })
+
   it('reports a queue that does not load', async () => {
     new FakeApi().install()
     const { wrapper } = await mountManager('/intake')

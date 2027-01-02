@@ -255,12 +255,17 @@ pub async fn update(
     Ok(())
 }
 
-/// Deletes the item with its file record, location, and loans. The file itself is left alone.
+/// Deletes the item with its file record, location, and loans, and returns the path of its file
+/// relative to the archive root. The file itself is left alone.
 ///
 /// # Errors
 ///
 /// Returns [`Error::NotFound`] when no item has the ID, and [`Error::Database`] when a query fails.
-pub async fn delete(conn: &mut SqliteConnection, id: &ItemId) -> Result<(), Error> {
+pub async fn delete(conn: &mut SqliteConnection, id: &ItemId) -> Result<Option<String>, Error> {
+    let path = sqlx::query_scalar("SELECT path FROM item_files WHERE item_id = ?")
+        .bind(id)
+        .fetch_optional(&mut *conn)
+        .await?;
     let deleted = sqlx::query("DELETE FROM items WHERE id = ?")
         .bind(id)
         .execute(&mut *conn)
@@ -268,7 +273,7 @@ pub async fn delete(conn: &mut SqliteConnection, id: &ItemId) -> Result<(), Erro
     if deleted.rows_affected() == 0 {
         return Err(Error::not_found(ENTITY, &id.0));
     }
-    Ok(())
+    Ok(path)
 }
 
 /// Records or replaces the file of a file item.
@@ -298,6 +303,87 @@ pub async fn set_file<'c>(
     .await
     .map_err(Error::constraint("file"))?;
     Ok(())
+}
+
+/// Records the SHA-256 of the inbox file that the item's archive file was made from.
+///
+/// # Errors
+///
+/// Returns [`Error::Database`] when a query fails.
+pub async fn set_source_sha256<'c>(
+    db: impl Executor<'c, Database = Sqlite>,
+    id: &ItemId,
+    sha256: &str,
+) -> Result<(), Error> {
+    sqlx::query("UPDATE item_files SET source_sha256 = ? WHERE item_id = ?")
+        .bind(sha256)
+        .bind(id)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+/// The first file item whose archive file, or the inbox file it was made from, has the SHA-256.
+///
+/// # Errors
+///
+/// Returns [`Error::Database`] when a query fails.
+pub async fn with_digest<'c>(
+    db: impl Executor<'c, Database = Sqlite>,
+    sha256: &str,
+) -> Result<Option<(ItemId, ItemFile)>, Error> {
+    let row = sqlx::query_as::<_, IdentifiedFileRow>(
+        "SELECT item_id, path, format, byte_size, sha256, partial_md5 FROM item_files \
+         WHERE sha256 = ?1 OR source_sha256 = ?1 ORDER BY rowid LIMIT 1",
+    )
+    .bind(sha256)
+    .fetch_optional(db)
+    .await?;
+    Ok(row.map(identified_file))
+}
+
+/// The first file item of the edition in `format` that carries the part with `designation`, or
+/// no part when `designation` is `None`.
+///
+/// # Errors
+///
+/// Returns [`Error::Database`] when a query fails.
+pub async fn file_of_edition<'c>(
+    db: impl Executor<'c, Database = Sqlite>,
+    edition: EditionId,
+    format: &str,
+    designation: Option<&str>,
+) -> Result<Option<(ItemId, ItemFile)>, Error> {
+    let row = sqlx::query_as::<_, IdentifiedFileRow>(
+        "SELECT item_files.item_id, path, format, byte_size, sha256, partial_md5 \
+         FROM item_files JOIN items ON items.id = item_files.item_id \
+         LEFT JOIN edition_parts ON edition_parts.id = items.part_id \
+         WHERE items.edition_id = ?1 AND item_files.format = ?2 \
+         AND edition_parts.designation IS ?3 ORDER BY items.rowid LIMIT 1",
+    )
+    .bind(edition)
+    .bind(format)
+    .bind(designation)
+    .fetch_optional(db)
+    .await?;
+    Ok(row.map(identified_file))
+}
+
+/// The count of the edition's physical copies.
+///
+/// # Errors
+///
+/// Returns [`Error::Database`] when a query fails.
+pub async fn physical_count<'c>(
+    db: impl Executor<'c, Database = Sqlite>,
+    edition: EditionId,
+) -> Result<u32, Error> {
+    let count: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM items WHERE edition_id = ? AND kind = 'physical'")
+            .bind(edition)
+            .fetch_one(db)
+            .await?;
+    Ok(u32::try_from(count).unwrap_or(u32::MAX))
 }
 
 /// Shelves the item at `location`, or takes it off every shelf.
@@ -547,19 +633,18 @@ pub async fn files<'c>(
     )
     .fetch_all(db)
     .await?;
-    Ok(rows
-        .into_iter()
-        .map(|row| {
-            let file = ItemFile {
-                path: row.path,
-                format: row.format,
-                byte_size: row.byte_size,
-                sha256: row.sha256,
-                partial_md5: row.partial_md5,
-            };
-            (row.item_id, file)
-        })
-        .collect())
+    Ok(rows.into_iter().map(identified_file).collect())
+}
+
+fn identified_file(row: IdentifiedFileRow) -> (ItemId, ItemFile) {
+    let file = ItemFile {
+        path: row.path,
+        format: row.format,
+        byte_size: row.byte_size,
+        sha256: row.sha256,
+        partial_md5: row.partial_md5,
+    };
+    (row.item_id, file)
 }
 
 /// An edition that has at least one item, as the owned list of the capture app carries it.
@@ -778,12 +863,88 @@ mod tests {
         );
         assert!(stored.updated_at >= stored.created_at);
 
-        delete(&mut pool.acquire().await.unwrap(), &id)
-            .await
-            .unwrap();
+        assert_eq!(
+            delete(&mut pool.acquire().await.unwrap(), &id)
+                .await
+                .unwrap(),
+            Some("b.pdf".to_owned())
+        );
         assert_eq!(
             get(&mut pool.acquire().await.unwrap(), &id).await.unwrap(),
             None
+        );
+    }
+
+    #[tokio::test]
+    async fn an_archived_file_is_found_by_its_digests_and_by_edition_format_and_part() {
+        let pool = memory().await;
+        let edition = edition(&pool).await;
+        let volume = editions::add_part(
+            &pool,
+            edition,
+            &Part {
+                designation: "v. 1".into(),
+                title: None,
+            },
+        )
+        .await
+        .unwrap();
+        let mut conn = pool.acquire().await.unwrap();
+        let file_item = |part| Item {
+            part,
+            kind: ItemKind::File,
+            fields: FieldValues::new(),
+            notes: None,
+            ..physical(edition)
+        };
+        let whole = create(&mut conn, &definitions(), &file_item(None))
+            .await
+            .unwrap();
+        let first = create(&mut conn, &definitions(), &file_item(Some(volume)))
+            .await
+            .unwrap();
+        set_file(&mut *conn, &whole, &file("whole.pdf"))
+            .await
+            .unwrap();
+        let other = ItemFile {
+            sha256: "ef".repeat(32),
+            ..file("v1.pdf")
+        };
+        set_file(&mut *conn, &first, &other).await.unwrap();
+        set_source_sha256(&mut *conn, &first, "source")
+            .await
+            .unwrap();
+        for _ in 0..2 {
+            create(&mut conn, &definitions(), &physical(edition))
+                .await
+                .unwrap();
+        }
+        let id = |found: Option<(ItemId, ItemFile)>| found.map(|(id, _)| id);
+        assert_eq!(
+            (
+                id(with_digest(&mut *conn, &"ab".repeat(32)).await.unwrap()),
+                id(with_digest(&mut *conn, "source").await.unwrap()),
+                id(with_digest(&mut *conn, "none").await.unwrap()),
+            ),
+            (Some(whole.clone()), Some(first.clone()), None)
+        );
+        assert_eq!(
+            (
+                id(file_of_edition(&mut *conn, edition, "pdf", None)
+                    .await
+                    .unwrap()),
+                id(file_of_edition(&mut *conn, edition, "pdf", Some("v. 1"))
+                    .await
+                    .unwrap()),
+                id(file_of_edition(&mut *conn, edition, "pdf", Some("v. 2"))
+                    .await
+                    .unwrap()),
+                id(file_of_edition(&mut *conn, edition, "epub", None)
+                    .await
+                    .unwrap()),
+                physical_count(&mut *conn, edition).await.unwrap(),
+            ),
+            (Some(whole), Some(first), None, None, 2)
         );
     }
 

@@ -21,6 +21,7 @@ function fake(stored: IntakeEntryView = entry()): FakeApi {
     .on('POST', '/api/intake/:id/apply', () => {
       current = { ...current, status: 'applied' }
       return json({
+        outcome: 'applied',
         entry: 7,
         work: 1,
         edition: 2,
@@ -233,6 +234,127 @@ describe('ReviewView', () => {
   ])('offers no form for %s', async (_, stored) => {
     const { wrapper } = await open(fake(stored))
     expect(wrapper.find('form').exists()).toBe(false)
+  })
+
+  it.each<[string, string, unknown, string]>([
+    [
+      'skip',
+      'Skip',
+      { outcome: 'skipped', entry: 7, duplicate_of: 'b7q2' },
+      'Skipped as a duplicate of item b7q2',
+    ],
+    [
+      'replace',
+      'Replace',
+      {
+        outcome: 'applied',
+        entry: 7,
+        work: 1,
+        edition: 2,
+        item: 'b7q2',
+        file: 'new.epub',
+        source_removed: true,
+        replaced: 'old.epub',
+      },
+      'The replaced file old.epub is in the Trash.',
+    ],
+    [
+      'keep_both',
+      'Keep both',
+      {
+        outcome: 'applied',
+        entry: 7,
+        work: 1,
+        edition: 2,
+        item: 'k3m9',
+        file: 'new.epub',
+        source_removed: true,
+      },
+      'The archive stores the file as new.epub.',
+    ],
+  ])(
+    'shows the archived item of a duplicate and applies with the choice %s',
+    async (choice, label, outcome, shown) => {
+      const base = entry()
+      const stored = entry({
+        proposal: base.proposal && {
+          ...base.proposal,
+          duplicate: {
+            item: 'b7q2',
+            file: 'old.epub',
+            format: 'epub',
+            byte_size: 2048,
+            identical: false,
+          },
+        },
+      })
+      const api = fake(stored).on('POST', '/api/intake/:id/apply', () => json(outcome))
+      const { wrapper } = await open(api)
+      const panel = wrapper.get('[data-test="duplicate-choice"]')
+      const facts = panel.findAll('dd').map(value => value.text())
+      const checked = panel.get('input[value="skip"]').element
+      const skipFirst = checked instanceof HTMLInputElement && checked.checked
+      await panel.get(`input[value="${choice}"]`).setValue(true)
+      await wrapper.get('form').trigger('submit')
+      await settle()
+      expect({
+        facts,
+        skipFirst,
+        label: panel.text().includes(label),
+        sent: api.bodies('POST', '/api/intake/7/apply'),
+        shown: wrapper.get('[data-test="applied"]').text().includes(shown),
+      }).toEqual({
+        facts: ['b7q2', 'old.epub', 'EPUB', '2.0 kB'],
+        skipFirst: true,
+        label: true,
+        sent: [{ duplicate: choice }],
+        shown: true,
+      })
+    },
+  )
+
+  it('shows why an entry is blocked and offers no apply', async () => {
+    const stored = entry({
+      checks: [
+        {
+          name: 'malware',
+          outcome: 'found',
+          detail: 'Eicar-Test-Signature',
+          file: '/inbox/decline.epub',
+          warning: null,
+        },
+      ],
+      blocked: 'the malware check found Eicar-Test-Signature in /inbox/decline.epub',
+    })
+    const { wrapper } = await open(fake(stored))
+    const apply = wrapper.findAll('button').find(button => button.text() === 'Apply')
+    expect({
+      blocked: wrapper.get('[data-test="blocked"]').text(),
+      disabled: apply?.attributes('disabled') !== undefined,
+      trash: wrapper
+        .findAll('button')
+        .some(button => button.text().startsWith('Move to Trash')),
+    }).toEqual({
+      blocked:
+        'The entry cannot be applied: the malware check found Eicar-Test-Signature in /inbox/decline.epub.',
+      disabled: true,
+      trash: true,
+    })
+  })
+
+  it('counts the physical copies of a capture’s edition', async () => {
+    const base = entry()
+    const stored = entry({
+      source: 'capture',
+      path: null,
+      capture: { uuid: 'u', isbn: '9780195066340' },
+      checks: [],
+      proposal: base.proposal && { ...base.proposal, file: null, copies: 2 },
+    })
+    const { wrapper } = await open(fake(stored))
+    expect(wrapper.get('[data-test="copies"]').text()).toBe(
+      'The catalogue holds 2 physical copies of this edition.',
+    )
   })
 
   it('reports an entry that does not load', async () => {

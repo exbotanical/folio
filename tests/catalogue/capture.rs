@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use folio::core::model::intake::{IntakeId, IntakeStatus, StoredIntakeEntry};
 use folio::core::model::item::ItemKind;
-use folio::intake::apply::apply;
+use folio::intake::apply::DuplicateChoice;
 use folio::intake::proposal::Draft;
 use folio::intake::review::edit;
 use folio::store;
@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use wiremock::matchers::{any, path};
 use wiremock::{Mock, ResponseTemplate};
 
-use crate::support::{Archive, ISBN, fixture, hashed_file, json, request, send};
+use crate::support::{Archive, ISBN, applied, fixture, hashed_file, json, request, send};
 
 /// The configuration of an archive whose lookups go to Open Library only.
 const OPEN_LIBRARY_ONLY: &str = "[sources]\nuser_agent_contact = \"tests@example.org\"\n\
@@ -228,7 +228,7 @@ async fn an_applied_capture_is_a_physical_item_in_the_owned_list() {
     let draft: Draft =
         serde_json::from_value(identified.entry.proposal.unwrap()["draft"].clone()).unwrap();
     edit(&archive.intake, id, draft).await.unwrap();
-    let applied = apply(&archive.intake, id).await.unwrap();
+    let applied = applied(&archive, id, DuplicateChoice::Skip).await.unwrap();
     let item = store::items::get(
         &mut store::acquire(&archive.intake.pool).await.unwrap(),
         &applied.item,

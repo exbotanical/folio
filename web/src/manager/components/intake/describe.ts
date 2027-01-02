@@ -1,4 +1,9 @@
+import { byteSize } from '../../../lib/library/describe'
+
 import type {
+  CheckOutcome,
+  Duplicate,
+  EntryCheck,
   IntakeEntryView,
   IntakeStatus,
   SourceName,
@@ -34,6 +39,18 @@ const WRITE_BLOCKS: Readonly<Record<WriteBlock, string>> = {
     'The PDF is encrypted, so apply files it unchanged: folio does not write metadata into an encrypted file.',
 }
 
+const CHECK_LABELS: Readonly<Record<CheckOutcome, string>> = {
+  clean: 'Clean',
+  found: 'Found',
+  error: 'Failed',
+  skipped: 'Skipped',
+  unchecked: 'Not checked',
+}
+
+const CHECK_NAMES: Readonly<Record<string, string>> = {
+  malware: 'Malware check',
+}
+
 export function statusLabel(status: IntakeStatus): string {
   return STATUS_LABELS[status]
 }
@@ -67,6 +84,45 @@ export function originText(entry: IntakeEntryView): string {
   }
   const isbn = entry.capture?.isbn ?? ''
   return isbn === '' ? 'Capture without an ISBN' : `Capture of ISBN ${isbn}`
+}
+
+export function checkLabel(outcome: CheckOutcome): string {
+  return CHECK_LABELS[outcome]
+}
+
+/** The name of a check, such as `Malware check`. */
+export function checkName(name: string): string {
+  return CHECK_NAMES[name] ?? name
+}
+
+const CHECK_TEXTS: Readonly<
+  Record<CheckOutcome, (file: string, detail: string) => string>
+> = {
+  clean: () => 'Every file passed.',
+  found: (file, detail) =>
+    `It found ${detail} in ${file}, so the entry cannot be applied.`,
+  error: (file, detail) =>
+    `It failed on ${file}, so the entry cannot be applied until it runs: ${detail}`,
+  skipped: () => 'The configuration disables it, so the files were not checked.',
+  unchecked: () => 'It runs when the entry is identified or applied.',
+}
+
+/** What a check's result means for the entry. */
+export function checkText(check: EntryCheck): string {
+  return CHECK_TEXTS[check.outcome](check.file ?? 'a file', check.detail ?? '')
+}
+
+/** Whether a check found something in one of the entry's files. */
+export function hasFinding(entry: IntakeEntryView): boolean {
+  return entry.checks.some(check => check.outcome === 'found')
+}
+
+/** The archived file that an entry duplicates, as the queue and the review name it. */
+export function duplicateText(duplicate: Duplicate): string {
+  const file = `${duplicate.file} (${duplicate.format.toUpperCase()}, ${byteSize(duplicate.byte_size)})`
+  return duplicate.identical
+    ? `Identical to item ${duplicate.item}, ${file}; it is never filed, and the inbox file stays where it is.`
+    : `Same edition and format as item ${duplicate.item}, ${file}.`
 }
 
 /** Whether the entry can still be identified, reviewed, and applied or rejected. */

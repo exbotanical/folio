@@ -8,7 +8,7 @@ import { entry, FIELDS, FORMS, GENRES } from '../test/support/data'
 import { LibraryApi } from './library'
 
 import type {
-  Applied,
+  ApplyOutcome,
   CaptureAck,
   Draft,
   FieldEntry,
@@ -97,7 +97,8 @@ export class ManagerApi {
       }
       case 'POST /api/intake/:id/apply': {
         this.change(id, { status: 'applied' })
-        const applied: Applied = {
+        const applied: ApplyOutcome = {
+          outcome: 'applied',
           entry: id,
           work: 1,
           edition: 1,

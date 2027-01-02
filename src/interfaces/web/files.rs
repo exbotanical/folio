@@ -5,7 +5,7 @@ use std::path::{Component, Path as FilePath, PathBuf};
 
 use axum::body::Body;
 use axum::extract::{Path, Query, Request, State};
-use axum::http::{HeaderValue, header};
+use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use tower::ServiceExt;
@@ -60,10 +60,33 @@ pub(super) async fn file_path(state: &AppState, item: String) -> Result<PathBuf,
         .await?
         .and_then(|stored| stored.file)
         .ok_or_else(|| ApiError::not_found("the file item"))?;
-    let mut components = FilePath::new(&file.path).components();
+    archive_path(&intake.config.archive.root, &file.path)
+        .ok_or_else(|| ApiError::not_found("the file item"))
+}
+
+/// Moves the archive files with the recorded `names` to the Trash, skipping each that is
+/// missing or that names no file directly in the archive root.
+pub(super) async fn trash(state: &AppState, names: &[String]) -> Result<(), ApiError> {
+    let root = &state.intake.config.archive.root;
+    let paths: Vec<PathBuf> = names
+        .iter()
+        .filter_map(|name| archive_path(root, name))
+        .filter(|path| path.is_file())
+        .collect();
+    let trash = std::sync::Arc::clone(&state.intake.trash);
+    tokio::task::spawn_blocking(move || trash.trash(&paths))
+        .await
+        .map_err(|error| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, &error))?
+        .map_err(|error| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, &error))
+}
+
+/// The path of the recorded file `name` in the archive root, or `None` for a name that is not
+/// a single path component.
+fn archive_path(root: &FilePath, name: &str) -> Option<PathBuf> {
+    let mut components = FilePath::new(name).components();
     match (components.next(), components.next()) {
-        (Some(Component::Normal(name)), None) => Ok(intake.config.archive.root.join(name)),
-        _ => Err(ApiError::not_found("the file item")),
+        (Some(Component::Normal(name)), None) => Some(root.join(name)),
+        _ => None,
     }
 }
 

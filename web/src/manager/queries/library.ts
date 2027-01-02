@@ -2,6 +2,8 @@ import { useMutation, useQuery, useQueryCache } from '@pinia/colada'
 
 import {
   applyBulkChange,
+  deleteItem,
+  deleteWork,
   getLastBulkChange,
   getLibraryTree,
   getWorkPage,
@@ -165,6 +167,20 @@ export function useReturn() {
         })
       ).data,
   )
+}
+
+/** Deletes the work with its editions and items, and moves its files to the Trash. */
+export function useDeleteWork() {
+  return useCatalogueMutation(async (id: number) => {
+    await deleteWork({ path: { id }, throwOnError: true })
+  })
+}
+
+/** Deletes one item, and moves its file to the Trash. */
+export function useDeleteItem() {
+  return useCatalogueMutation(async (item: string) => {
+    await deleteItem({ path: { item }, throwOnError: true })
+  })
 }
 
 /** Asks the server to open the item's file in the desktop's default application. */

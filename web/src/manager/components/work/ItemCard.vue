@@ -4,7 +4,9 @@ import { computed, ref } from 'vue'
 import { messageOf } from '../../../api/client'
 import { fieldsOf } from '../../../lib/fields/owners'
 import { byteSize, fieldRows, localDate, utcTime } from '../../../lib/library/describe'
-import { useLend, useOpenItem, useReturn } from '../../queries/library'
+import { useDeleteItem, useLend, useOpenItem, useReturn } from '../../queries/library'
+
+import DeleteDialog from './DeleteDialog.vue'
 
 import type { FieldEntry, ItemPage, LendRequest } from '../../../api/generated/types.gen'
 
@@ -13,6 +15,7 @@ const props = defineProps<{ item: ItemPage; fieldEntries: readonly FieldEntry[] 
 const open = useOpenItem()
 const lend = useLend()
 const giveBack = useReturn()
+const remove = useDeleteItem()
 const borrower = ref('')
 const due = ref('')
 const opened = ref(false)
@@ -41,7 +44,11 @@ const lendProblem = computed(() => {
     ? null
     : 'The due date is not written YYYY-MM-DD.'
 })
-const error = computed(() => open.error.value ?? lend.error.value ?? giveBack.error.value)
+const error = computed(
+  () =>
+    open.error.value ?? lend.error.value ?? giveBack.error.value ?? remove.error.value,
+)
+const files = computed(() => (props.item.file ? [props.item.file.path] : []))
 
 async function openFile(): Promise<void> {
   opened.value = false
@@ -77,6 +84,10 @@ async function submitLoan(): Promise<void> {
   if (lent) {
     clearLoan()
   }
+}
+
+async function deleteItem(): Promise<void> {
+  await remove.mutateAsync(props.item.id).catch(() => null)
 }
 
 async function returnCopy(): Promise<void> {
@@ -166,6 +177,21 @@ async function returnCopy(): Promise<void> {
         </div>
       </form>
       <p v-if="attempted && lendProblem" class="error" role="alert">{{ lendProblem }}</p>
+    </div>
+    <div class="actions">
+      <DeleteDialog
+        trigger="Delete"
+        :target="heading"
+        :title="
+          physical
+            ? 'Delete this physical copy?'
+            : `Delete the ${(item.file?.format ?? 'file').toUpperCase()} file?`
+        "
+        effect="The catalogue loses the item with its loans; the edition, its other items, and the work stay."
+        :files="files"
+        :busy="remove.isLoading.value"
+        @confirm="deleteItem"
+      />
     </div>
     <p v-if="error" class="error" role="alert">{{ messageOf(error) }}</p>
   </article>

@@ -6,17 +6,42 @@ use lopdf::content::{Content, Operation};
 use lopdf::{Document, Object, Stream, dictionary};
 use tempfile::TempDir;
 
+/// A `clamscan` that reports signatures built now and finds nothing.
+const CLAMSCAN: &str = "#!/bin/sh\n\
+    if [ \"$1\" = --version ]; then\n\
+    printf 'ClamAV 1.5.4/28194/%s\\n' \"$(LC_ALL=C date -u '+%a %b %e %H:%M:%S %Y')\"\n\
+    fi\n";
+
+/// A `clamdscan` whose clamd does not answer.
+const CLAMDSCAN: &str = "#!/bin/sh\nexit 2\n";
+
 /// A home directory in which each test runs the binary with only `HOME`, `XDG_CONFIG_HOME`,
-/// `XDG_DATA_HOME`, and `PATH`.
+/// `XDG_DATA_HOME`, and `PATH`, whose first folder holds stand-ins for `ClamAV`'s scanners.
 struct Fixture {
     home: TempDir,
 }
 
 impl Fixture {
     fn new() -> Self {
-        Self {
-            home: tempfile::tempdir().unwrap(),
+        use std::os::unix::fs::PermissionsExt;
+
+        let home = tempfile::tempdir().unwrap();
+        let bin = home.path().join("bin");
+        fs::create_dir(&bin).unwrap();
+        for (name, script) in [("clamscan", CLAMSCAN), ("clamdscan", CLAMDSCAN)] {
+            let path = bin.join(name);
+            fs::write(&path, script).unwrap();
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
         }
+        Self { home }
+    }
+
+    /// The stand-ins' folder, then the test's own `PATH`.
+    fn search_path(&self) -> std::ffi::OsString {
+        let mut path = self.path("bin").into_os_string();
+        path.push(":");
+        path.push(std::env::var_os("PATH").unwrap());
+        path
     }
 
     fn path(&self, relative: &str) -> PathBuf {
@@ -31,7 +56,7 @@ impl Fixture {
             .env("HOME", self.home.path())
             .env("XDG_CONFIG_HOME", self.path("config"))
             .env("XDG_DATA_HOME", self.path("data"))
-            .env("PATH", std::env::var_os("PATH").unwrap());
+            .env("PATH", self.search_path());
         // A coverage run sets where the instrumented binary writes its profile.
         if let Some(profile) = std::env::var_os("LLVM_PROFILE_FILE") {
             command.env("LLVM_PROFILE_FILE", profile);
@@ -85,7 +110,15 @@ fn doctor_passes_after_init() {
                 .collect::<Vec<_>>()
                 .join(" "))
             .collect::<Vec<_>>(),
-        ["ok config", "ok archive", "ok database", "ok files"]
+        [
+            "ok config",
+            "ok archive",
+            "ok database",
+            "ok files",
+            "ok clamscan",
+            "warn clamd",
+            "ok signatures"
+        ]
     );
 }
 
@@ -96,7 +129,7 @@ fn doctor_reports_each_failed_check() {
         (Some("[archive]\nroot = \"relative\""), &["fail"]),
         (
             Some("[archive]\nroot = \"~/missing\""),
-            &["ok", "fail", "fail"],
+            &["ok", "fail", "fail", "ok", "warn", "ok"],
         ),
     ];
     for (config, expected) in cases {
@@ -307,7 +340,7 @@ fn openapi_prints_the_document_of_every_api_route() {
         paths.iter().all(|path| path.starts_with("/api/")),
         "{paths:?}"
     );
-    assert_eq!(paths.len(), 45);
+    assert_eq!(paths.len(), 46);
 }
 
 #[test]
@@ -338,8 +371,5 @@ fn doctor_reports_a_file_in_the_archive_without_a_record() {
         .lines()
         .map(str::to_owned)
         .collect();
-    assert_eq!(
-        lines.last().map(String::as_str),
-        Some(format!("fail  file {}: not recorded", stray.display()).as_str())
-    );
+    assert!(lines.contains(&format!("fail  file {}: not recorded", stray.display())));
 }

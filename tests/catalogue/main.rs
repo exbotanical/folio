@@ -4,7 +4,10 @@
 mod api;
 mod automate;
 mod capture;
+mod checks;
 mod crud;
+mod delete;
+mod duplicates;
 mod intake;
 mod kosync;
 mod library;

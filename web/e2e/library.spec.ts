@@ -3,6 +3,8 @@ import { libraryRow } from '../test/support/data'
 import { expect, test } from './fixtures'
 import { MANAGER } from './urls'
 
+import type { LibraryApi } from './library'
+
 test('browses by subject, filters, and searches, with the view in the URL', async ({
   page,
   manager,
@@ -121,11 +123,9 @@ test('bulk edits the selected works with a preview, applies the change, and undo
   ])
 })
 
-test('keeps the page and the tree where they were scrolled when a node low in a long tree is selected', async ({
-  page,
-  manager,
-}) => {
-  manager.library.tree = {
+/** A tree of 80 subjects and 60 rows, each longer than the viewport. */
+function longShelf(library: LibraryApi): void {
+  library.tree = {
     nodes: Array.from({ length: 80 }, (_, index) => ({
       id: `subject-${String(index + 1)}`,
       label: `Subject ${String(index + 1)}`,
@@ -134,12 +134,42 @@ test('keeps the page and the tree where they were scrolled when a node low in a 
     })),
     unsorted: 0,
   }
-  manager.library.rows = Array.from({ length: 60 }, (_, index) =>
+  library.rows = Array.from({ length: 60 }, (_, index) =>
     libraryRow({ id: index + 1, title: `Work ${String(index + 1)}` }),
   )
+}
+
+test('scrolls a long tree in its own container, which ends inside the viewport, and leaves the page where it is', async ({
+  page,
+  manager,
+}) => {
+  longShelf(manager.library)
   await page.goto(`${MANAGER}/#/library`)
   await expect(page.getByTestId('row')).toHaveCount(60)
-  const tree = page.getByRole('navigation', { name: 'Browse the library' })
+  const tree = page.getByTestId('tree-scroll')
+  await tree.hover()
+  await page.mouse.wheel(0, 600)
+  await expect
+    .poll(async () => tree.evaluate(element => element.scrollTop))
+    .toBeGreaterThan(0)
+  const bottom = await tree.evaluate(element => element.getBoundingClientRect().bottom)
+  expect({
+    page: await page.evaluate(() => globalThis.scrollY),
+    overflows: await tree.evaluate(
+      element => element.scrollHeight > element.clientHeight,
+    ),
+    inView: bottom <= (await page.evaluate(() => globalThis.innerHeight)),
+  }).toEqual({ page: 0, overflows: true, inView: true })
+})
+
+test('keeps the page and the tree where they were scrolled when a node low in a long tree is selected', async ({
+  page,
+  manager,
+}) => {
+  longShelf(manager.library)
+  await page.goto(`${MANAGER}/#/library`)
+  await expect(page.getByTestId('row')).toHaveCount(60)
+  const tree = page.getByTestId('tree-scroll')
   await page.evaluate(() => {
     globalThis.scrollTo(0, 600)
   })

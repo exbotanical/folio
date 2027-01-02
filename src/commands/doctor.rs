@@ -5,17 +5,21 @@ use std::io::Write;
 use std::path::Path;
 
 use sqlx::SqlitePool;
+use time::OffsetDateTime;
 
 use super::Context;
 use super::error::Error;
+use crate::checks::malware::{self, Probe};
 use crate::core::config::Config;
 use crate::core::report::report;
 use crate::formats::digest;
 use crate::store::{self, items};
 
 /// Checks that the configuration is valid, that the archive root exists, that the database
-/// opens and migrates, and that the files in the archive root match the recorded files, printing
-/// one line per check and per file that fails. Any failed check makes the command fail.
+/// opens and migrates, that the files in the archive root match the recorded files, and, with
+/// the malware check enabled, that clamscan runs, whether clamd answers, and how old the
+/// signatures are, printing one line per check and per file that fails. Any failed check makes
+/// the command fail; a warning does not.
 ///
 /// # Errors
 ///
@@ -51,6 +55,7 @@ pub async fn run(context: &Context, out: &mut impl Write) -> Result<(), Error> {
         }
         Err(error) => checks.fail("database", database, &report(&error))?,
     }
+    check_clamav(&mut checks, context, &config)?;
     match checks.failed {
         0 => Ok(()),
         failed => Err(Error::Unhealthy { failed }),
@@ -113,6 +118,31 @@ async fn check_files<W: Write>(
     Ok(())
 }
 
+/// Reports `ClamAV`'s version, whether clamd answers, and the age of its signatures, or that the
+/// malware check is disabled.
+fn check_clamav<W: Write>(
+    checks: &mut Checks<'_, W>,
+    context: &Context,
+    config: &Config,
+) -> Result<(), Error> {
+    let settings = config.checks.malware;
+    if !settings.enabled {
+        return checks.line("skip", "malware", "checks.malware.enabled is false");
+    }
+    let runner = context.services.runner.as_ref();
+    for probe in malware::probe(runner, settings, OffsetDateTime::now_utc()) {
+        match probe {
+            Probe::Ok(name, detail) => checks.line("ok", name, &detail)?,
+            Probe::Warning(name, detail) => checks.line("warn", name, &detail)?,
+            Probe::Failure(name, detail) => {
+                checks.failed += 1;
+                checks.line("fail", name, &detail)?;
+            }
+        }
+    }
+    Ok(())
+}
+
 struct Checks<'a, W> {
     out: &'a mut W,
     failed: usize,
@@ -127,11 +157,16 @@ impl<W: Write> Checks<'_, W> {
         self.failed += 1;
         writeln!(self.out, "fail  {check} {}: {reason}", path.display()).map_err(Error::Stdout)
     }
+
+    fn line(&mut self, status: &str, check: &str, detail: &str) -> Result<(), Error> {
+        writeln!(self.out, "{status:<5} {check} {detail}").map_err(Error::Stdout)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::checks::testing::{Clamav, NoTrash};
     use crate::core::model::edition::Edition;
     use crate::core::model::item::{Item, ItemFile, ItemKind};
     use crate::core::model::work::{Work, WorkType};
@@ -167,6 +202,87 @@ mod tests {
         items::set_file(&mut *conn, &item, &file).await.unwrap();
     }
 
+    fn context(dir: &Path, config_path: std::path::PathBuf, clamav: Clamav) -> Context {
+        Context {
+            dirs: Dirs {
+                home: dir.display().to_string(),
+                config: dir.join("config"),
+                data: dir.join("data"),
+            },
+            config_path,
+            endpoints: crate::sources::Endpoints::default(),
+            services: crate::intake::Services {
+                runner: std::sync::Arc::new(clamav),
+                trash: std::sync::Arc::new(NoTrash),
+            },
+        }
+    }
+
+    #[tokio::test]
+    async fn doctor_reports_clamav_or_that_the_malware_check_is_disabled() {
+        let old = Clamav {
+            version: Some("ClamAV 1.5.4/28194/Tue Nov 24 22:26:59 2026\n".into()),
+        };
+        let cases: [(&str, Clamav, &[&str], usize); 4] = [
+            (
+                "",
+                Clamav::fresh(),
+                &["ok clamscan", "warn clamd", "ok signatures"],
+                0,
+            ),
+            (
+                "",
+                old,
+                &["ok clamscan", "warn clamd", "warn signatures"],
+                0,
+            ),
+            ("", Clamav { version: None }, &["fail clamscan"], 1),
+            (
+                "[checks.malware]\nenabled = false\n",
+                Clamav { version: None },
+                &["skip malware"],
+                0,
+            ),
+        ];
+        for (extra, clamav, expected, failed) in cases {
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path().join("books");
+            fs::create_dir_all(&root).unwrap();
+            let config_path = dir.path().join("config.toml");
+            fs::write(
+                &config_path,
+                format!("[archive]\nroot = \"{}\"\n{extra}", root.display()),
+            )
+            .unwrap();
+            let context = context(dir.path(), config_path, clamav);
+            store::open(&context.config().unwrap().archive.database, true)
+                .await
+                .unwrap()
+                .close()
+                .await;
+            let mut out = Vec::new();
+            let result = run(&context, &mut out).await;
+            let lines: Vec<String> = String::from_utf8(out)
+                .unwrap()
+                .lines()
+                .skip(4)
+                .map(|line| {
+                    line.split_whitespace()
+                        .take(2)
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                })
+                .collect();
+            assert_eq!(lines, expected, "{extra}");
+            match failed {
+                0 => assert!(result.is_ok(), "{extra}"),
+                failed => assert!(
+                    matches!(result, Err(Error::Unhealthy { failed: count }) if count == failed)
+                ),
+            }
+        }
+    }
+
     #[tokio::test]
     async fn doctor_reports_missing_resized_and_changed_files() {
         let dir = tempfile::tempdir().unwrap();
@@ -178,15 +294,7 @@ mod tests {
             format!("[archive]\nroot = \"{}\"\n", root.display()),
         )
         .unwrap();
-        let context = Context {
-            dirs: Dirs {
-                home: dir.path().display().to_string(),
-                config: dir.path().join("config"),
-                data: dir.path().join("data"),
-            },
-            config_path,
-            endpoints: crate::sources::Endpoints::default(),
-        };
+        let context = context(dir.path(), config_path, Clamav::fresh());
         let config = context.config().unwrap();
         let pool = store::open(&config.archive.database, true).await.unwrap();
         for name in ["kept.pdf", "missing.pdf", "resized.pdf", "changed.pdf"] {

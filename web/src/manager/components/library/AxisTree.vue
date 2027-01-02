@@ -1,5 +1,13 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  useTemplateRef,
+  watch,
+} from 'vue'
 
 import { AXES, UNSORTED } from '../../../lib/library/shelf'
 import { ancestorsOf, navigate, treeItems, visibleItems } from '../../../lib/library/tree'
@@ -18,7 +26,14 @@ const emit = defineEmits<{
   'select': [node: null | string]
 }>()
 
+// The space kept between the tree and the bottom of the viewport.
+const VIEWPORT_MARGIN_PX = 16
+
 const root = useTemplateRef<HTMLElement>('root')
+const pane = useTemplateRef<HTMLElement>('pane')
+// The height that fits the tree between its top and the bottom of the viewport, so that its
+// whole scrollbar shows wherever the page is scrolled.
+const height = ref<null | number>(null)
 const expanded = ref(new Set<string>())
 const focused = ref<null | string>(null)
 
@@ -67,6 +82,24 @@ watch(
   },
 )
 
+function fit(): void {
+  const top = pane.value?.getBoundingClientRect().top
+  if (top !== undefined) {
+    height.value = globalThis.innerHeight - Math.max(top, 0) - VIEWPORT_MARGIN_PX
+  }
+}
+
+onMounted(() => {
+  fit()
+  globalThis.addEventListener('scroll', fit, { passive: true })
+  globalThis.addEventListener('resize', fit)
+})
+
+onBeforeUnmount(() => {
+  globalThis.removeEventListener('scroll', fit)
+  globalThis.removeEventListener('resize', fit)
+})
+
 function setAxis(event: Event): void {
   const value = event.target instanceof HTMLSelectElement ? event.target.value : ''
   const match = AXES.find(option => option.value === value)
@@ -110,7 +143,12 @@ async function onKey(event: KeyboardEvent, item: TreeItem): Promise<void> {
 </script>
 
 <template>
-  <nav class="axis-tree" aria-label="Browse the library">
+  <nav
+    ref="pane"
+    class="axis-tree"
+    aria-label="Browse the library"
+    :style="height === null ? undefined : { '--tree-height': `${String(height)}px` }"
+  >
     <div class="field">
       <label for="library-axis">Browse by</label>
       <select id="library-axis" :value="axis" @change="setAxis">
@@ -131,6 +169,8 @@ async function onKey(event: KeyboardEvent, item: TreeItem): Promise<void> {
     <ul
       v-else
       ref="root"
+      class="nodes"
+      data-test="tree-scroll"
       role="tree"
       :aria-label="`Works by ${AXES.find(option => option.value === axis)?.label ?? axis}`"
     >
@@ -165,14 +205,23 @@ async function onKey(event: KeyboardEvent, item: TreeItem): Promise<void> {
 </template>
 
 <style scoped>
-/* The tree scrolls on its own beside the rows, so that a node low in a long tree stays in view
-   while the rows change. */
+/* The tree's nodes scroll in their own container beside the rows, below the axis switcher, so
+   that a node low in a long tree stays in view while the rows change and a scroll over the tree
+   leaves the page where it is. */
 .axis-tree {
   position: sticky;
   top: calc(var(--appbar-height) + 8px);
-  max-height: calc(100vh - var(--appbar-height) - 24px);
-  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  max-height: var(--tree-height, calc(100vh - var(--appbar-height) - 24px));
+}
+
+.nodes {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
   overscroll-behavior: contain;
+  scrollbar-gutter: stable;
   padding-right: 4px;
 }
 

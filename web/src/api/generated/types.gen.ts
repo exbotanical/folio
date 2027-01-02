@@ -58,6 +58,10 @@ export type Applied = {
     file?: string | null;
     item: ItemId;
     /**
+     * The archive file that the new file replaced, which is in the Trash.
+     */
+    replaced?: string | null;
+    /**
      * Whether the source file was removed after the catalogue recorded its copy.
      */
     source_removed: boolean;
@@ -70,6 +74,22 @@ export type Applied = {
  * physical items.
  */
 export type AppliesTo = 'work' | 'edition' | 'item' | 'physical';
+
+/**
+ * What apply does with an inbox file that duplicates an archived file of its edition.
+ */
+export type ApplyChoice = {
+    duplicate?: DuplicateChoice;
+};
+
+/**
+ * What an apply did.
+ */
+export type ApplyOutcome = (Applied & {
+    outcome: 'applied';
+}) | (Skipped & {
+    outcome: 'skipped';
+});
 
 /**
  * Whether the genre rules or a person assigned a subject or a form. Re-evaluating the rules
@@ -186,6 +206,11 @@ export type CaptureUpload = {
 };
 
 /**
+ * How a check ended over an entry's files.
+ */
+export type CheckOutcome = 'clean' | 'found' | 'error' | 'skipped' | 'unchecked';
+
+/**
  * A classification value that a source assigned, which the genre rules read.
  */
 export type Classification = {
@@ -247,6 +272,32 @@ export type Draft = {
     item: ItemDraft;
     work: WorkDraft;
 };
+
+/**
+ * An archived file item that an inbox file duplicates.
+ */
+export type Duplicate = {
+    byte_size: number;
+    /**
+     * The file's name in the archive root.
+     */
+    file: string;
+    /**
+     * The format name, such as `epub`.
+     */
+    format: string;
+    /**
+     * Whether the inbox file has the archived file's SHA-256, or that of the inbox file it was
+     * made from; an identical file is never filed.
+     */
+    identical: boolean;
+    item: ItemId;
+};
+
+/**
+ * What apply does with an inbox file of the same edition, part, and format as an archived file.
+ */
+export type DuplicateChoice = 'skip' | 'replace' | 'keep_both';
 
 /**
  * A published expression of a work: its title as printed, its publication, and its
@@ -360,6 +411,30 @@ export type EditionView = Edition & {
      * The volumes or issues in order.
      */
     parts: Array<PartView>;
+};
+
+/**
+ * The result of one check over an entry's files.
+ */
+export type EntryCheck = {
+    /**
+     * What the check found, such as a malware signature, or the error of its run.
+     */
+    detail?: string | null;
+    /**
+     * The file that the finding or the error concerns: the inbox file's path, or the stored
+     * path of a capture photo.
+     */
+    file?: string | null;
+    /**
+     * The check's name, such as `malware`.
+     */
+    name: string;
+    outcome: CheckOutcome;
+    /**
+     * A condition that does not block, such as old malware signatures.
+     */
+    warning?: string | null;
 };
 
 /**
@@ -477,7 +552,15 @@ export type IntakeEntryView = {
      */
     applied_automatically: boolean;
     applied_work?: WorkId | null;
+    /**
+     * Why a check keeps the entry from being filed.
+     */
+    blocked?: string | null;
     capture?: Capture | null;
+    /**
+     * The result of each check over the entry's files; an entry without files has none.
+     */
+    checks: Array<EntryCheck>;
     created_at: string;
     /**
      * Why the last identification failed.
@@ -934,10 +1017,15 @@ export type Proposal = {
      */
     candidates?: Array<ScoredCandidate>;
     /**
+     * The physical copies of the draft's edition that the catalogue holds.
+     */
+    copies?: number;
+    /**
      * The entry that apply files: the top candidate, or the file's embedded metadata when no
      * source returned one, as edited.
      */
     draft: Draft;
+    duplicate?: Duplicate | null;
     file?: FileFacts | null;
     /**
      * The lookups that failed, each as the error and its causes.
@@ -1028,6 +1116,14 @@ export type SearchHit = {
 export type Series = {
     number?: string | null;
     title: string;
+};
+
+/**
+ * An entry that apply closed as a duplicate of an archived item, leaving its file in place.
+ */
+export type Skipped = {
+    duplicate_of: ItemId;
+    entry: IntakeId;
 };
 
 /**
@@ -1886,7 +1982,10 @@ export type GetIntakeEntryResponses = {
 export type GetIntakeEntryResponse = GetIntakeEntryResponses[keyof GetIntakeEntryResponses];
 
 export type ApplyIntakeEntryData = {
-    body?: never;
+    /**
+     * The choice for a duplicate; without a body, a duplicate is skipped
+     */
+    body: ApplyChoice;
     path: {
         /**
          * The entry's id
@@ -1900,7 +1999,7 @@ export type ApplyIntakeEntryData = {
 export type ApplyIntakeEntryErrors = {
     404: ErrorBody;
     /**
-     * The entry is not identified or reviewed, or the file name is taken
+     * The entry is not identified or reviewed, a check blocks it, or the file name is taken
      */
     409: ErrorBody;
     /**
@@ -1912,7 +2011,7 @@ export type ApplyIntakeEntryErrors = {
 export type ApplyIntakeEntryError = ApplyIntakeEntryErrors[keyof ApplyIntakeEntryErrors];
 
 export type ApplyIntakeEntryResponses = {
-    200: Applied;
+    200: ApplyOutcome;
 };
 
 export type ApplyIntakeEntryResponse = ApplyIntakeEntryResponses[keyof ApplyIntakeEntryResponses];
@@ -2032,6 +2131,38 @@ export type RejectIntakeEntryResponses = {
 
 export type RejectIntakeEntryResponse = RejectIntakeEntryResponses[keyof RejectIntakeEntryResponses];
 
+export type TrashIntakeEntryData = {
+    body?: never;
+    path: {
+        /**
+         * The entry's id
+         */
+        id: number;
+    };
+    query?: never;
+    url: '/api/intake/{id}/trash';
+};
+
+export type TrashIntakeEntryErrors = {
+    404: ErrorBody;
+    /**
+     * The entry is applied or rejected, or no check found anything in it
+     */
+    409: ErrorBody;
+    /**
+     * A file was not moved to the Trash
+     */
+    500: ErrorBody;
+};
+
+export type TrashIntakeEntryError = TrashIntakeEntryErrors[keyof TrashIntakeEntryErrors];
+
+export type TrashIntakeEntryResponses = {
+    200: IntakeEntryView;
+};
+
+export type TrashIntakeEntryResponse = TrashIntakeEntryResponses[keyof TrashIntakeEntryResponses];
+
 export type LookUpIsbnData = {
     body?: never;
     path: {
@@ -2130,6 +2261,10 @@ export type DeleteItemData = {
 
 export type DeleteItemErrors = {
     404: ErrorBody;
+    /**
+     * The catalogue no longer has the item, and its file was not moved to the Trash
+     */
+    500: ErrorBody;
 };
 
 export type DeleteItemError = DeleteItemErrors[keyof DeleteItemErrors];
@@ -2733,9 +2868,9 @@ export type DeleteWorkData = {
 export type DeleteWorkErrors = {
     404: ErrorBody;
     /**
-     * The work has editions or another work relates to it
+     * The catalogue no longer has the work, and a file was not moved to the Trash
      */
-    409: ErrorBody;
+    500: ErrorBody;
 };
 
 export type DeleteWorkError = DeleteWorkErrors[keyof DeleteWorkErrors];

@@ -23,7 +23,31 @@ function fake(page: WorkPage = workPage()): FakeApi {
     .on('POST', '/api/loans/:id/return', () => json({}))
     .on('GET', '/api/works/:id/revision', () => json(revision()))
     .on('PUT', '/api/works/:id/revision', () => json(page))
+    .on('DELETE', '/api/works/:id', () => new Response(null, { status: 204 }))
+    .on('DELETE', '/api/items/:item', () => new Response(null, { status: 204 }))
+    .on('GET', '/api/library/works', () => json({ total: 0, entries: [] }))
+    .on('GET', '/api/library/tree/:axis', () => json({ nodes: [] }))
+    .on('GET', '/api/locations', () => json([]))
     .install()
+}
+
+/** The open confirmation dialog, which the document holds outside the app. */
+function dialog(): HTMLElement {
+  const found = document.querySelector<HTMLElement>('[data-test="delete-dialog"]')
+  if (!found) {
+    throw new Error('no open dialog')
+  }
+  return found
+}
+
+function dialogButton(text: string): HTMLElement {
+  const found = [...dialog().querySelectorAll<HTMLElement>('button')].find(
+    candidate => candidate.textContent.trim() === text,
+  )
+  if (!found) {
+    throw new Error(`no dialog button ${text}`)
+  }
+  return found
 }
 
 function lentPage(): WorkPage {
@@ -225,6 +249,85 @@ describe('WorkPageView', () => {
       sent: api.bodies('PUT', '/api/works/1/revision'),
       editing: wrapper.find('#work-title').exists(),
     }).toEqual({ problems: true, sent: [], editing: false })
+  })
+
+  it('deletes the work after a confirmation that lists its files, and returns to the library', async () => {
+    const api = fake()
+    const { wrapper, router } = await mountManager('/works/1')
+    await button(wrapper, 'Delete work').trigger('click')
+    await settle()
+    const listed = [...dialog().querySelectorAll('[data-test="trash-files"] li')].map(
+      item => item.textContent,
+    )
+    dialogButton('Delete').click()
+    await settle()
+    expect({
+      listed,
+      deleted: api.received
+        .filter(request => request.method === 'DELETE')
+        .map(request => request.path),
+      path: router.currentRoute.value.path,
+    }).toEqual({
+      listed: ['Spengler, Oswald - The Decline of the West (1926) [b7q2].epub'],
+      deleted: ['/api/works/1'],
+      path: '/library',
+    })
+  })
+
+  it('keeps the work when the confirmation is cancelled', async () => {
+    const api = fake()
+    const { wrapper, router } = await mountManager('/works/1')
+    await button(wrapper, 'Delete work').trigger('click')
+    await settle()
+    dialogButton('Cancel').click()
+    await settle()
+    expect([
+      api.received.some(request => request.method === 'DELETE'),
+      router.currentRoute.value.path,
+    ]).toEqual([false, '/works/1'])
+  })
+
+  it('deletes one item after a confirmation that lists its file, or no file for a copy', async () => {
+    const api = fake()
+    const { wrapper } = await mountManager('/works/1')
+    const texts: string[] = []
+    for (const index of [0, 1]) {
+      await wrapper
+        .findAll('[data-test="item"]')
+        [index]?.findAll('button')
+        .find(candidate => candidate.text().startsWith('Delete'))
+        ?.trigger('click')
+      await settle()
+      texts.push(dialog().textContent)
+      dialogButton('Delete').click()
+      await settle()
+    }
+    expect({
+      file: texts[0]?.includes('This file moves to the Trash:'),
+      copy: texts[1]?.includes('No file moves to the Trash.'),
+      deleted: api.received
+        .filter(request => request.method === 'DELETE')
+        .map(request => request.path),
+    }).toEqual({
+      file: true,
+      copy: true,
+      deleted: ['/api/items/b7q2', '/api/items/k3m9'],
+    })
+  })
+
+  it('reports a work that is not deleted', async () => {
+    fake().on('DELETE', '/api/works/:id', () =>
+      failure(500, 'moving a file to the Trash'),
+    )
+    const { wrapper, router } = await mountManager('/works/1')
+    await button(wrapper, 'Delete work').trigger('click')
+    await settle()
+    dialogButton('Delete').click()
+    await settle()
+    expect([
+      wrapper.get('.work [role="alert"]').text(),
+      router.currentRoute.value.path,
+    ]).toEqual(['The work was not deleted: moving a file to the Trash', '/works/1'])
   })
 
   it('reports a work that does not load', async () => {

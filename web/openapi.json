@@ -1178,7 +1178,7 @@
         "tags": [
           "intake"
         ],
-        "summary": "Files the entry's draft in the catalogue and, for an inbox file, in the archive.",
+        "summary": "Files the entry's draft in the catalogue and, for an inbox file, in the archive, once its\nchecks pass. An inbox file identical to an archived file is closed as its duplicate; for one\nof the same edition, part, and format as an archived file, the choice skips it (the default),\nreplaces the archived file, or keeps both.",
         "operationId": "applyIntakeEntry",
         "parameters": [
           {
@@ -1192,12 +1192,23 @@
             }
           }
         ],
+        "requestBody": {
+          "description": "The choice for a duplicate; without a body, a duplicate is skipped",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyChoice"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Applied"
+                  "$ref": "#/components/schemas/ApplyOutcome"
                 }
               }
             }
@@ -1212,7 +1223,7 @@
             }
           },
           "409": {
-            "description": "The entry is not identified or reviewed, or the file name is taken",
+            "description": "The entry is not identified or reviewed, a check blocks it, or the file name is taken",
             "content": {
               "application/json": {
                 "schema": {
@@ -1438,6 +1449,67 @@
           },
           "409": {
             "description": "The entry is applied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/intake/{id}/trash": {
+      "post": {
+        "tags": [
+          "intake"
+        ],
+        "summary": "Moves the files of an open entry in which a check found something to the Trash, the inbox\nfile or the capture's photos, and rejects the entry.",
+        "operationId": "trashIntakeEntry",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The entry's id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntakeEntryView"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The entry is applied or rejected, or no check found anything in it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "A file was not moved to the Trash",
             "content": {
               "application/json": {
                 "schema": {
@@ -1701,7 +1773,7 @@
         "tags": [
           "catalogue"
         ],
-        "summary": "Deletes an item with its file record, location, and loans; the archive file stays.",
+        "summary": "Deletes a file item or a physical copy with its file record, location, and loans, then moves\nits archive file to the desktop Trash; the edition and the work stay.",
         "operationId": "deleteItem",
         "parameters": [
           {
@@ -1717,6 +1789,16 @@
         "responses": {
           "204": {},
           "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The catalogue no longer has the item, and its file was not moved to the Trash",
             "content": {
               "application/json": {
                 "schema": {
@@ -2837,7 +2919,7 @@
         "tags": [
           "catalogue"
         ],
-        "summary": "Deletes a work that has no editions and that no other work relates to.",
+        "summary": "Deletes the work with its editions, items, files, contributions, subjects, loans, and\nreading status in one transaction, then moves its items' files to the desktop Trash. Other\nworks' relations to it go too; agents stay. A failure before the commit leaves the catalogue\nand the files unchanged.",
         "operationId": "deleteWork",
         "parameters": [
           {
@@ -2862,8 +2944,8 @@
               }
             }
           },
-          "409": {
-            "description": "The work has editions or another work relates to it",
+          "500": {
+            "description": "The catalogue no longer has the work, and a file was not moved to the Trash",
             "content": {
               "application/json": {
                 "schema": {
@@ -3193,6 +3275,13 @@
           "item": {
             "$ref": "#/components/schemas/ItemId"
           },
+          "replaced": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The archive file that the new file replaced, which is in the Trash."
+          },
           "source_removed": {
             "type": "boolean",
             "description": "Whether the source file was removed after the catalogue recorded its copy."
@@ -3222,6 +3311,62 @@
           "item",
           "physical"
         ]
+      },
+      "ApplyChoice": {
+        "type": "object",
+        "description": "What apply does with an inbox file that duplicates an archived file of its edition.",
+        "properties": {
+          "duplicate": {
+            "$ref": "#/components/schemas/DuplicateChoice"
+          }
+        }
+      },
+      "ApplyOutcome": {
+        "oneOf": [
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Applied"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "outcome"
+                ],
+                "properties": {
+                  "outcome": {
+                    "type": "string",
+                    "enum": [
+                      "applied"
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Skipped"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "outcome"
+                ],
+                "properties": {
+                  "outcome": {
+                    "type": "string",
+                    "enum": [
+                      "skipped"
+                    ]
+                  }
+                }
+              }
+            ]
+          }
+        ],
+        "description": "What an apply did."
       },
       "AssignmentSource": {
         "type": "string",
@@ -3437,6 +3582,17 @@
           }
         }
       },
+      "CheckOutcome": {
+        "type": "string",
+        "description": "How a check ended over an entry's files.",
+        "enum": [
+          "clean",
+          "found",
+          "error",
+          "skipped",
+          "unchecked"
+        ]
+      },
       "Classification": {
         "type": "object",
         "description": "A classification value that a source assigned, which the genre rules read.",
@@ -3576,6 +3732,48 @@
             "$ref": "#/components/schemas/WorkDraft"
           }
         }
+      },
+      "Duplicate": {
+        "type": "object",
+        "description": "An archived file item that an inbox file duplicates.",
+        "required": [
+          "item",
+          "file",
+          "format",
+          "byte_size",
+          "identical"
+        ],
+        "properties": {
+          "byte_size": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "file": {
+            "type": "string",
+            "description": "The file's name in the archive root."
+          },
+          "format": {
+            "type": "string",
+            "description": "The format name, such as `epub`."
+          },
+          "identical": {
+            "type": "boolean",
+            "description": "Whether the inbox file has the archived file's SHA-256, or that of the inbox file it was\nmade from; an identical file is never filed."
+          },
+          "item": {
+            "$ref": "#/components/schemas/ItemId"
+          }
+        }
+      },
+      "DuplicateChoice": {
+        "type": "string",
+        "description": "What apply does with an inbox file of the same edition, part, and format as an archived file.",
+        "enum": [
+          "skip",
+          "replace",
+          "keep_both"
+        ]
       },
       "Edition": {
         "type": "object",
@@ -3900,6 +4098,44 @@
         ],
         "description": "A stored edition with its volumes or issues."
       },
+      "EntryCheck": {
+        "type": "object",
+        "description": "The result of one check over an entry's files.",
+        "required": [
+          "name",
+          "outcome"
+        ],
+        "properties": {
+          "detail": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What the check found, such as a malware signature, or the error of its run."
+          },
+          "file": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The file that the finding or the error concerns: the inbox file's path, or the stored\npath of a capture photo."
+          },
+          "name": {
+            "type": "string",
+            "description": "The check's name, such as `malware`."
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/CheckOutcome"
+          },
+          "warning": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A condition that does not block, such as old malware signatures."
+          }
+        }
+      },
       "EntrySource": {
         "type": "string",
         "description": "Where an intake entry came from.",
@@ -4172,6 +4408,7 @@
           "source",
           "photos",
           "status",
+          "checks",
           "applied_automatically",
           "created_at",
           "updated_at"
@@ -4192,6 +4429,13 @@
               }
             ]
           },
+          "blocked": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why a check keeps the entry from being filed."
+          },
           "capture": {
             "oneOf": [
               {
@@ -4202,6 +4446,13 @@
                 "type": "null"
               }
             ]
+          },
+          "checks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EntryCheck"
+            },
+            "description": "The result of each check over the entry's files; an entry without files has none."
           },
           "created_at": {
             "type": "string",
@@ -5271,9 +5522,26 @@
             },
             "description": "The candidates that the sources returned, the highest score first."
           },
+          "copies": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The physical copies of the draft's edition that the catalogue holds.",
+            "minimum": 0
+          },
           "draft": {
             "$ref": "#/components/schemas/Draft",
             "description": "The entry that apply files: the top candidate, or the file's embedded metadata when no\nsource returned one, as edited."
+          },
+          "duplicate": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Duplicate",
+                "description": "The archived file item that the inbox file duplicates: an identical file, or a file of\nthe same edition, part, and format."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "file": {
             "oneOf": [
@@ -5506,6 +5774,22 @@
           },
           "title": {
             "type": "string"
+          }
+        }
+      },
+      "Skipped": {
+        "type": "object",
+        "description": "An entry that apply closed as a duplicate of an archived item, leaving its file in place.",
+        "required": [
+          "entry",
+          "duplicate_of"
+        ],
+        "properties": {
+          "duplicate_of": {
+            "$ref": "#/components/schemas/ItemId"
+          },
+          "entry": {
+            "$ref": "#/components/schemas/IntakeId"
           }
         }
       },

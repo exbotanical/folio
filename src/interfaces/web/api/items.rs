@@ -16,7 +16,7 @@ use crate::core::model::location::LocationId;
 use crate::desktop::Launcher;
 use crate::interfaces::web::AppState;
 use crate::interfaces::web::error::{ApiError, ErrorBody};
-use crate::interfaces::web::files::file_path;
+use crate::interfaces::web::files::{file_path, trash};
 use crate::store::{self, items};
 
 /// A stored item with its file, its location, and its loans.
@@ -168,7 +168,8 @@ pub async fn update(
     Ok(Json(view(&mut conn, &id).await?))
 }
 
-/// Deletes an item with its file record, location, and loans; the archive file stays.
+/// Deletes a file item or a physical copy with its file record, location, and loans, then moves
+/// its archive file to the desktop Trash; the edition and the work stay.
 #[utoipa::path(
     delete,
     operation_id = "deleteItem",
@@ -178,6 +179,7 @@ pub async fn update(
     responses(
         (status = NO_CONTENT),
         (status = NOT_FOUND, body = ErrorBody),
+        (status = INTERNAL_SERVER_ERROR, body = ErrorBody, description = "The catalogue no longer has the item, and its file was not moved to the Trash"),
     )
 )]
 pub async fn delete(
@@ -185,7 +187,8 @@ pub async fn delete(
     Path(id): Path<ItemId>,
 ) -> Result<StatusCode, ApiError> {
     let mut conn = store::acquire(&state.intake.pool).await?;
-    items::delete(&mut conn, &id).await?;
+    let file = items::delete(&mut conn, &id).await?;
+    trash(&state, file.as_slice()).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

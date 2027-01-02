@@ -83,6 +83,7 @@ file that `--config PATH` names. Each path is absolute or starts with `~/`.
 | `[archive]` | `root`, the flat folder of the archive's files (`$XDG_DATA_HOME/folio/books`); `database` (`<root>/catalog.db`); `covers`, the folder of the Open Library cover images that folio fetches once each (`$XDG_DATA_HOME/folio/covers`) |
 | `[intake]` | `inbox`, the patterns of the folders and files that a scan reads (`["~/Downloads"]`; see [The inbox](#the-inbox)); `ignore`, the patterns of the folders and files that a scan never reads (none); `settle_seconds`, how long a file's size and modification time stay unchanged before a scan records it (`30`); `captures`, the folder of capture photos (`$XDG_DATA_HOME/folio/captures`); `apply_threshold`, the score from 0 to 1 at which the top candidate of an inbox file is filed without review (`0.7`); `watch`, whether `folio serve` scans the inbox patterns every 60 seconds and identifies their new files, as a scan from the manager app then does too (`true`); `auto_apply`, whether an identification files an inbox file whose top candidate reaches `apply_threshold` and whose draft can be filed as it is (`true`) |
 | `[server]` | `ui`, the listener of the manager app, the API, OPDS, and KOReader sync (`127.0.0.1:8350`); `capture`, the listener of the phone capture app (`127.0.0.1:8351`); `hosts`, the further names that a request's `Host` may carry, such as the name or address that a reverse proxy serves folio under and passes on as the `Host` (none) |
+| `[checks.malware]` | `enabled`, whether every inbox file and capture photo is scanned with ClamAV before it is identified (`true`; see [Checks](#checks)); `signature_max_age_days`, the age of the signatures above which the check and `folio doctor` warn (`3`); `parallel_scans`, the clamdscan processes that scan at once, at most clamd's `MaxThreads` (`8`) |
 | `[sources]` | `user_agent_contact`, the email address that Open Library and Wikidata ask automated clients for (none); `openlibrary.enabled`, `loc.enabled`, `locnames.enabled`, `wikidata.enabled` (`true`) |
 | `[naming]` | `title_case`, Chicago title case for English titles in file names (`true`); `item_id`, the item ID at the end of each file name (`true`) |
 | `[[fields]]` | User fields, each with `name`, `applies_to` (`work`, `edition`, `item`, or `physical`), `type` (`text`, `integer`, `decimal`, `money`, `boolean`, `date`, or `enum` with `values`), and optional `label` and `enabled`; the defaults are the copy fields of a physical book, such as condition, binding, and price |
@@ -98,8 +99,10 @@ works again without any lookup.
 ```text
 folio init            Writes the default configuration unless it exists, and creates the
                       archive root and the database
-folio doctor          Checks the configuration, the archive root, the database, and that
-                      the archive's files match their records
+folio doctor          Checks the configuration, the archive root, the database, that the
+                      archive's files match their records, and, with the malware check
+                      enabled, ClamAV's version, whether clamd answers, and the age of
+                      the signatures
 folio import PATH...  Records files as an inbox, identifies each new one, and prints its
                       proposal; --apply files each proposal that scores at or above
                       intake.apply_threshold
@@ -151,6 +154,12 @@ dates are set per work. KOReader's latest position shows
 beside a file that a sync account has read. Edit turns the page into the review screen's
 editor, and Save files the changes through the same checks as an apply.
 
+Delete work removes the work from the catalogue with its editions, items, loans, subjects, and
+reading status, and Delete on an item removes that one file or physical copy, such as the EPUB
+of an edition whose PDF stays; the contributors stay in either case. A confirmation first lists
+the files that the delete moves to the desktop Trash, where they can be restored; the
+catalogue changes in one transaction, and the files move only after it commits.
+
 Selecting rows opens the bulk edit panel, which sets or clears the form, the shelf location of
 the physical copies, and user fields, and adds or removes subjects. Preview lists each value
 that the change sets, with its value before, and Apply sets them. Undo restores the values that
@@ -192,13 +201,48 @@ folder below them, without these patterns and without the wait.
 
 ## Intake
 
-An entry's draft starts from its top candidate. An inbox file whose top candidate reaches
-`intake.apply_threshold` is filed without review while `intake.auto_apply` is on, and the
+An entry's draft starts from its top candidate. An inbox file whose checks pass, that
+duplicates no archived file, and whose top candidate reaches `intake.apply_threshold` is filed
+without review while `intake.auto_apply` is on, and the
 intake queue lists it as applied automatically, with a link to its work's editor. Another
 entry waits in the queue for review, where Use candidate puts a candidate's values in the
 draft, marks that candidate, and marks each value it changed until that value is edited. An
 entry without a proposal, such as one whose lookups failed, is entered by hand from its
 review page.
+
+### Duplicates
+
+An inbox file identical to an archived file, by the SHA-256 of the archived file or of the
+inbox file it was filed from, is marked a duplicate of that item and rejected; folio never files
+it, and the inbox file stays where it is. An inbox file of the same edition, volume, and format
+as an archived file waits in review, which shows the archived item's name, format, and size
+and applies it by one of three choices:
+
+- Skip, the default, closes the entry as a duplicate and leaves the inbox file where it is.
+- Replace files the new file as the archived item's file, with the item's record, shelf, and
+  loans, and moves the old file to the Trash once the new one is filed.
+- Keep both files the new file as another item of the edition.
+
+Automatic intake never applies a duplicate. A further physical copy of an edition is never a
+duplicate; the review counts the copies that the catalogue holds.
+
+## Checks
+
+Before folio identifies an inbox file or a capture, it scans the file and each photo for malware
+with ClamAV, through clamd with `clamdscan --fdpass` when clamd answers and with `clamscan`
+otherwise. folio keeps each result under the SHA-256 of the scanned content and never scans that
+content again. A file in which ClamAV finds a signature is blocked: its entry shows the
+signature, it is never applied, by hand or automatically, and it stays where it is until Move
+to Trash moves it, or the capture's photos, to the Trash. A scan that fails, such as one without
+`clamscan` installed, also blocks applying, and the entry shows the error until a later scan
+succeeds; each identification and apply scans again. Signatures older than
+`checks.malware.signature_max_age_days` produce a warning on the entry and in `folio doctor`,
+and block nothing. With `checks.malware.enabled` off, nothing is scanned and the queue marks the
+check skipped.
+
+With the check enabled, ClamAV is a runtime requirement: the `clamav` package provides
+`clamscan` and `freshclam`, which downloads the signatures (`sudo freshclam`, or its service),
+and clamd, ClamAV's optional daemon, keeps the signatures loaded between scans.
 
 ## Appearance
 

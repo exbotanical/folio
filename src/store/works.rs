@@ -321,22 +321,41 @@ pub async fn find_by_title<'c>(
     .await?)
 }
 
-/// Deletes a work that has no editions and that no other work relates to.
+/// Deletes the work with its editions, their items, files, locations, and loans, and its titles,
+/// contributions, relations, subjects, and reading status, in one transaction; other works'
+/// relations to it go too. Agents stay, whether or not another work names them. Returns the
+/// paths of the deleted items' files relative to the archive root, in order; the files
+/// themselves are left alone.
 ///
 /// # Errors
 ///
-/// Returns [`Error::NotFound`] when no work has the id, [`Error::BrokenReference`] when the work
-/// has editions or another work relates to it, and [`Error::Database`] when a query fails.
-pub async fn delete(conn: &mut SqliteConnection, id: WorkId) -> Result<(), Error> {
+/// Returns [`Error::NotFound`] when no work has the id, and [`Error::Database`] when a query fails.
+pub async fn delete(conn: &mut SqliteConnection, id: WorkId) -> Result<Vec<String>, Error> {
+    let mut tx = conn.begin().await?;
+    let paths = sqlx::query_scalar(
+        "SELECT item_files.path FROM item_files JOIN items ON items.id = item_files.item_id \
+         JOIN editions ON editions.id = items.edition_id WHERE editions.work_id = ? \
+         ORDER BY item_files.path",
+    )
+    .bind(id)
+    .fetch_all(&mut *tx)
+    .await?;
+    for statement in [
+        "DELETE FROM work_relations WHERE target_work_id = ?",
+        "DELETE FROM items WHERE edition_id IN (SELECT id FROM editions WHERE work_id = ?)",
+        "DELETE FROM editions WHERE work_id = ?",
+    ] {
+        sqlx::query(statement).bind(id).execute(&mut *tx).await?;
+    }
     let deleted = sqlx::query("DELETE FROM works WHERE id = ?")
         .bind(id)
-        .execute(&mut *conn)
-        .await
-        .map_err(Error::constraint(ENTITY))?;
+        .execute(&mut *tx)
+        .await?;
     if deleted.rows_affected() == 0 {
         return Err(Error::not_found(ENTITY, &id.0));
     }
-    Ok(())
+    tx.commit().await?;
+    Ok(paths)
 }
 
 fn form_columns(form: Option<&Form>) -> (Option<&str>, Option<AssignmentSource>) {
@@ -468,19 +487,94 @@ mod tests {
         assert_eq!(get(&mut conn, id).await.unwrap().as_ref(), Some(&work));
         assert_eq!(ids(&mut *conn).await.unwrap(), [id, abridgement]);
 
-        assert!(matches!(
-            delete(&mut conn, abridgement).await,
-            Err(Error::BrokenReference { .. })
-        ));
-        assert!(matches!(
-            delete(&mut conn, id).await,
-            Err(Error::BrokenReference { .. })
-        ));
+        assert_eq!(
+            delete(&mut conn, abridgement).await.unwrap(),
+            Vec::<String>::new()
+        );
         work.relations.clear();
-        update(&mut conn, &definitions(), id, &work).await.unwrap();
-        delete(&mut conn, abridgement).await.unwrap();
+        assert_eq!(get(&mut conn, id).await.unwrap().as_ref(), Some(&work));
         delete(&mut conn, id).await.unwrap();
         assert_eq!(ids(&mut *conn).await.unwrap(), []);
+        assert!(matches!(
+            delete(&mut conn, id).await,
+            Err(Error::NotFound { .. })
+        ));
+        assert!(agents::get(&mut conn, author).await.unwrap().is_some());
+    }
+
+    #[tokio::test]
+    async fn delete_removes_the_editions_items_and_loans_and_returns_the_file_paths() {
+        use crate::core::model::edition::Edition;
+        use crate::core::model::item::{Item, ItemFile, ItemKind};
+        use crate::core::model::loan::Loan;
+        use crate::store::{editions, items};
+
+        let pool = memory().await;
+        let mut conn = pool.acquire().await.unwrap();
+        let definitions = FieldDefinitions::default();
+        let id = create(
+            &mut conn,
+            &definitions,
+            &Work::new("Untergang des Abendlandes", WorkType::Monograph),
+        )
+        .await
+        .unwrap();
+        let kept = create(
+            &mut conn,
+            &definitions,
+            &Work::new("Edda", WorkType::Monograph),
+        )
+        .await
+        .unwrap();
+        let mut stored = Vec::new();
+        for (work, name) in [(id, "b.pdf"), (id, "a.epub"), (kept, "edda.pdf")] {
+            let edition = editions::create(&mut conn, &definitions, &Edition::new(work, name))
+                .await
+                .unwrap();
+            let item = Item {
+                edition,
+                part: None,
+                kind: ItemKind::File,
+                fields: FieldValues::new(),
+                notes: None,
+            };
+            let item = items::create(&mut conn, &definitions, &item).await.unwrap();
+            let file = ItemFile {
+                path: name.into(),
+                format: "pdf".into(),
+                byte_size: 4,
+                sha256: name.into(),
+                partial_md5: name.into(),
+            };
+            items::set_file(&mut *conn, &item, &file).await.unwrap();
+            stored.push(item);
+        }
+        drop(conn);
+        items::lend(
+            &pool,
+            &Loan {
+                item: stored[0].clone(),
+                borrower: "Ada".into(),
+                loaned_at: time::macros::date!(2026 - 12 - 01),
+                due_at: None,
+                returned_at: None,
+            },
+        )
+        .await
+        .unwrap();
+        let mut conn = pool.acquire().await.unwrap();
+        assert_eq!(
+            delete(&mut conn, id).await.unwrap(),
+            ["a.epub".to_owned(), "b.pdf".to_owned()]
+        );
+        let remaining: Vec<String> = items::files(&mut *conn)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|(_, file)| file.path)
+            .collect();
+        assert_eq!(remaining, ["edda.pdf"]);
+        assert_eq!(ids(&mut *conn).await.unwrap(), [kept]);
     }
 
     #[tokio::test]

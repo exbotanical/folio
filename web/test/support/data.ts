@@ -147,6 +147,10 @@ export function entry(overrides: Partial<IntakeEntryView> = {}): IntakeEntryView
       draft: draft(),
       lookup_errors: [],
     },
+    checks: [
+      { name: 'malware', outcome: 'clean', detail: null, file: null, warning: null },
+    ],
+    blocked: null,
     error: null,
     applied_work: null,
     applied_automatically: false,

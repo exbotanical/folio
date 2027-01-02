@@ -12,14 +12,16 @@ use folio::formats::digest::sha256;
 use folio::formats::epub::Epub;
 use folio::formats::{Format, WriteBlock};
 use folio::intake::IntakeError;
-use folio::intake::apply::apply;
+use folio::intake::apply::DuplicateChoice;
 use folio::intake::proposal::{ContributorDraft, Draft, EditionDraft, ItemDraft, WorkDraft};
 use folio::intake::review::{edit, identify};
 use folio::intake::scan::{scan, scan_inbox};
 use folio::store;
 use serde_json::json;
 
-use crate::support::{Archive, DECLINE_OPF, ISBN, encrypt_pdf, sign_pdf, write_epub, write_pdf};
+use crate::support::{
+    Archive, DECLINE_OPF, ISBN, applied, encrypt_pdf, sign_pdf, write_epub, write_pdf,
+};
 
 const SPENGLER: &str = "Spengler, Oswald, 1880-1936";
 const SPENGLER_URI: &str = "http://id.loc.gov/authorities/names/n50021162";
@@ -95,7 +97,8 @@ async fn scanned(archive: &Archive) -> IntakeId {
 }
 
 /// Writes a book file named `name`, whose content differs by name, as the only file in the
-/// inbox, records it, gives it `draft`, and applies it.
+/// inbox, records it, gives it `draft`, and applies it, keeping an archived file of the same
+/// edition and format beside it.
 async fn file(archive: &Archive, name: &str, draft: Draft) -> folio::intake::apply::Applied {
     let path = archive.inbox().join(name);
     match Path::new(name).extension().and_then(|e| e.to_str()) {
@@ -104,7 +107,9 @@ async fn file(archive: &Archive, name: &str, draft: Draft) -> folio::intake::app
     }
     let id = scanned(archive).await;
     edit(&archive.intake, id, draft).await.unwrap();
-    apply(&archive.intake, id).await.unwrap()
+    applied(archive, id, DuplicateChoice::KeepBoth)
+        .await
+        .unwrap()
 }
 
 async fn work_ids(archive: &Archive) -> Vec<i64> {
@@ -148,7 +153,7 @@ async fn a_new_work_is_identified_filed_with_its_metadata_and_sorted() {
         .retain(|contributor| contributor.role.is_some());
     edit(&archive.intake, id, draft).await.unwrap();
 
-    let applied = apply(&archive.intake, id).await.unwrap();
+    let applied = applied(&archive, id, DuplicateChoice::Skip).await.unwrap();
     let name = applied.file.clone().unwrap();
     let target = archive.root().join(&name);
     let written = Epub.read(&target).unwrap();
@@ -301,7 +306,7 @@ async fn a_signed_or_encrypted_pdf_is_filed_with_its_bytes_unchanged_and_the_rea
 
         let identified = identify(&archive.intake, id).await.unwrap();
         let proposal = identified.entry.proposal.unwrap();
-        let applied = apply(&archive.intake, id).await.unwrap();
+        let applied = applied(&archive, id, DuplicateChoice::Skip).await.unwrap();
         let target = archive.root().join(applied.file.unwrap());
         assert_eq!(
             (
@@ -342,7 +347,7 @@ async fn a_failure_mid_apply_leaves_the_source_and_the_catalogue_unchanged() {
     ];
     for (draft, expected) in cases {
         edit(&archive.intake, id, draft).await.unwrap();
-        let kind = match apply(&archive.intake, id).await {
+        let kind = match applied(&archive, id, DuplicateChoice::Skip).await {
             Err(IntakeError::Exists { .. }) => "exists",
             Err(IntakeError::Store(_)) => "store",
             Err(IntakeError::InvalidDraft { .. }) => "invalid",

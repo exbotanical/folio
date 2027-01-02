@@ -2,7 +2,7 @@
 
 import { type Client, type ClientMeta, formDataBodySerializer, type Options as Options2, type RequestResult, type TDataShape } from './client';
 import { client } from './client.gen';
-import type { AddEditionPartData, AddEditionPartErrors, AddEditionPartResponses, AddPhysicalEntryData, AddPhysicalEntryErrors, AddPhysicalEntryResponses, ApplyBulkChangeData, ApplyBulkChangeErrors, ApplyBulkChangeResponses, ApplyIntakeEntryData, ApplyIntakeEntryErrors, ApplyIntakeEntryResponses, CreateAgentData, CreateAgentErrors, CreateAgentResponses, CreateCaptureData, CreateCaptureErrors, CreateCaptureResponses, CreateEditionData, CreateEditionErrors, CreateEditionResponses, CreateItemData, CreateItemErrors, CreateItemResponses, CreateLocationData, CreateLocationErrors, CreateLocationResponses, CreateWorkData, CreateWorkErrors, CreateWorkResponses, DeleteAgentData, DeleteAgentErrors, DeleteAgentResponses, DeleteEditionData, DeleteEditionErrors, DeleteEditionResponses, DeleteItemData, DeleteItemErrors, DeleteItemResponses, DeleteLocationData, DeleteLocationErrors, DeleteLocationResponses, DeleteWorkData, DeleteWorkErrors, DeleteWorkResponses, GetAgentData, GetAgentErrors, GetAgentResponses, GetEditionCoverData, GetEditionCoverErrors, GetEditionCoverResponses, GetEditionData, GetEditionErrors, GetEditionResponses, GetFormSettingsData, GetFormSettingsResponses, GetGenreSettingsData, GetGenreSettingsResponses, GetIntakeEntryData, GetIntakeEntryErrors, GetIntakeEntryResponses, GetIntakePhotoData, GetIntakePhotoErrors, GetIntakePhotoResponses, GetItemData, GetItemErrors, GetItemResponses, GetKeptCoverData, GetKeptCoverErrors, GetKeptCoverResponses, GetLastBulkChangeData, GetLastBulkChangeErrors, GetLastBulkChangeResponses, GetLibraryTreeData, GetLibraryTreeResponses, GetLocationData, GetLocationErrors, GetLocationResponses, GetWorkData, GetWorkErrors, GetWorkPageData, GetWorkPageErrors, GetWorkPageResponses, GetWorkResponses, GetWorkRevisionData, GetWorkRevisionErrors, GetWorkRevisionResponses, IdentifyIntakeEntryData, IdentifyIntakeEntryErrors, IdentifyIntakeEntryResponses, LendItemData, LendItemErrors, LendItemResponses, LinkAgentsData, LinkAgentsErrors, LinkAgentsResponses, ListAgentsData, ListAgentsResponses, ListCopyFieldsData, ListCopyFieldsResponses, ListEditionsData, ListEditionsResponses, ListFieldSettingsData, ListFieldSettingsResponses, ListIntakeEntriesData, ListIntakeEntriesResponses, ListItemProgressData, ListItemProgressErrors, ListItemProgressResponses, ListItemsData, ListItemsResponses, ListLibraryWorksData, ListLibraryWorksErrors, ListLibraryWorksResponses, ListLocationsData, ListLocationsResponses, ListOwnedData, ListOwnedResponses, ListWorksData, ListWorksResponses, LookUpIsbnData, LookUpIsbnErrors, LookUpIsbnResponses, OpenItemData, OpenItemErrors, OpenItemResponses, PreviewBulkChangeData, PreviewBulkChangeErrors, PreviewBulkChangeResponses, RejectIntakeEntryData, RejectIntakeEntryErrors, RejectIntakeEntryResponses, RemoveEditionPartData, RemoveEditionPartErrors, RemoveEditionPartResponses, ReturnLoanData, ReturnLoanErrors, ReturnLoanResponses, ReviseWorkData, ReviseWorkErrors, ReviseWorkResponses, ScanInboxData, ScanInboxResponses, SearchWorksData, SearchWorksResponses, SetWorkSubjectsData, SetWorkSubjectsErrors, SetWorkSubjectsResponses, UndoBulkChangeData, UndoBulkChangeErrors, UndoBulkChangeResponses, UnlinkAgentsData, UnlinkAgentsErrors, UnlinkAgentsResponses, UpdateAgentData, UpdateAgentErrors, UpdateAgentResponses, UpdateEditionData, UpdateEditionErrors, UpdateEditionResponses, UpdateIntakeDraftData, UpdateIntakeDraftErrors, UpdateIntakeDraftResponses, UpdateItemData, UpdateItemErrors, UpdateItemResponses, UpdateLocationData, UpdateLocationErrors, UpdateLocationResponses, UpdateWorkData, UpdateWorkErrors, UpdateWorkResponses } from './types.gen';
+import type { AddEditionPartData, AddEditionPartErrors, AddEditionPartResponses, AddPhysicalEntryData, AddPhysicalEntryErrors, AddPhysicalEntryResponses, ApplyBulkChangeData, ApplyBulkChangeErrors, ApplyBulkChangeResponses, ApplyIntakeEntryData, ApplyIntakeEntryErrors, ApplyIntakeEntryResponses, CreateAgentData, CreateAgentErrors, CreateAgentResponses, CreateCaptureData, CreateCaptureErrors, CreateCaptureResponses, CreateEditionData, CreateEditionErrors, CreateEditionResponses, CreateItemData, CreateItemErrors, CreateItemResponses, CreateLocationData, CreateLocationErrors, CreateLocationResponses, CreateWorkData, CreateWorkErrors, CreateWorkResponses, DeleteAgentData, DeleteAgentErrors, DeleteAgentResponses, DeleteEditionData, DeleteEditionErrors, DeleteEditionResponses, DeleteItemData, DeleteItemErrors, DeleteItemResponses, DeleteLocationData, DeleteLocationErrors, DeleteLocationResponses, DeleteWorkData, DeleteWorkErrors, DeleteWorkResponses, GetAgentData, GetAgentErrors, GetAgentResponses, GetEditionCoverData, GetEditionCoverErrors, GetEditionCoverResponses, GetEditionData, GetEditionErrors, GetEditionResponses, GetFormSettingsData, GetFormSettingsResponses, GetGenreSettingsData, GetGenreSettingsResponses, GetIntakeEntryData, GetIntakeEntryErrors, GetIntakeEntryResponses, GetIntakePhotoData, GetIntakePhotoErrors, GetIntakePhotoResponses, GetItemData, GetItemErrors, GetItemResponses, GetKeptCoverData, GetKeptCoverErrors, GetKeptCoverResponses, GetLastBulkChangeData, GetLastBulkChangeErrors, GetLastBulkChangeResponses, GetLibraryTreeData, GetLibraryTreeResponses, GetLocationData, GetLocationErrors, GetLocationResponses, GetWorkData, GetWorkErrors, GetWorkPageData, GetWorkPageErrors, GetWorkPageResponses, GetWorkResponses, GetWorkRevisionData, GetWorkRevisionErrors, GetWorkRevisionResponses, IdentifyIntakeEntryData, IdentifyIntakeEntryErrors, IdentifyIntakeEntryResponses, LendItemData, LendItemErrors, LendItemResponses, LinkAgentsData, LinkAgentsErrors, LinkAgentsResponses, ListAgentsData, ListAgentsResponses, ListCopyFieldsData, ListCopyFieldsResponses, ListEditionsData, ListEditionsResponses, ListFieldSettingsData, ListFieldSettingsResponses, ListIntakeEntriesData, ListIntakeEntriesResponses, ListItemProgressData, ListItemProgressErrors, ListItemProgressResponses, ListItemsData, ListItemsResponses, ListLibraryWorksData, ListLibraryWorksErrors, ListLibraryWorksResponses, ListLocationsData, ListLocationsResponses, ListOwnedData, ListOwnedResponses, ListWorksData, ListWorksResponses, LookUpIsbnData, LookUpIsbnErrors, LookUpIsbnResponses, OpenItemData, OpenItemErrors, OpenItemResponses, PreviewBulkChangeData, PreviewBulkChangeErrors, PreviewBulkChangeResponses, RejectIntakeEntryData, RejectIntakeEntryErrors, RejectIntakeEntryResponses, RemoveEditionPartData, RemoveEditionPartErrors, RemoveEditionPartResponses, ReturnLoanData, ReturnLoanErrors, ReturnLoanResponses, ReviseWorkData, ReviseWorkErrors, ReviseWorkResponses, ScanInboxData, ScanInboxResponses, SearchWorksData, SearchWorksResponses, SetWorkSubjectsData, SetWorkSubjectsErrors, SetWorkSubjectsResponses, TrashIntakeEntryData, TrashIntakeEntryErrors, TrashIntakeEntryResponses, UndoBulkChangeData, UndoBulkChangeErrors, UndoBulkChangeResponses, UnlinkAgentsData, UnlinkAgentsErrors, UnlinkAgentsResponses, UpdateAgentData, UpdateAgentErrors, UpdateAgentResponses, UpdateEditionData, UpdateEditionErrors, UpdateEditionResponses, UpdateIntakeDraftData, UpdateIntakeDraftErrors, UpdateIntakeDraftResponses, UpdateItemData, UpdateItemErrors, UpdateItemResponses, UpdateLocationData, UpdateLocationErrors, UpdateLocationResponses, UpdateWorkData, UpdateWorkErrors, UpdateWorkResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -214,9 +214,19 @@ export const scanInbox = <ThrowOnError extends boolean = false>(options?: Option
 export const getIntakeEntry = <ThrowOnError extends boolean = false>(options: Options<GetIntakeEntryData, ThrowOnError>): RequestResult<GetIntakeEntryResponses, GetIntakeEntryErrors, ThrowOnError> => (options.client ?? client).get<GetIntakeEntryResponses, GetIntakeEntryErrors, ThrowOnError>({ url: '/api/intake/{id}', ...options });
 
 /**
- * Files the entry's draft in the catalogue and, for an inbox file, in the archive.
+ * Files the entry's draft in the catalogue and, for an inbox file, in the archive, once its
+ * checks pass. An inbox file identical to an archived file is closed as its duplicate; for one
+ * of the same edition, part, and format as an archived file, the choice skips it (the default),
+ * replaces the archived file, or keeps both.
  */
-export const applyIntakeEntry = <ThrowOnError extends boolean = false>(options: Options<ApplyIntakeEntryData, ThrowOnError>): RequestResult<ApplyIntakeEntryResponses, ApplyIntakeEntryErrors, ThrowOnError> => (options.client ?? client).post<ApplyIntakeEntryResponses, ApplyIntakeEntryErrors, ThrowOnError>({ url: '/api/intake/{id}/apply', ...options });
+export const applyIntakeEntry = <ThrowOnError extends boolean = false>(options: Options<ApplyIntakeEntryData, ThrowOnError>): RequestResult<ApplyIntakeEntryResponses, ApplyIntakeEntryErrors, ThrowOnError> => (options.client ?? client).post<ApplyIntakeEntryResponses, ApplyIntakeEntryErrors, ThrowOnError>({
+    url: '/api/intake/{id}/apply',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
 
 /**
  * Replaces the draft of the entry's proposal.
@@ -248,6 +258,12 @@ export const getIntakePhoto = <ThrowOnError extends boolean = false>(options: Op
 export const rejectIntakeEntry = <ThrowOnError extends boolean = false>(options: Options<RejectIntakeEntryData, ThrowOnError>): RequestResult<RejectIntakeEntryResponses, RejectIntakeEntryErrors, ThrowOnError> => (options.client ?? client).post<RejectIntakeEntryResponses, RejectIntakeEntryErrors, ThrowOnError>({ url: '/api/intake/{id}/reject', ...options });
 
 /**
+ * Moves the files of an open entry in which a check found something to the Trash, the inbox
+ * file or the capture's photos, and rejects the entry.
+ */
+export const trashIntakeEntry = <ThrowOnError extends boolean = false>(options: Options<TrashIntakeEntryData, ThrowOnError>): RequestResult<TrashIntakeEntryResponses, TrashIntakeEntryErrors, ThrowOnError> => (options.client ?? client).post<TrashIntakeEntryResponses, TrashIntakeEntryErrors, ThrowOnError>({ url: '/api/intake/{id}/trash', ...options });
+
+/**
  * Looks an ISBN up in the sources and returns the top candidate's values, which fill the
  * capture form, and keeps its cover in the cover folder. Nothing in the catalogue changes.
  */
@@ -271,7 +287,8 @@ export const createItem = <ThrowOnError extends boolean = false>(options: Option
 });
 
 /**
- * Deletes an item with its file record, location, and loans; the archive file stays.
+ * Deletes a file item or a physical copy with its file record, location, and loans, then moves
+ * its archive file to the desktop Trash; the edition and the work stay.
  */
 export const deleteItem = <ThrowOnError extends boolean = false>(options: Options<DeleteItemData, ThrowOnError>): RequestResult<DeleteItemResponses, DeleteItemErrors, ThrowOnError> => (options.client ?? client).delete<DeleteItemResponses, DeleteItemErrors, ThrowOnError>({ url: '/api/items/{item}', ...options });
 
@@ -415,7 +432,10 @@ export const createWork = <ThrowOnError extends boolean = false>(options: Option
 });
 
 /**
- * Deletes a work that has no editions and that no other work relates to.
+ * Deletes the work with its editions, items, files, contributions, subjects, loans, and
+ * reading status in one transaction, then moves its items' files to the desktop Trash. Other
+ * works' relations to it go too; agents stay. A failure before the commit leaves the catalogue
+ * and the files unchanged.
  */
 export const deleteWork = <ThrowOnError extends boolean = false>(options: Options<DeleteWorkData, ThrowOnError>): RequestResult<DeleteWorkResponses, DeleteWorkErrors, ThrowOnError> => (options.client ?? client).delete<DeleteWorkResponses, DeleteWorkErrors, ThrowOnError>({ url: '/api/works/{id}', ...options });
 

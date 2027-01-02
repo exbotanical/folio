@@ -6,6 +6,7 @@ import { messageOf } from '../../../api/client'
 import { useIdentify } from '../../queries/intake'
 
 import { entryTitle, isOpen, originText, percent, statusLabel } from './describe'
+import EntryChecks from './EntryChecks.vue'
 import EntryNotes from './EntryNotes.vue'
 import EntryPhotos from './EntryPhotos.vue'
 
@@ -33,6 +34,12 @@ const pending = computed(() => props.entry.status === 'pending')
       <span v-if="entry.applied_automatically" class="tag" data-test="automatic">
         Applied automatically
       </span>
+      <span v-if="entry.blocked" class="tag" data-badge="blocked" data-test="blocked">
+        Blocked
+      </span>
+      <span v-if="entry.proposal?.duplicate" class="tag" data-badge="duplicate">
+        Duplicate
+      </span>
     </header>
     <p class="muted">
       {{ originText(entry) }}
@@ -41,6 +48,7 @@ const pending = computed(() => props.entry.status === 'pending')
       >
     </p>
     <EntryNotes :entry="entry" />
+    <EntryChecks :entry="entry" />
     <EntryPhotos :entry="entry" />
     <div v-if="isOpen(entry)" class="actions">
       <button

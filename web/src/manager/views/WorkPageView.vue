@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { RouterLink, useRoute } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 
 import { messageOf } from '../../api/client'
 import { roleLabel } from '../../lib/catalogue/roles'
@@ -9,16 +9,23 @@ import { fieldRows } from '../../lib/library/describe'
 import EditionEditor from '../components/review/EditionEditor.vue'
 import ItemEditor from '../components/review/ItemEditor.vue'
 import WorkEditor from '../components/review/WorkEditor.vue'
+import DeleteDialog from '../components/work/DeleteDialog.vue'
 import EditionDetails from '../components/work/EditionDetails.vue'
 import ReadingPanel from '../components/work/ReadingPanel.vue'
 import { assembleRevision, revisionForm } from '../components/work/revision'
-import { useLoadRevision, useSaveRevision, useWorkPage } from '../queries/library'
+import {
+  useDeleteWork,
+  useLoadRevision,
+  useSaveRevision,
+  useWorkPage,
+} from '../queries/library'
 import { useFieldSettings, useFormSettings, useGenreSettings } from '../queries/settings'
 
 import type { RevisionForm } from '../components/work/revision'
 
 const props = defineProps<{ id: number }>()
 const route = useRoute()
+const router = useRouter()
 
 const page = useWorkPage(() => props.id)
 const fieldSettings = useFieldSettings()
@@ -26,6 +33,7 @@ const genreSettings = useGenreSettings()
 const formSettings = useFormSettings()
 const load = useLoadRevision()
 const save = useSaveRevision()
+const remove = useDeleteWork()
 
 const form = ref<null | RevisionForm>(null)
 const attempted = ref(false)
@@ -46,7 +54,15 @@ const assembled = computed(() =>
   form.value ? assembleRevision(form.value, fieldEntries.value, formKeys.value) : null,
 )
 const problems = computed(() => assembled.value?.problems ?? [])
-const busy = computed(() => load.isLoading.value || save.isLoading.value)
+const busy = computed(
+  () => load.isLoading.value || save.isLoading.value || remove.isLoading.value,
+)
+// The archive files that deleting the work moves to the Trash.
+const files = computed(() =>
+  (work.value?.editions ?? []).flatMap(edition =>
+    edition.items.flatMap(item => (item.file ? [item.file.path] : [])),
+  ),
+)
 
 watch(
   () => props.id,
@@ -83,6 +99,16 @@ async function submit(): Promise<void> {
     .catch(() => null)
   if (saved) {
     form.value = null
+  }
+}
+
+async function deleteWork(): Promise<void> {
+  const deleted = await remove
+    .mutateAsync(props.id)
+    .then(() => true)
+    .catch(() => false)
+  if (deleted) {
+    await router.push('/library')
   }
 }
 
@@ -146,10 +172,23 @@ function cancel(): void {
     <section class="panel work" aria-labelledby="work-heading">
       <div class="heading">
         <h2 id="work-heading">Work</h2>
-        <button type="button" :disabled="busy" @click="edit">Edit</button>
+        <div class="actions">
+          <button type="button" :disabled="busy" @click="edit">Edit</button>
+          <DeleteDialog
+            trigger="Delete work"
+            :title="`Delete ${work.preferred_title}?`"
+            effect="The catalogue loses the work with its editions, items, loans, subjects, and reading status. Its contributors stay."
+            :files="files"
+            :busy="busy"
+            @confirm="deleteWork"
+          />
+        </div>
       </div>
       <p v-if="load.error.value" class="error" role="alert">
         The editor did not load: {{ messageOf(load.error.value) }}
+      </p>
+      <p v-if="remove.error.value" class="error" role="alert">
+        The work was not deleted: {{ messageOf(remove.error.value) }}
       </p>
       <dl>
         <dt>Preferred title</dt>

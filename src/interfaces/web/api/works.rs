@@ -7,12 +7,13 @@ use utoipa::ToSchema;
 
 use super::page::{ListQuery, PageView};
 use super::pages::{self, WorkPage};
-use super::rules::{check_form, check_roles, deletion};
+use super::rules::{check_form, check_roles};
 use crate::core::model::subject::WorkSubject;
 use crate::core::model::work::{Work, WorkId};
 use crate::intake::revise::{self, WorkRevision};
 use crate::interfaces::web::AppState;
 use crate::interfaces::web::error::{ApiError, ErrorBody};
+use crate::interfaces::web::files::trash;
 use crate::store::{self, subjects, works};
 
 /// A stored work.
@@ -197,7 +198,10 @@ pub async fn update(
     Ok(Json(view(&mut conn, id).await?))
 }
 
-/// Deletes a work that has no editions and that no other work relates to.
+/// Deletes the work with its editions, items, files, contributions, subjects, loans, and
+/// reading status in one transaction, then moves its items' files to the desktop Trash. Other
+/// works' relations to it go too; agents stay. A failure before the commit leaves the catalogue
+/// and the files unchanged.
 #[utoipa::path(
     delete,
     operation_id = "deleteWork",
@@ -207,7 +211,7 @@ pub async fn update(
     responses(
         (status = NO_CONTENT),
         (status = NOT_FOUND, body = ErrorBody),
-        (status = CONFLICT, body = ErrorBody, description = "The work has editions or another work relates to it"),
+        (status = INTERNAL_SERVER_ERROR, body = ErrorBody, description = "The catalogue no longer has the work, and a file was not moved to the Trash"),
     )
 )]
 pub async fn delete(
@@ -215,7 +219,8 @@ pub async fn delete(
     Path(id): Path<WorkId>,
 ) -> Result<StatusCode, ApiError> {
     let mut conn = store::acquire(&state.intake.pool).await?;
-    works::delete(&mut conn, id).await.map_err(deletion)?;
+    let files = works::delete(&mut conn, id).await?;
+    trash(&state, &files).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

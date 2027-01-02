@@ -1,0 +1,2 @@
+/inbox/a.pdf: Win.Test.EICAR_HDB-1 FOUND
+/inbox/c.pdf: Pdf.Exploit.CVE_2018_4990-1 FOUND

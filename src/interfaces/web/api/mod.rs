@@ -52,6 +52,7 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(intake::edit))
         .routes(routes!(intake::apply))
         .routes(routes!(intake::reject))
+        .routes(routes!(intake::trash))
         .routes(routes!(intake::photo))
         .routes(routes!(captures::create).layer(DefaultBodyLimit::max(captures::BODY_LIMIT)))
         .routes(routes!(captures::owned))

@@ -81,13 +81,17 @@ impl From<IntakeError> for ApiError {
         let status = match &error {
             IntakeError::Store(store) => store_status(store),
             IntakeError::NotFound { .. } => StatusCode::NOT_FOUND,
-            IntakeError::WrongStatus { .. } | IntakeError::Exists { .. } => StatusCode::CONFLICT,
+            IntakeError::WrongStatus { .. }
+            | IntakeError::Exists { .. }
+            | IntakeError::Blocked { .. }
+            | IntakeError::Duplicate { .. } => StatusCode::CONFLICT,
             IntakeError::InvalidDraft { .. }
             | IntakeError::Unsupported { .. }
             | IntakeError::Format { .. } => StatusCode::UNPROCESSABLE_ENTITY,
             IntakeError::Proposal { .. }
             | IntakeError::Payload { .. }
             | IntakeError::Io { .. }
+            | IntakeError::Trash(_)
             | IntakeError::Task(_) => StatusCode::INTERNAL_SERVER_ERROR,
         };
         Self::new(status, &error)

@@ -361,7 +361,6 @@ async fn deletes_that_a_reference_blocks_are_conflicts() {
     .await;
     let blocked = [
         format!("/api/agents/{}", author["id"]),
-        format!("/api/works/{}", iliad["id"]),
         format!("/api/editions/{}", edition["id"]),
         format!("/api/locations/{}", room["id"]),
         format!("/api/locations/{}", shelf["id"]),
@@ -377,12 +376,14 @@ async fn deletes_that_a_reference_blocks_are_conflicts() {
         (item_deleted, item_again),
         (StatusCode::NO_CONTENT, StatusCode::NOT_FOUND)
     );
-    for uri in blocked
-        .iter()
-        .rev()
-        .skip(2)
-        .chain(blocked.iter().rev().take(2))
-    {
+    let unblocked = [
+        format!("/api/editions/{}", edition["id"]),
+        format!("/api/works/{}", iliad["id"]),
+        format!("/api/agents/{}", author["id"]),
+        format!("/api/locations/{}", shelf["id"]),
+        format!("/api/locations/{}", room["id"]),
+    ];
+    for uri in &unblocked {
         let (status, _) = call(&archive, "DELETE", uri, None).await;
         assert_eq!(status, StatusCode::NO_CONTENT, "{uri}");
     }

@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  checkLabel,
+  checkName,
+  checkText,
+  duplicateText,
   entryTitle,
+  hasFinding,
   isOpen,
   originText,
   percent,
@@ -12,7 +17,11 @@ import {
 } from '../../../../src/manager/components/intake/describe'
 import { draft, entry } from '../../../support/data'
 
-import type { IntakeStatus } from '../../../../src/api/generated/types.gen'
+import type {
+  CheckOutcome,
+  EntryCheck,
+  IntakeStatus,
+} from '../../../../src/api/generated/types.gen'
 
 const untitled = { ...draft(), edition: { ...draft().edition, title_proper: ' ' } }
 
@@ -76,5 +85,59 @@ describe('entry facts', () => {
       photoUrl(entry(), 1),
       percent(0.916),
     ]).toEqual(['Review', 'Library of Congress', true, 'api/intake/7/photos/1', '92%'])
+  })
+})
+
+describe('check and duplicate texts', () => {
+  const check = (outcome: CheckOutcome): EntryCheck => ({
+    name: 'malware',
+    outcome,
+    detail: outcome === 'found' ? 'Eicar-Test-Signature' : 'clamscan is not installed',
+    file: '/inbox/a.pdf',
+    warning: null,
+  })
+
+  it.each<[CheckOutcome, string, string]>([
+    ['clean', 'Clean', 'Every file passed.'],
+    [
+      'found',
+      'Found',
+      'It found Eicar-Test-Signature in /inbox/a.pdf, so the entry cannot be applied.',
+    ],
+    [
+      'error',
+      'Failed',
+      'It failed on /inbox/a.pdf, so the entry cannot be applied until it runs: clamscan is not installed',
+    ],
+    [
+      'skipped',
+      'Skipped',
+      'The configuration disables it, so the files were not checked.',
+    ],
+    ['unchecked', 'Not checked', 'It runs when the entry is identified or applied.'],
+  ])('describes a %s check', (outcome, label, text) => {
+    expect([checkLabel(outcome), checkText(check(outcome))]).toEqual([label, text])
+  })
+
+  it('names the checks and finds the entries with a finding', () => {
+    expect([
+      checkName('malware'),
+      checkName('integrity'),
+      hasFinding(entry({ checks: [check('found')] })),
+      hasFinding(entry({ checks: [check('error')] })),
+      duplicateText({
+        item: 'b7q2',
+        file: 'a.epub',
+        format: 'epub',
+        byte_size: 900,
+        identical: false,
+      }),
+    ]).toEqual([
+      'Malware check',
+      'integrity',
+      true,
+      false,
+      'Same edition and format as item b7q2, a.epub (EPUB, 900 B).',
+    ])
   })
 })

@@ -12,8 +12,9 @@ use crate::core::fields::FieldValues;
 use crate::core::model::intake::{IntakeId, IntakeOrigin, IntakeStatus, StoredIntakeEntry};
 use crate::core::model::work::WorkId;
 use crate::core::report::report;
-use crate::intake::apply::{Applied, apply as apply_entry};
+use crate::intake::apply::{ApplyOutcome, DuplicateChoice, apply as apply_entry};
 use crate::intake::capture::{self, Capture};
+use crate::intake::check::{self, CheckOutcome, EntryCheck};
 use crate::intake::proposal::{Draft, Proposal};
 use crate::intake::{automate, review, scan as inbox_scan};
 use crate::interfaces::web::AppState;
@@ -41,6 +42,10 @@ pub struct IntakeEntryView {
     pub photos: Vec<String>,
     pub status: IntakeStatus,
     pub proposal: Option<Proposal>,
+    /// The result of each check over the entry's files; an entry without files has none.
+    pub checks: Vec<EntryCheck>,
+    /// Why a check keeps the entry from being filed.
+    pub blocked: Option<String>,
     /// Why the last identification failed.
     pub error: Option<String>,
     /// The work that applying the entry filed it under, while that work exists.
@@ -60,6 +65,13 @@ pub struct IntakeEntryView {
 pub struct ListQuery {
     /// Lists only the entries with this status.
     status: Option<IntakeStatus>,
+}
+
+/// What apply does with an inbox file that duplicates an archived file of its edition.
+#[derive(Debug, Default, Deserialize, ToSchema)]
+pub struct ApplyChoice {
+    #[serde(default)]
+    pub duplicate: DuplicateChoice,
 }
 
 /// The entries that a scan recorded.
@@ -268,25 +280,56 @@ pub async fn edit(
     Ok(Json(view(&state, stored).await?))
 }
 
-/// Files the entry's draft in the catalogue and, for an inbox file, in the archive.
+/// Files the entry's draft in the catalogue and, for an inbox file, in the archive, once its
+/// checks pass. An inbox file identical to an archived file is closed as its duplicate; for one
+/// of the same edition, part, and format as an archived file, the choice skips it (the default),
+/// replaces the archived file, or keeps both.
 #[utoipa::path(
     post,
     operation_id = "applyIntakeEntry",
     path = "/api/intake/{id}/apply",
     tag = "intake",
     params(("id" = i64, Path, description = "The entry's id")),
+    request_body(content = ApplyChoice, description = "The choice for a duplicate; without a body, a duplicate is skipped"),
     responses(
-        (status = OK, body = Applied),
+        (status = OK, body = ApplyOutcome),
         (status = NOT_FOUND, body = ErrorBody),
-        (status = CONFLICT, body = ErrorBody, description = "The entry is not identified or reviewed, or the file name is taken"),
+        (status = CONFLICT, body = ErrorBody, description = "The entry is not identified or reviewed, a check blocks it, or the file name is taken"),
         (status = UNPROCESSABLE_ENTITY, body = ErrorBody, description = "The draft cannot be filed"),
     )
 )]
 pub async fn apply(
     State(state): State<AppState>,
     Path(id): Path<IntakeId>,
-) -> Result<Json<Applied>, ApiError> {
-    Ok(Json(apply_entry(&state.intake, id).await?))
+    choice: Option<Json<ApplyChoice>>,
+) -> Result<Json<ApplyOutcome>, ApiError> {
+    let choice = choice.map_or_default(|Json(choice)| choice);
+    Ok(Json(
+        apply_entry(&state.intake, id, choice.duplicate).await?,
+    ))
+}
+
+/// Moves the files of an open entry in which a check found something to the Trash, the inbox
+/// file or the capture's photos, and rejects the entry.
+#[utoipa::path(
+    post,
+    operation_id = "trashIntakeEntry",
+    path = "/api/intake/{id}/trash",
+    tag = "intake",
+    params(("id" = i64, Path, description = "The entry's id")),
+    responses(
+        (status = OK, body = IntakeEntryView),
+        (status = NOT_FOUND, body = ErrorBody),
+        (status = CONFLICT, body = ErrorBody, description = "The entry is applied or rejected, or no check found anything in it"),
+        (status = INTERNAL_SERVER_ERROR, body = ErrorBody, description = "A file was not moved to the Trash"),
+    )
+)]
+pub async fn trash(
+    State(state): State<AppState>,
+    Path(id): Path<IntakeId>,
+) -> Result<Json<IntakeEntryView>, ApiError> {
+    let stored = review::discard(&state.intake, id).await?;
+    Ok(Json(view(&state, stored).await?))
 }
 
 /// Rejects the entry, leaving its file or photos in place.
@@ -311,6 +354,14 @@ pub async fn reject(
 }
 
 async fn view(state: &AppState, stored: StoredIntakeEntry) -> Result<IntakeEntryView, ApiError> {
+    let checks = check::status(&state.intake, &stored).await?;
+    // A file without a result is checked when the entry is identified or applied.
+    let settled: Vec<EntryCheck> = checks
+        .iter()
+        .filter(|check| check.outcome != CheckOutcome::Unchecked)
+        .cloned()
+        .collect();
+    let blocked = check::blocking(&settled);
     let decode_error =
         |error: serde_json::Error| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, &error);
     let (source, path, capture) = match stored.entry.origin {
@@ -335,6 +386,8 @@ async fn view(state: &AppState, stored: StoredIntakeEntry) -> Result<IntakeEntry
         photos: store::intake::photos(&state.intake.pool, stored.id).await?,
         status: stored.entry.status,
         proposal,
+        checks,
+        blocked,
         error: stored.entry.error,
         applied_work: stored.applied_work,
         applied_automatically: stored.applied_automatically,

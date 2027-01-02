@@ -16,7 +16,7 @@ use crate::commands::error::Error;
 use crate::core::config::Config;
 use crate::core::paths::Dirs;
 use crate::formats::Registry;
-use crate::intake::Intake;
+use crate::intake::{Intake, Services};
 use crate::sources::{Endpoints, Sources};
 use crate::store::{self, subjects};
 
@@ -26,6 +26,8 @@ pub struct Context {
     pub dirs: Dirs,
     pub config_path: PathBuf,
     pub endpoints: Endpoints,
+    /// The programs that the checks run and the Trash.
+    pub services: Services,
 }
 
 impl Context {
@@ -41,6 +43,7 @@ impl Context {
             dirs,
             config_path,
             endpoints: Endpoints::default(),
+            services: Services::system(),
         })
     }
 
@@ -63,6 +66,12 @@ impl Context {
         let pool = store::open(&config.archive.database, false).await?;
         subjects::sync(&pool, &config.genres).await?;
         let sources = Sources::new(&config.sources, &self.endpoints)?;
-        Ok(Intake::new(pool, config, sources, Registry::default()))
+        Ok(Intake::new(
+            pool,
+            config,
+            sources,
+            Registry::default(),
+            self.services.clone(),
+        ))
     }
 }

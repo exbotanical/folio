@@ -807,10 +807,6 @@ mod tests {
             .await
             .unwrap();
         assert!(matches!(
-            works::delete(&mut pool.acquire().await.unwrap(), work).await,
-            Err(Error::BrokenReference { .. })
-        ));
-        assert!(matches!(
             update(
                 &mut pool.acquire().await.unwrap(),
                 &definitions,

@@ -388,9 +388,25 @@ fieldset[data-changed],
   text-transform: var(--label-case);
 }
 
-.tag[data-badge='on_loan'] {
+.tag[data-badge='on_loan'],
+.tag[data-badge='duplicate'] {
   border-color: var(--tone-review);
   font-weight: 700;
+}
+
+.tag[data-badge='blocked'] {
+  border-color: var(--tone-rejected);
+  color: var(--tone-rejected);
+  font-weight: 700;
+}
+
+.badge[data-check='clean']::before {
+  background: var(--tone-identified);
+}
+
+.badge[data-check='found']::before,
+.badge[data-check='error']::before {
+  background: var(--tone-rejected);
 }
 
 .count-text {

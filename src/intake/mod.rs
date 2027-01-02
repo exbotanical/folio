@@ -5,6 +5,8 @@
 pub mod apply;
 pub mod automate;
 pub mod capture;
+pub mod check;
+pub mod duplicate;
 pub mod identify;
 pub mod inbox;
 pub mod proposal;
@@ -16,22 +18,48 @@ pub mod summary;
 
 use std::io;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use sqlx::SqlitePool;
 use tokio::sync::Mutex;
 
+use crate::checks::{self, Configured};
 use crate::core::config::Config;
 use crate::core::model::intake::{IntakeId, IntakeStatus, StoredIntakeEntry};
+use crate::core::model::item::ItemId;
 use crate::formats::{FormatError, Registry};
+use crate::process::{Runner, SystemRunner};
 use crate::sources::Sources;
 use crate::store;
+use crate::trash::{DesktopTrash, Trash, TrashError};
 
-/// What every intake step reads: the catalogue, the configuration, the sources, and the formats.
+/// The programs that the checks run and the Trash that removed files go to.
+#[derive(Debug, Clone)]
+pub struct Services {
+    pub runner: Arc<dyn Runner>,
+    pub trash: Arc<dyn Trash>,
+}
+
+impl Services {
+    /// The programs on `PATH` and the desktop Trash.
+    #[must_use]
+    pub fn system() -> Self {
+        Self {
+            runner: Arc::new(SystemRunner),
+            trash: Arc::new(DesktopTrash),
+        }
+    }
+}
+
+/// What every intake step reads: the catalogue, the configuration, the sources, the formats,
+/// the checks, and the Trash.
 pub struct Intake {
     pub pool: SqlitePool,
     pub config: Config,
     pub sources: Sources,
     pub formats: Registry,
+    pub trash: Arc<dyn Trash>,
+    checks: Vec<Configured>,
     /// Locked by the scan that runs, so that two scans never record one file twice, with the
     /// files that earlier inbox scans found unsettled.
     scanning: Mutex<settle::Observations>,
@@ -39,12 +67,21 @@ pub struct Intake {
 
 impl Intake {
     #[must_use]
-    pub fn new(pool: SqlitePool, config: Config, sources: Sources, formats: Registry) -> Self {
+    pub fn new(
+        pool: SqlitePool,
+        config: Config,
+        sources: Sources,
+        formats: Registry,
+        services: Services,
+    ) -> Self {
+        let checks = checks::configured(&config.checks, &services.runner);
         Self {
             pool,
             config,
             sources,
             formats,
+            trash: services.trash,
+            checks,
             scanning: Mutex::default(),
         }
     }
@@ -82,6 +119,15 @@ pub enum IntakeError {
 
     #[error("the draft is not valid: {reason}")]
     InvalidDraft { reason: String },
+
+    #[error("the intake entry {id} is blocked: {reason}")]
+    Blocked { id: i64, reason: String },
+
+    #[error("the intake entry {id} duplicates the item {}; choose skip, replace, or keep both", item.0)]
+    Duplicate { id: i64, item: ItemId },
+
+    #[error(transparent)]
+    Trash(#[from] TrashError),
 
     #[error("a blocking task failed")]
     Task(#[from] tokio::task::JoinError),

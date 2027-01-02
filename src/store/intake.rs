@@ -154,8 +154,9 @@ pub async fn has_open_path<'c>(
     .await?)
 }
 
-/// Whether an inbox file is already recorded: an entry that is not applied has its path, or an
-/// entry or a file item has its SHA-256.
+/// Whether an inbox file is already recorded: an entry that is not applied has its path or its
+/// SHA-256. A file identical to an archived one is not recorded by this, so that identification
+/// marks it a duplicate.
 ///
 /// # Errors
 ///
@@ -166,9 +167,8 @@ pub async fn is_recorded<'c>(
     sha256: &str,
 ) -> Result<bool, Error> {
     Ok(sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM intake_entries WHERE path = ?1 AND status <> 'applied') \
-         OR EXISTS (SELECT 1 FROM intake_entries WHERE sha256 = ?2) \
-         OR EXISTS (SELECT 1 FROM item_files WHERE sha256 = ?2)",
+        "SELECT EXISTS (SELECT 1 FROM intake_entries \
+         WHERE (path = ?1 OR sha256 = ?2) AND status <> 'applied')",
     )
     .bind(path)
     .bind(sha256)
@@ -300,7 +300,15 @@ pub async fn delete<'c>(
     Ok(())
 }
 
-/// Records a capture with the stored paths of its photos in order.
+/// A stored photo of a capture: its path relative to the capture folder, and the SHA-256 of
+/// its content, which its check results are kept under.
+#[derive(Debug, Clone, PartialEq, Eq, FromRow)]
+pub struct StoredPhoto {
+    pub path: String,
+    pub sha256: Option<String>,
+}
+
+/// Records a capture with its stored photos in order.
 ///
 /// # Errors
 ///
@@ -309,18 +317,18 @@ pub async fn delete<'c>(
 pub async fn create_capture(
     conn: &mut SqliteConnection,
     entry: &IntakeEntry,
-    photos: &[String],
+    photos: &[StoredPhoto],
 ) -> Result<IntakeId, Error> {
     let mut tx = conn.begin().await?;
     let id = create(&mut *tx, entry).await?;
-    for path in photos {
-        add_photo(&mut *tx, id, path).await?;
+    for photo in photos {
+        add_photo(&mut *tx, id, photo).await?;
     }
     tx.commit().await?;
     Ok(id)
 }
 
-/// Appends the stored path of a photo to a capture entry.
+/// Appends a stored photo to a capture entry.
 ///
 /// # Errors
 ///
@@ -329,14 +337,16 @@ pub async fn create_capture(
 pub async fn add_photo<'c>(
     db: impl Executor<'c, Database = Sqlite>,
     entry: IntakeId,
-    path: &str,
+    photo: &StoredPhoto,
 ) -> Result<(), Error> {
     sqlx::query(
-        "INSERT INTO capture_photos (entry_id, position, path) \
-         SELECT ?1, coalesce(max(position) + 1, 0), ?2 FROM capture_photos WHERE entry_id = ?1",
+        "INSERT INTO capture_photos (entry_id, position, path, sha256) \
+         SELECT ?1, coalesce(max(position) + 1, 0), ?2, ?3 FROM capture_photos \
+         WHERE entry_id = ?1",
     )
     .bind(entry)
-    .bind(path)
+    .bind(&photo.path)
+    .bind(&photo.sha256)
     .execute(db)
     .await
     .map_err(Error::constraint(ENTITY))?;
@@ -358,6 +368,59 @@ pub async fn photos<'c>(
             .fetch_all(db)
             .await?,
     )
+}
+
+/// The entry's stored photos in order.
+///
+/// # Errors
+///
+/// Returns [`Error::Database`] when a query fails.
+pub async fn photo_records<'c>(
+    db: impl Executor<'c, Database = Sqlite>,
+    entry: IntakeId,
+) -> Result<Vec<StoredPhoto>, Error> {
+    Ok(sqlx::query_as(
+        "SELECT path, sha256 FROM capture_photos WHERE entry_id = ? ORDER BY position",
+    )
+    .bind(entry)
+    .fetch_all(db)
+    .await?)
+}
+
+/// Records the SHA-256 of a stored photo of the entry.
+///
+/// # Errors
+///
+/// Returns [`Error::Database`] when a query fails.
+pub async fn set_photo_sha256<'c>(
+    db: impl Executor<'c, Database = Sqlite>,
+    entry: IntakeId,
+    path: &str,
+    sha256: &str,
+) -> Result<(), Error> {
+    sqlx::query("UPDATE capture_photos SET sha256 = ? WHERE entry_id = ? AND path = ?")
+        .bind(sha256)
+        .bind(entry)
+        .bind(path)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+/// Deletes the records of the entry's photos.
+///
+/// # Errors
+///
+/// Returns [`Error::Database`] when a query fails.
+pub async fn delete_photos<'c>(
+    db: impl Executor<'c, Database = Sqlite>,
+    entry: IntakeId,
+) -> Result<(), Error> {
+    sqlx::query("DELETE FROM capture_photos WHERE entry_id = ?")
+        .bind(entry)
+        .execute(db)
+        .await?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -441,13 +504,16 @@ mod tests {
         let pool = memory().await;
         let uuid = Uuid::new_v4();
         let photos_of = ["front.jpg".to_owned(), "back.jpg".to_owned()];
-        let id = create_capture(
-            &mut pool.acquire().await.unwrap(),
-            &capture(uuid),
-            &photos_of,
-        )
-        .await
-        .unwrap();
+        let stored: Vec<StoredPhoto> = photos_of
+            .iter()
+            .map(|path| StoredPhoto {
+                path: path.clone(),
+                sha256: Some(SHA256.into()),
+            })
+            .collect();
+        let id = create_capture(&mut pool.acquire().await.unwrap(), &capture(uuid), &stored)
+            .await
+            .unwrap();
         assert!(matches!(
             create_capture(&mut pool.acquire().await.unwrap(), &capture(uuid), &[]).await,
             Err(Error::Conflict { .. })
@@ -461,12 +527,24 @@ mod tests {
             ),
             (Some(id), None, photos_of.to_vec(), 1)
         );
+        set_photo_sha256(&pool, id, "back.jpg", "0").await.unwrap();
+        assert_eq!(
+            photo_records(&pool, id)
+                .await
+                .unwrap()
+                .into_iter()
+                .map(|photo| photo.sha256.unwrap())
+                .collect::<Vec<_>>(),
+            [SHA256, "0"]
+        );
+        delete_photos(&pool, id).await.unwrap();
+        assert_eq!(photo_records(&pool, id).await.unwrap(), []);
         delete(&pool, id).await.unwrap();
         assert_eq!(photos(&pool, id).await.unwrap(), Vec::<String>::new());
     }
 
     #[tokio::test]
-    async fn a_file_is_recorded_by_its_path_until_applied_and_by_its_digest() {
+    async fn a_file_is_recorded_by_its_path_or_digest_until_applied() {
         let pool = memory().await;
         let id = create(&pool, &inbox("/inbox/a.pdf")).await.unwrap();
         let other = "0".repeat(64);
@@ -485,7 +563,9 @@ mod tests {
         set_state(&pool, id, IntakeStatus::Applied, None, None)
             .await
             .unwrap();
-        assert!(!is_recorded(&pool, "/inbox/a.pdf", &other).await.unwrap());
+        for (path, sha256) in [("/inbox/a.pdf", other.as_str()), ("/inbox/b.pdf", SHA256)] {
+            assert!(!is_recorded(&pool, path, sha256).await.unwrap(), "{path}");
+        }
     }
 
     #[tokio::test]
@@ -536,8 +616,12 @@ mod tests {
             delete(&pool, missing).await,
             Err(Error::NotFound { .. })
         ));
+        let photo = StoredPhoto {
+            path: "a.jpg".into(),
+            sha256: None,
+        };
         assert!(matches!(
-            add_photo(&pool, missing, "a.jpg").await,
+            add_photo(&pool, missing, &photo).await,
             Err(Error::BrokenReference { .. })
         ));
     }
