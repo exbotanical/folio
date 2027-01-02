@@ -12,7 +12,7 @@ use super::error::Error;
 use crate::checks::malware::{self, Probe};
 use crate::core::config::Config;
 use crate::core::report::report;
-use crate::formats::digest;
+use crate::formats::{digest, folder};
 use crate::store::{self, items};
 
 /// Checks that the configuration is valid, that the archive root exists, that the database
@@ -62,9 +62,9 @@ pub async fn run(context: &Context, out: &mut impl Write) -> Result<(), Error> {
     }
 }
 
-/// Reports each recorded file that is missing or whose size or SHA-256 differs from its record,
-/// and each file at the top of the archive root without a record. Hidden files and the
-/// database's own files are not items.
+/// Reports each recorded file or audiobook folder that is missing or whose size or SHA-256
+/// differs from its record, and each file or folder at the top of the archive root without a
+/// record. Hidden names and the database's own files are not items.
 async fn check_files<W: Write>(
     checks: &mut Checks<'_, W>,
     pool: &SqlitePool,
@@ -77,7 +77,7 @@ async fn check_files<W: Write>(
     for (id, file) in &recorded {
         names.insert(OsString::from(&file.path));
         let path = root.join(&file.path);
-        let Ok(metadata) = fs::metadata(&path) else {
+        let Ok(size) = content_size(&path) else {
             checks.fail(
                 "file",
                 &path,
@@ -85,10 +85,10 @@ async fn check_files<W: Write>(
             )?;
             continue;
         };
-        if metadata.len() != file.byte_size {
-            let reason = format!("{} bytes, recorded as {}", metadata.len(), file.byte_size);
+        if size != file.byte_size {
+            let reason = format!("{size} bytes, recorded as {}", file.byte_size);
             checks.fail("file", &path, &reason)?;
-        } else if digest::sha256(&path).ok().as_deref() != Some(file.sha256.as_str()) {
+        } else if digest::content_sha256(&path).ok().as_deref() != Some(file.sha256.as_str()) {
             checks.fail("file", &path, "its SHA-256 differs from the record")?;
         }
     }
@@ -108,7 +108,10 @@ async fn check_files<W: Write>(
                     .is_some_and(|rest| ["-wal", "-shm", "-journal"].contains(&rest))
         });
         let hidden = name.to_string_lossy().starts_with('.');
-        if !hidden && !own && !names.contains(&name) && entry.path().is_file() {
+        let item = entry
+            .file_type()
+            .is_ok_and(|kind| kind.is_file() || kind.is_dir());
+        if !hidden && !own && !names.contains(&name) && item {
             checks.fail("file", &entry.path(), "not recorded")?;
         }
     }
@@ -116,6 +119,16 @@ async fn check_files<W: Write>(
         checks.pass("files", root)?;
     }
     Ok(())
+}
+
+/// The size of a file, or the total size of the files of a folder.
+fn content_size(path: &Path) -> std::io::Result<u64> {
+    let metadata = fs::metadata(path)?;
+    if metadata.is_dir() {
+        folder::size(&folder::files(path)?)
+    } else {
+        Ok(metadata.len())
+    }
 }
 
 /// Reports `ClamAV`'s version, whether clamd answers, and the age of its signatures, or that the
@@ -174,8 +187,45 @@ mod tests {
     use crate::store::{editions, works};
 
     async fn record(pool: &SqlitePool, config: &Config, name: &str, content: &str) {
+        let path = config.archive.root.join(name);
+        fs::write(&path, content).unwrap();
+        let file = ItemFile {
+            path: name.to_owned(),
+            format: "pdf".into(),
+            byte_size: 4,
+            sha256: digest::sha256(&path).unwrap(),
+            partial_md5: Some(digest::partial_md5(&path).unwrap()),
+            audio: None,
+        };
+        record_item(pool, config, &file).await;
+    }
+
+    /// Records an audiobook whose folder in the archive root is `name`, with `files`.
+    async fn record_folder(pool: &SqlitePool, config: &Config, name: &str, files: &[(&str, &str)]) {
+        let path = config.archive.root.join(name);
+        for (relative, content) in files {
+            let file = path.join(relative);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, content).unwrap();
+        }
+        let file = ItemFile {
+            path: name.to_owned(),
+            format: "audiobook".into(),
+            byte_size: folder::size(&folder::files(&path).unwrap()).unwrap(),
+            sha256: digest::content_sha256(&path).unwrap(),
+            partial_md5: None,
+            audio: Some(crate::core::model::item::AudioSummary {
+                tracks: 2,
+                duration_seconds: 60,
+            }),
+        };
+        record_item(pool, config, &file).await;
+    }
+
+    async fn record_item(pool: &SqlitePool, config: &Config, file: &ItemFile) {
         let mut conn = store::acquire(pool).await.unwrap();
         let fields = &config.fields;
+        let name = &file.path;
         let work = works::create(&mut conn, fields, &Work::new(name, WorkType::Monograph))
             .await
             .unwrap();
@@ -190,16 +240,7 @@ mod tests {
             notes: None,
         };
         let item = items::create(&mut conn, fields, &item).await.unwrap();
-        let path = config.archive.root.join(name);
-        fs::write(&path, content).unwrap();
-        let file = ItemFile {
-            path: name.to_owned(),
-            format: "pdf".into(),
-            byte_size: 4,
-            sha256: digest::sha256(&path).unwrap(),
-            partial_md5: digest::partial_md5(&path).unwrap(),
-        };
-        items::set_file(&mut *conn, &item, &file).await.unwrap();
+        items::set_file(&mut *conn, &item, file).await.unwrap();
     }
 
     fn context(dir: &Path, config_path: std::path::PathBuf, clamav: Clamav) -> Context {
@@ -285,7 +326,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn doctor_reports_missing_resized_and_changed_files() {
+    async fn doctor_reports_missing_resized_changed_and_unrecorded_files_and_folders() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("books");
         fs::create_dir_all(&root).unwrap();
@@ -301,10 +342,21 @@ mod tests {
         for name in ["kept.pdf", "missing.pdf", "resized.pdf", "changed.pdf"] {
             record(&pool, &config, name, "abcd").await;
         }
+        let tracks = [("01.mp3", "one"), ("CD2/01.mp3", "two")];
+        for name in ["Kept Book", "Missing Book", "Resized Book", "Changed Book"] {
+            record_folder(&pool, &config, name, &tracks).await;
+        }
         pool.close().await;
         fs::remove_file(root.join("missing.pdf")).unwrap();
         fs::write(root.join("resized.pdf"), "abcdef").unwrap();
         fs::write(root.join("changed.pdf"), "abce").unwrap();
+        fs::remove_dir_all(root.join("Missing Book")).unwrap();
+        fs::write(root.join("Resized Book/CD2/02.mp3"), "three").unwrap();
+        fs::write(root.join("Changed Book/CD2/01.mp3"), "owt").unwrap();
+        fs::create_dir_all(root.join("Unrecorded Book")).unwrap();
+        fs::write(root.join("Unrecorded Book/01.mp3"), "one").unwrap();
+        fs::write(root.join("unrecorded.epub"), "epub").unwrap();
+        fs::create_dir_all(root.join(".folio-staging")).unwrap();
 
         let mut out = Vec::new();
         let result = run(&context, &mut out).await;
@@ -321,8 +373,22 @@ mod tests {
                     .unwrap()
                     .to_owned()
             })
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
             .collect();
-        assert!(matches!(result, Err(Error::Unhealthy { failed: 3 })));
-        assert_eq!(failed, ["changed.pdf", "missing.pdf", "resized.pdf"]);
+        assert!(matches!(result, Err(Error::Unhealthy { failed: 8 })));
+        assert_eq!(
+            failed,
+            [
+                "Changed Book",
+                "Missing Book",
+                "Resized Book",
+                "Unrecorded Book",
+                "changed.pdf",
+                "missing.pdf",
+                "resized.pdf",
+                "unrecorded.epub"
+            ]
+        );
     }
 }

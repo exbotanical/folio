@@ -87,7 +87,7 @@ pub(super) async fn page(
     let mut loans = items::loans_of(&mut *conn, &item_ids).await?;
     let documents: Vec<String> = stored_items
         .iter()
-        .filter_map(|item| item.file.as_ref().map(|file| file.partial_md5.clone()))
+        .filter_map(|item| item.file.as_ref().and_then(|file| file.partial_md5.clone()))
         .collect();
     let progress = kosync::latest_of_documents(&mut *conn, &documents).await?;
     let locations: HashMap<LocationId, Location> =
@@ -123,7 +123,8 @@ pub(super) async fn page(
         let latest = stored
             .file
             .as_ref()
-            .and_then(|file| progress.get(&file.partial_md5))
+            .and_then(|file| file.partial_md5.as_ref())
+            .and_then(|document| progress.get(document))
             .map(|position| LatestProgress {
                 percentage: position.percentage,
                 device: position.device.clone(),

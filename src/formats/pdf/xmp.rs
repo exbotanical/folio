@@ -102,6 +102,7 @@ pub(super) fn read(packet: &str) -> Result<Metadata, FormatError> {
         identifiers: identifiers(&descriptions),
         series: series(&descriptions),
         subjects: descriptions.values(DC, "subject"),
+        genre: None,
     })
 }
 

@@ -9,9 +9,12 @@ use utoipa::ToSchema;
 use super::page::{ListQuery, PageView};
 use super::rules::{check_roles, deletion};
 use crate::core::model::edition::{Edition, EditionId, Part, PartId};
+use crate::core::report::report;
+use crate::formats::audiobook;
 use crate::interfaces::web::AppState;
 use crate::interfaces::web::error::{ApiError, ErrorBody};
-use crate::store::{self, editions};
+use crate::sources::covers::image_type;
+use crate::store::{self, editions, items};
 
 /// A stored edition with its volumes or issues.
 #[derive(Debug, Serialize, ToSchema)]
@@ -92,8 +95,9 @@ pub async fn get(
     Ok(Json(view(&mut conn, id).await?))
 }
 
-/// Returns the edition's Open Library cover, which folio fetches once and keeps, so that the
-/// browser requests no image from another site.
+/// Returns the cover that an audiobook of the edition embeds in its audio files, else the
+/// edition's Open Library cover, which folio fetches once and keeps, so that the browser requests
+/// no image from another site.
 #[utoipa::path(
     get,
     operation_id = "getEditionCover",
@@ -102,7 +106,7 @@ pub async fn get(
     params(("id" = i64, Path, description = "The edition's id")),
     responses(
         (status = OK, body = CoverBytes, content_type = "image/*"),
-        (status = NOT_FOUND, body = ErrorBody, description = "The edition has no Open Library cover, or its fetch failed"),
+        (status = NOT_FOUND, body = ErrorBody, description = "The edition has no embedded or Open Library cover, or its fetch failed"),
     )
 )]
 pub async fn cover(
@@ -112,10 +116,11 @@ pub async fn cover(
     let intake = &state.intake;
     let missing = || ApiError::not_found("the cover");
     let mut conn = store::acquire(&intake.pool).await?;
-    let url = editions::get(&mut conn, id)
-        .await?
-        .and_then(|edition| edition.cover_url)
-        .ok_or_else(missing)?;
+    let edition = editions::get(&mut conn, id).await?.ok_or_else(missing)?;
+    if let Some((bytes, content_type)) = embedded_cover(&state, &mut conn, id).await? {
+        return Ok(([(header::CONTENT_TYPE, content_type)], CoverBytes(bytes)).into_response());
+    }
+    let url = edition.cover_url.ok_or_else(missing)?;
     let covers = intake.sources.covers.as_ref().ok_or_else(missing)?;
     let cover = covers
         .get(&intake.config.archive.covers, &url)
@@ -127,6 +132,35 @@ pub async fn cover(
         CoverBytes(cover.bytes),
     )
         .into_response())
+}
+
+/// The image that the first audiobook of the edition embeds, with its media type. An audiobook
+/// whose files cannot be read has none.
+async fn embedded_cover(
+    state: &AppState,
+    conn: &mut SqliteConnection,
+    id: EditionId,
+) -> Result<Option<(Vec<u8>, &'static str)>, ApiError> {
+    let stored = items::of_editions(&mut *conn, &[id]).await?;
+    let Some(file) = stored
+        .into_iter()
+        .filter_map(|item| item.file)
+        .find(|file| file.format == audiobook::NAME)
+    else {
+        return Ok(None);
+    };
+    let path = state.intake.config.archive.root.join(&file.path);
+    let read = tokio::task::spawn_blocking(move || audiobook::cover(&path))
+        .await
+        .map_err(|error| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, &error))?;
+    let bytes = match read {
+        Ok(bytes) => bytes,
+        Err(error) => {
+            tracing::warn!(error = %report(&error), "the cover of an audiobook was not read");
+            None
+        }
+    };
+    Ok(bytes.and_then(|bytes| image_type(&bytes).map(|content_type| (bytes, content_type))))
 }
 
 /// Stores an edition of a work. Its contributions have every role but the work's.

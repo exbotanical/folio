@@ -305,6 +305,28 @@ export function workPage(): WorkPage {
   }
 }
 
+/** The work page with its file item an audiobook folder and its edition without a cover URL. */
+export function audiobookPage(): WorkPage {
+  const page = workPage()
+  const edition = page.editions[0]
+  const item = edition?.items[0]
+  if (edition && item) {
+    edition.cover_url = null
+    item.file = {
+      path: 'Spengler, Oswald - The Decline of the West (1926) [b7q2]',
+      format: 'audiobook',
+      byte_size: 480_000_000,
+      sha256: 'ab',
+      partial_md5: null,
+      audio: { tracks: 12, duration_seconds: 36_300 },
+    }
+    item.absolute_path =
+      '/srv/books/Spengler, Oswald - The Decline of the West (1926) [b7q2]'
+    item.progress = null
+  }
+  return page
+}
+
 export function revision(): WorkRevision {
   const { work, edition } = draft()
   return {

@@ -190,8 +190,9 @@ export const updateEdition = <ThrowOnError extends boolean = false>(options: Opt
 });
 
 /**
- * Returns the edition's Open Library cover, which folio fetches once and keeps, so that the
- * browser requests no image from another site.
+ * Returns the cover that an audiobook of the edition embeds in its audio files, else the
+ * edition's Open Library cover, which folio fetches once and keeps, so that the browser requests
+ * no image from another site.
  */
 export const getEditionCover = <ThrowOnError extends boolean = false>(options: Options<GetEditionCoverData, ThrowOnError>): RequestResult<GetEditionCoverResponses, GetEditionCoverErrors, ThrowOnError> => (options.client ?? client).get<GetEditionCoverResponses, GetEditionCoverErrors, ThrowOnError>({ url: '/api/editions/{id}/cover', ...options });
 
@@ -351,7 +352,7 @@ export const openItem = <ThrowOnError extends boolean = false>(options: Options<
 
 /**
  * Lists each sync account's latest position in the item's file, matched by the file's
- * `KOReader` partial MD5.
+ * `KOReader` partial MD5; an audiobook has none.
  */
 export const listItemProgress = <ThrowOnError extends boolean = false>(options: Options<ListItemProgressData, ThrowOnError>): RequestResult<ListItemProgressResponses, ListItemProgressErrors, ThrowOnError> => (options.client ?? client).get<ListItemProgressResponses, ListItemProgressErrors, ThrowOnError>({ url: '/api/items/{item}/progress', ...options });
 

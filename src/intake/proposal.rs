@@ -463,6 +463,38 @@ impl Draft {
     }
 }
 
+impl Draft {
+    /// Makes the draft describe an audiobook edition of its work from the tags of its audio
+    /// files, `embedded`: the work is an audio work; the edition has the identifiers and the
+    /// publisher that the tags name and none of a printed edition, the tags' year or else the
+    /// draft's, no page count, place, or edition statement, and the tags' narrators beside its
+    /// other contributors.
+    pub fn for_audiobook(&mut self, embedded: &Metadata) {
+        self.work.work_type = WorkType::Audio;
+        let edition = &mut self.edition;
+        edition.identifiers.clone_from(&embedded.identifiers);
+        edition.publisher.clone_from(&embedded.publisher);
+        edition.year = embedded.date.as_deref().and_then(year).or(edition.year);
+        edition.pages = None;
+        edition.place = None;
+        edition.edition_statement = None;
+        let narrators = embedded
+            .creators
+            .iter()
+            .filter(|creator| creator.role == Some(Role::Narrator))
+            .map(ContributorDraft::from);
+        for narrator in narrators {
+            let named = edition
+                .contributors
+                .iter()
+                .any(|person| person.role == narrator.role && person.name == narrator.name);
+            if !named {
+                edition.contributors.push(narrator);
+            }
+        }
+    }
+}
+
 impl EditionDraft {
     /// The non-filing count that the draft gives, or else the count of the leading article of
     /// the title proper in the edition's language.
@@ -701,6 +733,97 @@ mod tests {
                 ],
             )
         );
+    }
+
+    #[test]
+    fn an_audiobook_draft_keeps_the_work_and_takes_the_edition_from_the_tags() {
+        let mut printed = Draft::from_candidate(
+            &Candidate {
+                work: WorkRecord {
+                    title: Some("The Iliad".into()),
+                    creators: vec![Contributor::new("Homer", None)],
+                    ..WorkRecord::default()
+                },
+                edition: EditionRecord {
+                    title: Some("The Iliad".into()),
+                    publisher: Some("Penguin".into()),
+                    place: Some("New York".into()),
+                    year: Some(1990),
+                    pages: Some(683),
+                    contributors: vec![
+                        Contributor::new("Robert Fagles", Some(Role::Translator)),
+                        Contributor::new("Derek Jacobi", Some(Role::Narrator)),
+                    ],
+                    identifiers: vec![Identifier {
+                        scheme: IdentifierScheme::Isbn13,
+                        value: "9780140445923".into(),
+                    }],
+                    ..EditionRecord::default()
+                },
+                sources: vec![SourceName::OpenLibrary],
+            },
+            ItemDraft::new(ItemKind::File),
+        );
+        let narrator = |name: &str| Creator {
+            name: name.into(),
+            role: Some(Role::Narrator),
+            file_as: None,
+        };
+        let asin = Identifier {
+            scheme: IdentifierScheme::Asin,
+            value: "B002V0QK4C".into(),
+        };
+        let cases = [
+            (
+                Metadata {
+                    creators: vec![narrator("Derek Jacobi"), narrator("Alex Jennings")],
+                    identifiers: vec![asin.clone()],
+                    publisher: Some("Penguin Audio".into()),
+                    date: Some("1992".into()),
+                    ..Metadata::default()
+                },
+                (Some("Penguin Audio"), Some(1992), vec![asin]),
+                vec![
+                    ("Robert Fagles", Some(Role::Translator)),
+                    ("Derek Jacobi", Some(Role::Narrator)),
+                    ("Alex Jennings", Some(Role::Narrator)),
+                ],
+            ),
+            (
+                Metadata::default(),
+                (None, Some(1990), vec![]),
+                vec![
+                    ("Robert Fagles", Some(Role::Translator)),
+                    ("Derek Jacobi", Some(Role::Narrator)),
+                ],
+            ),
+        ];
+        for (embedded, edition, people) in cases {
+            let mut draft = printed.clone();
+            draft.for_audiobook(&embedded);
+            assert_eq!(
+                (
+                    draft.work.work_type,
+                    names(&draft.work.contributors),
+                    (
+                        draft.edition.publisher.as_deref(),
+                        draft.edition.year,
+                        draft.edition.identifiers.clone(),
+                    ),
+                    (draft.edition.pages, draft.edition.place.as_deref()),
+                    names(&draft.edition.contributors),
+                ),
+                (
+                    WorkType::Audio,
+                    vec![("Homer", Some(Role::Author))],
+                    edition,
+                    (None, None),
+                    people,
+                )
+            );
+        }
+        printed.for_audiobook(&Metadata::default());
+        assert_eq!(printed.work.preferred_title, "The Iliad");
     }
 
     #[test]

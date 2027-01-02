@@ -423,6 +423,52 @@ pub async fn delete_photos<'c>(
     Ok(())
 }
 
+/// The files of the entry's audiobook folder with their SHA-256s as last recorded, in path order.
+///
+/// # Errors
+///
+/// Returns [`Error::Database`] when a query fails.
+pub async fn folder_files<'c>(
+    db: impl Executor<'c, Database = Sqlite>,
+    entry: IntakeId,
+) -> Result<Vec<(String, String)>, Error> {
+    Ok(
+        sqlx::query_as("SELECT path, sha256 FROM intake_files WHERE entry_id = ? ORDER BY path")
+            .bind(entry)
+            .fetch_all(db)
+            .await?,
+    )
+}
+
+/// Replaces the recorded files of the entry's audiobook folder, each path with its SHA-256.
+///
+/// # Errors
+///
+/// Returns [`Error::BrokenReference`] when the entry does not exist, and [`Error::Database`] when a
+/// query fails.
+pub async fn set_folder_files(
+    conn: &mut SqliteConnection,
+    entry: IntakeId,
+    files: &[(String, String)],
+) -> Result<(), Error> {
+    let mut tx = conn.begin().await?;
+    sqlx::query("DELETE FROM intake_files WHERE entry_id = ?")
+        .bind(entry)
+        .execute(&mut *tx)
+        .await?;
+    for (path, sha256) in files {
+        sqlx::query("INSERT INTO intake_files (entry_id, path, sha256) VALUES (?, ?, ?)")
+            .bind(entry)
+            .bind(path)
+            .bind(sha256)
+            .execute(&mut *tx)
+            .await
+            .map_err(Error::constraint(ENTITY))?;
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;

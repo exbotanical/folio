@@ -191,12 +191,19 @@ impl Archive {
     /// An archive whose configuration file has `extra` appended to the paths, and whose intake
     /// runs only when a test asks for each step.
     pub async fn new(extra: &str) -> Self {
-        Self::build(MANUAL, extra, "https://covers.test").await
+        Self::build("inbox", MANUAL, extra, "https://covers.test").await
+    }
+
+    /// An archive as [`Archive::new`] makes it whose inbox pattern is `inbox` below the archive's
+    /// folder.
+    pub async fn with_inbox(inbox: &str, extra: &str) -> Self {
+        Self::build(inbox, MANUAL, extra, "https://covers.test").await
     }
 
     /// An archive with `intake.watch` and `intake.auto_apply` on.
     pub async fn automated(extra: &str) -> Self {
         Self::build(
+            "inbox",
             "watch = true\nauto_apply = true\nsettle_seconds = 0",
             extra,
             "https://covers.test",
@@ -208,6 +215,7 @@ impl Archive {
     /// and whose intake runs only when a test asks for each step.
     pub async fn settling(extra: &str) -> Self {
         Self::build(
+            "inbox",
             "watch = false\nauto_apply = false\nsettle_seconds = 30",
             extra,
             "https://covers.test",
@@ -218,17 +226,19 @@ impl Archive {
     /// An archive whose configuration file has `extra` appended and whose Open Library covers
     /// are served under `/covers` of the mock server.
     pub async fn with_covers(extra: &str) -> Self {
-        Self::build(MANUAL, extra, "/covers").await
+        Self::build("inbox", MANUAL, extra, "/covers").await
     }
 
-    async fn build(intake: &str, extra: &str, covers: &str) -> Self {
+    /// Builds the archive; `{root}` in `extra` stands for the archive's folder.
+    async fn build(inbox: &str, intake: &str, extra: &str, covers: &str) -> Self {
         let dir = tempfile::tempdir().unwrap();
         for folder in ["books", "inbox", "captures", "trash"] {
             std::fs::create_dir_all(dir.path().join(folder)).unwrap();
         }
         let root = dir.path().display();
+        let extra = extra.replace("{root}", &root.to_string());
         let text = format!(
-            "[archive]\nroot = \"{root}/books\"\n\n[intake]\ninbox = [\"{root}/inbox\"]\n\
+            "[archive]\nroot = \"{root}/books\"\n\n[intake]\ninbox = [\"{root}/{inbox}\"]\n\
              captures = \"{root}/captures\"\n{intake}\n\n{extra}\n"
         );
         let config_path = dir.path().join("config.toml");

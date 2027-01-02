@@ -29,6 +29,7 @@ export const AXES: readonly { value: Axis; label: string }[] = [
 export const HOLDINGS: readonly { value: Holding; label: string }[] = [
   { value: 'pdf', label: 'PDF' },
   { value: 'epub', label: 'EPUB' },
+  { value: 'audiobook', label: 'Audiobook' },
   { value: 'physical', label: 'Physical' },
   { value: 'digital_and_physical', label: 'Digital and physical' },
 ]

@@ -203,7 +203,7 @@ pub async fn delete(
 }
 
 /// Lists each sync account's latest position in the item's file, matched by the file's
-/// `KOReader` partial MD5.
+/// `KOReader` partial MD5; an audiobook has none.
 #[utoipa::path(
     get,
     operation_id = "listItemProgress",
@@ -224,7 +224,10 @@ pub async fn progress(
         .await?
         .and_then(|stored| stored.file)
         .ok_or_else(|| ApiError::not_found("the file item"))?;
-    let positions = store::kosync::progress_of_document(pool, &file.partial_md5).await?;
+    let Some(document) = file.partial_md5 else {
+        return Ok(Json(Vec::new()));
+    };
+    let positions = store::kosync::progress_of_document(pool, &document).await?;
     Ok(Json(
         positions
             .into_iter()

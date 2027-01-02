@@ -3,7 +3,7 @@ import { computed } from 'vue'
 
 import { roleLabel } from '../../../lib/catalogue/roles'
 import { fieldsOf } from '../../../lib/fields/owners'
-import { fieldRows } from '../../../lib/library/describe'
+import { AUDIOBOOK, fieldRows } from '../../../lib/library/describe'
 import CoverThumb from '../library/CoverThumb.vue'
 
 import ItemCard from './ItemCard.vue'
@@ -28,6 +28,12 @@ const series = computed(() =>
 const fields = computed(() =>
   fieldRows(fieldsOf(props.fieldEntries, 'edition'), props.edition.fields),
 )
+// An audiobook's cover is the picture that its audio files embed.
+const covered = computed(
+  () =>
+    props.edition.cover_url != null ||
+    props.edition.items.some(item => item.file?.format === AUDIOBOOK),
+)
 </script>
 
 <template>
@@ -37,11 +43,7 @@ const fields = computed(() =>
     data-test="edition"
   >
     <div class="head">
-      <CoverThumb
-        :edition="edition.cover_url ? edition.id : null"
-        :title="title"
-        size="large"
-      />
+      <CoverThumb :edition="covered ? edition.id : null" :title="title" size="large" />
       <div>
         <h2 :id="`edition-${edition.id}-title`">{{ title }}</h2>
         <dl>

@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest'
 
 import {
   byteSize,
+  duration,
   fieldRows,
   fieldText,
+  formatLabel,
   localDate,
   readingOf,
   utcTime,
@@ -27,6 +29,29 @@ describe('byteSize', () => {
     [1_250_000, '1.3 MB'],
   ])('writes %i bytes as %s', (bytes, text) => {
     expect(byteSize(bytes)).toBe(text)
+  })
+})
+
+describe('formatLabel', () => {
+  it.each([
+    ['audiobook', 'Audiobook'],
+    ['epub', 'EPUB'],
+    ['pdf', 'PDF'],
+  ])('names the format %s %s', (format, label) => {
+    expect(formatLabel(format)).toBe(label)
+  })
+})
+
+describe('duration', () => {
+  it.each([
+    [0, '0 s'],
+    [59, '59 s'],
+    [60, '1 min 0 s'],
+    [3599, '59 min 59 s'],
+    [3600, '1 h 00 min'],
+    [36_300, '10 h 05 min'],
+  ])('writes %i seconds as %s', (seconds, text) => {
+    expect(duration(seconds)).toBe(text)
   })
 })
 

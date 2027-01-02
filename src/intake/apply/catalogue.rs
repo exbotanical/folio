@@ -218,9 +218,18 @@ impl Described {
     }
 
     /// The metadata to embed in the item's file: the edition's titles and publication, every
-    /// contributor with a role and a sort form, and the LCSH headings as subjects.
-    pub(super) fn metadata(&self) -> Metadata {
+    /// contributor with a role and a sort form, the LCSH headings as subjects, and the label of
+    /// the work's form, or else of `rule_form`, as the genre.
+    pub(super) fn metadata(&self, config: &Config, rule_form: Option<&Form>) -> Metadata {
         let edition = &self.edition;
+        let form = self.work.form.as_ref().or(rule_form);
+        let genre = form.and_then(|form| {
+            config
+                .forms
+                .iter()
+                .find(|rule| rule.key == form.key)
+                .map(|rule| rule.label.clone())
+        });
         Metadata {
             title: Some(edition.title_proper.clone()),
             subtitle: edition.subtitle.clone(),
@@ -252,6 +261,7 @@ impl Described {
                 .filter(|classification| classification.scheme == ClassificationScheme::Lcsh)
                 .map(|classification| classification.value.clone())
                 .collect(),
+            genre,
         }
     }
 }

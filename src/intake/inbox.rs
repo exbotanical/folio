@@ -1,6 +1,7 @@
 //! The files that the inbox patterns name: a pattern that matches a folder names the files
-//! directly in it, and a pattern that matches a file names that file. The ignore patterns, hidden
-//! names, and the names that browsers and download clients give partial files are never read.
+//! directly in it, and a pattern that matches a file names that file; and the folders that the
+//! audiobook patterns name. The ignore patterns, hidden names, and the names that browsers and
+//! download clients give partial files are never read.
 
 use std::collections::BTreeSet;
 use std::ffi::OsStr;
@@ -38,11 +39,51 @@ pub fn files(
     Ok(found)
 }
 
+/// The folders that the `audiobooks` patterns match and `ignore` does not cover, in path order,
+/// each without the folders inside it, such as its disc subfolders, that a pattern also matches.
+/// A file that the patterns match is left out.
+///
+/// # Errors
+///
+/// Returns the path and the I/O error of a folder that cannot be read.
+pub fn folders(
+    audiobooks: &[PathPattern],
+    ignore: &[PathPattern],
+) -> Result<BTreeSet<PathBuf>, (PathBuf, io::Error)> {
+    let mut found = BTreeSet::new();
+    for pattern in audiobooks {
+        for (path, is_folder) in matches(pattern, ignore)? {
+            if is_folder {
+                found.insert(path);
+            }
+        }
+    }
+    let inner: Vec<PathBuf> = found
+        .iter()
+        .filter(|path| {
+            path.ancestors()
+                .skip(1)
+                .any(|ancestor| found.contains(ancestor))
+        })
+        .cloned()
+        .collect();
+    for path in inner {
+        found.remove(&path);
+    }
+    Ok(found)
+}
+
 /// Whether the name of a file or folder is hidden or marks a file that is still being written.
 #[must_use]
 pub fn is_skipped(name: &OsStr) -> bool {
+    name.to_string_lossy().starts_with('.') || is_partial(name)
+}
+
+/// Whether the name marks a file that a browser or download client is still writing.
+#[must_use]
+pub fn is_partial(name: &OsStr) -> bool {
     let name = name.to_string_lossy().to_lowercase();
-    name.starts_with('.') || PARTIAL_ENDINGS.iter().any(|ending| name.ends_with(ending))
+    PARTIAL_ENDINGS.iter().any(|ending| name.ends_with(ending))
 }
 
 /// The folders and regular files that `pattern` matches, each with whether it is a folder,
@@ -193,6 +234,37 @@ mod tests {
             let expected: BTreeSet<PathBuf> =
                 expected.iter().map(|path| dir.path().join(path)).collect();
             assert_eq!(found, expected, "{inbox:?} {ignore:?}");
+        }
+    }
+
+    #[test]
+    fn audiobook_patterns_select_the_outermost_folders() {
+        type Case<'a> = (&'a [&'a str], &'a [&'a str], &'a [&'a str]);
+        let dir = tree(&[
+            "a/Book One/01.mp3",
+            "a/Book Two/CD1/01.mp3",
+            "a/Book Two/CD2/01.mp3",
+            "a/.hidden/01.mp3",
+            "a/loose.m4b",
+            "a/incomplete/Book/01.mp3",
+            "music/Album/01.flac",
+        ]);
+        let cases: [Case; 5] = [
+            (&["a/*"], &[], &["a/Book One", "a/Book Two", "a/incomplete"]),
+            (&["a/*"], &["a/incomplete"], &["a/Book One", "a/Book Two"]),
+            (&["a/**"], &["a/incomplete"], &["a/Book One", "a/Book Two"]),
+            (&["a/Book Two"], &[], &["a/Book Two"]),
+            (&[], &[], &[]),
+        ];
+        for (audiobooks, ignore, expected) in cases {
+            let found = folders(
+                &compiled(dir.path(), audiobooks),
+                &compiled(dir.path(), ignore),
+            )
+            .unwrap();
+            let expected: BTreeSet<PathBuf> =
+                expected.iter().map(|path| dir.path().join(path)).collect();
+            assert_eq!(found, expected, "{audiobooks:?} {ignore:?}");
         }
     }
 

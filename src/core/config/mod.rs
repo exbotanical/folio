@@ -78,6 +78,8 @@ pub struct Archive {
 pub struct Intake {
     /// The patterns of the folders and files that an inbox scan reads.
     pub inbox: Vec<PathPattern>,
+    /// The patterns of the folders that an inbox scan records as audiobooks.
+    pub audiobooks: Vec<PathPattern>,
     /// The patterns of the folders and files that an inbox scan never records or descends into.
     pub ignore: Vec<PathPattern>,
     /// How long a file's size and modification time stay unchanged before a scan records it.
@@ -227,6 +229,7 @@ impl Config {
             },
             intake: IntakeFile {
                 inbox: Some(pattern_texts(&self.intake.inbox)),
+                audiobooks: pattern_texts(&self.intake.audiobooks),
                 ignore: pattern_texts(&self.intake.ignore),
                 settle_seconds: Some(self.intake.settle.as_secs()),
                 captures: Some(path_text(&self.intake.captures)?),
@@ -302,6 +305,7 @@ struct ArchiveFile {
 struct IntakeFile {
     #[serde(skip_serializing_if = "Option::is_none")]
     inbox: Option<Vec<String>>,
+    audiobooks: Vec<String>,
     ignore: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     settle_seconds: Option<u64>,
@@ -393,6 +397,7 @@ fn resolve(file: ConfigFile, dirs: &Dirs) -> Result<Config, ConfigError> {
         .inbox
         .unwrap_or_else(|| vec![DEFAULT_INBOX.to_owned()]);
     let inbox = patterns("intake.inbox", dirs, &inbox)?;
+    let audiobooks = patterns("intake.audiobooks", dirs, &file.intake.audiobooks)?;
     let ignore = patterns("intake.ignore", dirs, &file.intake.ignore)?;
     let apply_threshold = file
         .intake
@@ -421,6 +426,7 @@ fn resolve(file: ConfigFile, dirs: &Dirs) -> Result<Config, ConfigError> {
         },
         intake: Intake {
             inbox,
+            audiobooks,
             ignore,
             settle: Duration::from_secs(
                 file.intake.settle_seconds.unwrap_or(DEFAULT_SETTLE_SECONDS),
@@ -562,15 +568,21 @@ mod tests {
     }
 
     #[test]
-    fn the_ignore_patterns_and_the_settle_time_replace_their_defaults() {
+    fn the_audiobook_and_ignore_patterns_and_the_settle_time_replace_their_defaults() {
         let config = parse(
-            "[intake]\nignore = [\"~/Downloads/incomplete\", \"/srv/**/*.tmp\"]\n\
+            "[intake]\naudiobooks = [\"~/Downloads/audiobooks/*\"]\n\
+             ignore = [\"~/Downloads/incomplete\", \"/srv/**/*.tmp\"]\n\
              settle_seconds = 5",
         )
         .unwrap();
         assert_eq!(
-            (config.intake.ignore, config.intake.settle),
             (
+                config.intake.audiobooks,
+                config.intake.ignore,
+                config.intake.settle
+            ),
+            (
+                patterns(&["/home/u/Downloads/audiobooks/*"]),
                 patterns(&["/home/u/Downloads/incomplete", "/srv/**/*.tmp"]),
                 Duration::from_secs(5)
             )
@@ -601,6 +613,7 @@ mod tests {
                 },
                 Intake {
                     inbox: vec![PathPattern::new("/home/u/Downloads").unwrap()],
+                    audiobooks: vec![],
                     ignore: vec![],
                     settle: Duration::from_secs(30),
                     captures: "/home/u/.local/share/folio/captures".into(),
@@ -790,6 +803,7 @@ mod tests {
             ("[intake]\ninbox = [\"/ok\", \"inbox\"]", "relative"),
             ("[intake]\ncaptures = \"~user/x\"", "relative"),
             ("[intake]\nignore = [\"incomplete\"]", "relative"),
+            ("[intake]\naudiobooks = [\"audiobooks\"]", "relative"),
             ("[intake]\ninbox = [\"/d/[a\"]", "pattern"),
             ("[intake]\nignore = [\"~/{a\"]", "pattern"),
             ("[intake]\nsettle_seconds = -1", "parse"),

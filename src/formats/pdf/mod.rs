@@ -13,7 +13,9 @@ use lopdf::{
     Dictionary, Document, Object, ObjectId, Stream, decode_text_string, dictionary, text_string,
 };
 
-use super::{Creator, Format, FormatError, Metadata, Sections, WriteBlock, non_empty};
+use super::{
+    Creator, Encode, Format, FormatError, Metadata, Sections, WriteBlock, non_empty, stage_file,
+};
 use crate::core::model::role::Role;
 
 const MAGIC: &[u8] = b"%PDF-";
@@ -80,6 +82,17 @@ impl Format for Pdf {
         Ok(is_signed(&document).then_some(WriteBlock::Signed))
     }
 
+    fn stage(
+        &self,
+        source: &Path,
+        metadata: Option<&Metadata>,
+        staged: &Path,
+    ) -> Result<(), FormatError> {
+        stage_file(self, source, metadata, staged)
+    }
+}
+
+impl Encode for Pdf {
     /// Writes `/Info` and the XMP packet with the same values, keeping the XMP properties that
     /// folio does not own, then rewrites the whole file.
     fn encode(
@@ -419,6 +432,7 @@ mod tests {
                 number: Some("2".into()),
             }),
             subjects: vec!["Mythology, Norse".into(), "Civilization--History".into()],
+            genre: None,
         }
     }
 

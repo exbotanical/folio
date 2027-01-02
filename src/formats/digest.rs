@@ -1,6 +1,6 @@
-//! The content digests recorded for a file item: SHA-256 of the whole file, and the partial MD5
-//! that `KOReader` identifies a document by; and the MD5 key that `KOReader` sends for a sync
-//! password.
+//! The content digests recorded for a file item: SHA-256 of the whole file or of a folder's
+//! files, and the partial MD5 that `KOReader` identifies a document by; and the MD5 key that
+//! `KOReader` sends for a sync password.
 
 use std::fmt::Write as _;
 use std::fs::File;
@@ -9,6 +9,8 @@ use std::path::Path;
 
 use md5::Md5;
 use sha2::{Digest, Sha256};
+
+use super::folder::{self, FolderFile};
 
 const READ_BUFFER: usize = 64 * 1024;
 
@@ -35,6 +37,48 @@ pub fn sha256(path: &Path) -> io::Result<String> {
         hasher.update(&buffer[..read]);
     }
     Ok(hex(&hasher.finalize()))
+}
+
+/// Returns the SHA-256 of the file at `path`, or of the folder at `path` as [`listing_sha256`]
+/// computes it from its files.
+///
+/// # Errors
+///
+/// Returns the I/O error when the file or a file of the folder cannot be read.
+pub fn content_sha256(path: &Path) -> io::Result<String> {
+    if std::fs::metadata(path)?.is_dir() {
+        Ok(listing_sha256(&listing(&folder::files(path)?)?))
+    } else {
+        sha256(path)
+    }
+}
+
+/// The relative path and the SHA-256 of each of a folder's files, in their order.
+///
+/// # Errors
+///
+/// Returns the I/O error when a file cannot be read.
+pub fn listing(files: &[FolderFile]) -> io::Result<Vec<(String, String)>> {
+    files
+        .iter()
+        .map(|file| Ok((file.relative.clone(), sha256(&file.path)?)))
+        .collect()
+}
+
+/// The SHA-256 of a folder from the relative paths and SHA-256s of its files: the digest of
+/// each path and digest in path order, each followed by a NUL byte.
+#[must_use]
+pub fn listing_sha256(listing: &[(String, String)]) -> String {
+    let mut sorted: Vec<&(String, String)> = listing.iter().collect();
+    sorted.sort();
+    let mut hasher = Sha256::new();
+    for (relative, digest) in sorted {
+        for part in [relative, digest] {
+            hasher.update(part.as_bytes());
+            hasher.update([0]);
+        }
+    }
+    hex(&hasher.finalize())
 }
 
 /// Returns the lowercase hexadecimal SHA-256 of `bytes`.
@@ -177,10 +221,54 @@ mod tests {
     }
 
     #[test]
+    fn a_folder_digest_covers_each_relative_path_and_content_in_path_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let book = |name: &str, files: &[(&str, &str)]| {
+            let folder = dir.path().join(name);
+            for (relative, content) in files {
+                let path = folder.join(relative);
+                std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+                std::fs::write(path, content).unwrap();
+            }
+            content_sha256(&folder).unwrap()
+        };
+        let original = book("a", &[("01.mp3", "one"), ("CD2/01.mp3", "two")]);
+        let cases = [
+            (
+                "same files",
+                book("b", &[("CD2/01.mp3", "two"), ("01.mp3", "one")]),
+                true,
+            ),
+            (
+                "renamed file",
+                book("c", &[("01.mp3", "one"), ("CD2/02.mp3", "two")]),
+                false,
+            ),
+            (
+                "changed content",
+                book("d", &[("01.mp3", "one"), ("CD2/01.mp3", "2")]),
+                false,
+            ),
+            (
+                "moved separator",
+                book("e", &[("01.mp3o", "ne"), ("CD2/01.mp3", "two")]),
+                false,
+            ),
+        ];
+        for (name, digest, equal) in cases {
+            assert_eq!(digest == original, equal, "{name}");
+        }
+        let file = dir.path().join("single.mp3");
+        std::fs::write(&file, "one").unwrap();
+        assert_eq!(content_sha256(&file).unwrap(), sha256(&file).unwrap());
+    }
+
+    #[test]
     fn a_missing_file_is_an_error() {
         let dir = tempfile::tempdir().unwrap();
         let missing = dir.path().join("missing");
         assert!(sha256(&missing).is_err());
         assert!(partial_md5(&missing).is_err());
+        assert!(content_sha256(&missing).is_err());
     }
 }

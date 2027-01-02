@@ -23,6 +23,7 @@ use crate::core::model::subject::AssignmentSource;
 use crate::core::model::work::{Form, Work, WorkId};
 use crate::core::naming;
 use crate::core::title::{self, EditionTitle, TitleSources};
+use crate::formats::audiobook;
 use crate::store::{self, agents, editions, items, subjects, works};
 
 /// A failed re-evaluation.
@@ -378,11 +379,15 @@ async fn renames(
                 .find(|(id, _)| *id == part)
                 .and_then(|(_, part)| naming::volume_number(&part.designation))
         });
-        let extension = Path::new(&file.path)
-            .extension()
-            .map_or_else(String::new, |extension| {
-                extension.to_string_lossy().into_owned()
-            });
+        let extension = if file.format == audiobook::NAME {
+            String::new()
+        } else {
+            Path::new(&file.path)
+                .extension()
+                .map_or_else(String::new, |extension| {
+                    extension.to_string_lossy().into_owned()
+                })
+        };
         let to = naming::item_file_name(
             work,
             edition,
@@ -583,7 +588,8 @@ mod tests {
             format: "pdf".into(),
             byte_size: 4,
             sha256: "0".repeat(64),
-            partial_md5: "0".repeat(32),
+            partial_md5: Some("0".repeat(32)),
+            audio: None,
         };
         items::set_file(&mut *conn, &item, &file).await.unwrap();
         item
@@ -696,6 +702,62 @@ mod tests {
         );
         drop(conn);
         assert_eq!(plan_all(&seeded.pool, &seeded.config).await.unwrap(), []);
+    }
+
+    #[tokio::test]
+    async fn an_audiobook_folder_is_renamed_without_an_extension() {
+        let seeded = seeded().await;
+        let mut conn = seeded.pool.acquire().await.unwrap();
+        let edition = items::get(&mut conn, &seeded.item)
+            .await
+            .unwrap()
+            .unwrap()
+            .item
+            .edition;
+        let item = Item {
+            edition,
+            part: None,
+            kind: ItemKind::File,
+            fields: serde_json::Map::new(),
+            notes: None,
+        };
+        let item = items::create(&mut conn, &seeded.config.fields, &item)
+            .await
+            .unwrap();
+        let old = format!(
+            "Spengler, Oswald - Untergang des Abendlandes, Vol. 1 (1991) [{}]",
+            item.0
+        );
+        fs::create_dir_all(seeded.root.path().join(&old).join("CD1")).unwrap();
+        fs::write(seeded.root.path().join(&old).join("CD1/01.mp3"), b"mp3").unwrap();
+        let file = ItemFile {
+            path: old.clone(),
+            format: audiobook::NAME.into(),
+            byte_size: 3,
+            sha256: "0".repeat(64),
+            partial_md5: None,
+            audio: None,
+        };
+        items::set_file(&mut *conn, &item, &file).await.unwrap();
+        drop(conn);
+        for plan in plan_all(&seeded.pool, &seeded.config).await.unwrap() {
+            apply(&seeded.pool, &seeded.config, &plan).await.unwrap();
+        }
+        let mut conn = seeded.pool.acquire().await.unwrap();
+        let stored = items::get(&mut conn, &item).await.unwrap().unwrap();
+        let new = format!(
+            "Spengler, Oswald - The Decline of the West (1991) [{}]",
+            item.0
+        );
+        let path = stored.file.unwrap().path;
+        assert_eq!(
+            (
+                path.as_str(),
+                fs::read(seeded.root.path().join(&new).join("CD1/01.mp3")).unwrap(),
+                seeded.root.path().join(&old).exists(),
+            ),
+            (new.as_str(), b"mp3".to_vec(), false)
+        );
     }
 
     #[tokio::test]

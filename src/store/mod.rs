@@ -297,6 +297,7 @@ mod tests {
                 "editions",
                 "file_checks",
                 "intake_entries",
+                "intake_files",
                 "item_files",
                 "item_location",
                 "items",

@@ -21,7 +21,7 @@ use crate::core::model::edition::{Identifier, IdentifierScheme};
 use crate::core::model::intake::{IntakeId, IntakeOrigin, IntakeStatus, StoredIntakeEntry};
 use crate::core::model::item::ItemKind;
 use crate::core::report::report;
-use crate::formats::{Creator, Format, Metadata, Registry, WriteBlock};
+use crate::formats::{Creator, Format, Metadata, Registry, WriteBlock, audiobook};
 use crate::store;
 
 /// What identification reads from a file.
@@ -329,11 +329,18 @@ async fn propose_file(intake: &Intake, path: &Path, sha256: &str) -> Result<Prop
     let formats = intake.formats.clone();
     let owned = path.to_owned();
     let inspected = tokio::task::spawn_blocking(move || inspect(&formats, &owned)).await??;
-    let stem = path
-        .file_stem()
-        .map_or_else(String::new, |stem| stem.to_string_lossy().into_owned());
+    let audiobook = inspected.format == audiobook::NAME;
+    let stem = if path.is_dir() {
+        path.file_name()
+    } else {
+        path.file_stem()
+    }
+    .map_or_else(String::new, |stem| stem.to_string_lossy().into_owned());
     let item = ItemDraft::new(ItemKind::File);
-    let fallback = Draft::from_embedded(&inspected.embedded, &stem, item.clone());
+    let mut fallback = Draft::from_embedded(&inspected.embedded, &stem, item.clone());
+    if audiobook {
+        fallback.for_audiobook(&inspected.embedded);
+    }
     let facts = FileFacts::new(
         inspected.format,
         &inspected.embedded,
@@ -381,6 +388,12 @@ async fn propose_file(intake: &Intake, path: &Path, sha256: &str) -> Result<Prop
         &item,
     )
     .await;
+    if audiobook {
+        proposal.draft.for_audiobook(&inspected.embedded);
+        for candidate in &mut proposal.candidates {
+            candidate.draft.for_audiobook(&inspected.embedded);
+        }
+    }
     proposal.file = Some(facts);
     proposal.write_block = inspected.write_block;
     duplicate::annotate(intake, &mut proposal, None, None).await?;

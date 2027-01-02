@@ -25,6 +25,7 @@ const emit = defineEmits<{
 const BADGES: Readonly<Record<Badge, string>> = {
   pdf: 'PDF',
   epub: 'EPUB',
+  audiobook: 'Audiobook',
   physical: 'Physical',
   on_loan: 'On loan',
 }

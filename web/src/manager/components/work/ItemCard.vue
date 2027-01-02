@@ -6,7 +6,15 @@ import { messageOf } from '../../../api/client'
 import IconButton from '../../../components/common/IconButton.vue'
 import { copyText, pageClipboard } from '../../../lib/clipboard'
 import { fieldsOf } from '../../../lib/fields/owners'
-import { byteSize, fieldRows, localDate, utcTime } from '../../../lib/library/describe'
+import {
+  AUDIOBOOK,
+  byteSize,
+  duration,
+  fieldRows,
+  formatLabel,
+  localDate,
+  utcTime,
+} from '../../../lib/library/describe'
 import { useDeleteItem, useLend, useOpenItem, useReturn } from '../../queries/library'
 
 import DeleteDialog from './DeleteDialog.vue'
@@ -25,11 +33,23 @@ const opened = ref(false)
 const attempted = ref(false)
 
 const physical = computed(() => props.item.kind === 'physical')
-const heading = computed(() =>
-  physical.value
-    ? 'Physical copy'
-    : `File: ${(props.item.file?.format ?? 'file').toUpperCase()}`,
-)
+const audiobook = computed(() => props.item.file?.format === AUDIOBOOK)
+const heading = computed(() => {
+  if (physical.value) {
+    return 'Physical copy'
+  }
+  return audiobook.value
+    ? 'Audiobook'
+    : `File: ${formatLabel(props.item.file?.format ?? 'file')}`
+})
+const deleteTitle = computed(() => {
+  if (physical.value) {
+    return 'Delete this physical copy?'
+  }
+  return audiobook.value
+    ? 'Delete the audiobook folder?'
+    : `Delete the ${formatLabel(props.item.file?.format ?? 'file')} file?`
+})
 const loan = computed(() =>
   props.item.loans.find(candidate => candidate.returned_at == null),
 )
@@ -124,13 +144,19 @@ async function returnCopy(): Promise<void> {
       <div class="toolbar" role="group" :aria-label="`Actions on ${heading}`">
         <template v-if="item.file">
           <IconButton
-            :label="`Open ${heading} in the desktop reader`"
+            :label="
+              audiobook
+                ? `Open the folder of ${heading} on the desktop`
+                : `Open ${heading} in the desktop reader`
+            "
             :icon="ExternalLink"
             :disabled="open.isLoading.value"
             @click="openFile"
           />
           <IconButton
-            :label="`Download ${heading}`"
+            :label="
+              audiobook ? `Download ${heading} as a ZIP archive` : `Download ${heading}`
+            "
             :icon="Download"
             :href="`files/${item.id}?download=1`"
             download
@@ -148,11 +174,7 @@ async function returnCopy(): Promise<void> {
           icon
           trigger="Delete"
           :target="heading"
-          :title="
-            physical
-              ? 'Delete this physical copy?'
-              : `Delete the ${(item.file?.format ?? 'file').toUpperCase()} file?`
-          "
+          :title="deleteTitle"
           effect="The catalogue loses the item with its loans; the edition, its other items, and the work stay."
           :files="files"
           :busy="remove.isLoading.value"
@@ -161,12 +183,22 @@ async function returnCopy(): Promise<void> {
       </div>
     </header>
     <p v-if="copied" class="toast" role="status" data-test="copied">{{ copied }}</p>
-    <p v-if="opened" class="toast" role="status">The desktop reader opens the file.</p>
+    <p v-if="opened" class="toast" role="status">
+      {{
+        audiobook ? 'The desktop opens the folder.' : 'The desktop reader opens the file.'
+      }}
+    </p>
     <dl>
       <template v-if="item.file">
         <dt>Size</dt>
         <dd>{{ byteSize(item.file.byte_size) }}</dd>
-        <dt>File name</dt>
+        <template v-if="item.file.audio">
+          <dt>Tracks</dt>
+          <dd data-test="tracks">{{ item.file.audio.tracks }}</dd>
+          <dt>Duration</dt>
+          <dd data-test="duration">{{ duration(item.file.audio.duration_seconds) }}</dd>
+        </template>
+        <dt>{{ audiobook ? 'Folder name' : 'File name' }}</dt>
         <dd class="path">{{ item.file.path }}</dd>
         <template v-if="item.absolute_path">
           <dt>Path</dt>

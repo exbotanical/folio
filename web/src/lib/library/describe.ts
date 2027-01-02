@@ -11,6 +11,25 @@ export const READING_STATUSES: readonly { value: ReadingStatus; label: string }[
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/
 
+/** The format name of an audiobook, which is a folder of audio files. */
+export const AUDIOBOOK = 'audiobook'
+
+/** The name that the apps show for a file format: Audiobook, or the format in capitals. */
+export function formatLabel(format: string): string {
+  return format === AUDIOBOOK ? 'Audiobook' : format.toUpperCase()
+}
+
+/** A duration in seconds as hours and minutes, or under an hour as minutes and seconds. */
+export function duration(seconds: number): string {
+  const hours = Math.floor(seconds / 3600)
+  const minutes = Math.floor((seconds % 3600) / 60)
+  const rest = seconds % 60
+  if (hours > 0) {
+    return `${String(hours)} h ${String(minutes).padStart(2, '0')} min`
+  }
+  return minutes > 0 ? `${String(minutes)} min ${String(rest)} s` : `${String(rest)} s`
+}
+
 /** The size of a file in bytes, kilobytes, or megabytes of 1000. */
 export function byteSize(bytes: number): string {
   if (bytes < 1000) {

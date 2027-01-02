@@ -1,13 +1,15 @@
-//! Book file formats behind one trait: detection by extension and magic bytes, embedded
-//! metadata, text of chosen pages or documents, and metadata writes that replace the file only
-//! after the new file reads back.
+//! Book file formats behind one trait: detection by extension and magic bytes, or of a folder by
+//! its files, embedded metadata, text of chosen pages or documents, and the archive copy with
+//! metadata written into it, which is kept only after it reads back.
 
+pub mod audiobook;
 pub mod digest;
 pub mod epub;
+pub mod folder;
 pub mod pdf;
 mod replace;
 
-use std::fs::File;
+use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
@@ -31,7 +33,8 @@ pub struct Creator {
     pub file_as: Option<String>,
 }
 
-/// The metadata embedded in a book file, and the values a write embeds.
+/// The metadata embedded in a book file or in the tags of an audiobook's audio files, and the
+/// values a write embeds.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Metadata {
     pub title: Option<String>,
@@ -46,6 +49,8 @@ pub struct Metadata {
     pub identifiers: Vec<Identifier>,
     pub series: Option<Series>,
     pub subjects: Vec<String>,
+    /// The genre that the tags of an audio file name; the book formats carry none.
+    pub genre: Option<String>,
 }
 
 /// The sections whose text an extraction returns: the first `first` and the last `last`
@@ -98,6 +103,18 @@ pub enum FormatError {
 
     #[error("the PDF is digitally signed")]
     Signed,
+
+    #[error("reading the audio file {path}")]
+    Audio {
+        path: PathBuf,
+        source: lofty::error::FileParseError,
+    },
+
+    #[error("writing the tags of the audio file {path}")]
+    AudioTags {
+        path: PathBuf,
+        source: lofty::error::FileEncodingError,
+    },
 }
 
 impl FormatError {
@@ -116,7 +133,8 @@ impl FormatError {
     }
 }
 
-/// A book file format.
+/// A format of the archive's file items: a book file format, or audiobooks, whose items are
+/// folders of audio files.
 pub trait Format: Send + Sync {
     /// The name that `item_files.format` stores, such as `epub`.
     fn name(&self) -> &'static str;
@@ -151,6 +169,40 @@ pub trait Format: Send + Sync {
     /// Returns [`FormatError`] when the file cannot be read or is malformed.
     fn write_block(&self, path: &Path) -> Result<Option<WriteBlock>, FormatError>;
 
+    /// Whether the folder at `path` is an item of the format. Only a format whose items are
+    /// folders accepts one.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::Io`] when the folder cannot be read.
+    fn accepts_folder(&self, _path: &Path) -> Result<bool, FormatError> {
+        Ok(false)
+    }
+
+    /// The extension of an archived item's name, or `None` for an item that is a folder.
+    fn archive_extension(&self) -> Option<&'static str> {
+        self.extensions().first().copied()
+    }
+
+    /// Writes the archive copy of the item at `source` to `staged`, which does not exist yet:
+    /// with `metadata` written into it, or with its bytes unchanged without it. The copy is
+    /// checked to read back. A failure can leave a partial copy at `staged`, which the caller
+    /// removes.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError`] when the source cannot be read, or the copy cannot be written or
+    /// read back.
+    fn stage(
+        &self,
+        source: &Path,
+        metadata: Option<&Metadata>,
+        staged: &Path,
+    ) -> Result<(), FormatError>;
+}
+
+/// A format whose items are single files that metadata is encoded into.
+pub trait Encode: Format {
     /// Writes a copy of the file at `source` with `metadata` embedded to `target`.
     ///
     /// # Errors
@@ -178,6 +230,32 @@ pub trait Format: Send + Sync {
     }
 }
 
+/// The archive copy of a single file, as [`Format::stage`] describes it: encoded with
+/// `metadata`, or copied byte for byte without it, with the source's permissions.
+fn stage_file(
+    format: &impl Encode,
+    source: &Path,
+    metadata: Option<&Metadata>,
+    staged: &Path,
+) -> Result<(), FormatError> {
+    let permissions = fs::metadata(source)
+        .map_err(FormatError::io(source))?
+        .permissions();
+    let mut target = File::create_new(staged).map_err(FormatError::io(staged))?;
+    match metadata {
+        Some(metadata) => format.encode(source, metadata, &mut target)?,
+        None => File::open(source)
+            .and_then(|mut file| io::copy(&mut file, &mut target))
+            .map(drop)
+            .map_err(FormatError::io(source))?,
+    }
+    target
+        .sync_all()
+        .and_then(|()| fs::set_permissions(staged, permissions))
+        .map_err(FormatError::io(staged))?;
+    format.read(staged).map(drop)
+}
+
 /// The supported formats, which detection chooses among.
 #[derive(Clone)]
 pub struct Registry {
@@ -187,19 +265,27 @@ pub struct Registry {
 impl Default for Registry {
     fn default() -> Self {
         Self {
-            formats: vec![&epub::Epub, &pdf::Pdf],
+            formats: vec![&epub::Epub, &pdf::Pdf, &audiobook::Audiobook],
         }
     }
 }
 
 impl Registry {
     /// The format whose extension the path has and whose signature the file starts with, or
-    /// `None` when no format has both.
+    /// for a folder the format that accepts it; `None` when no format does.
     ///
     /// # Errors
     ///
-    /// Returns [`FormatError::Io`] when the file cannot be read.
+    /// Returns [`FormatError::Io`] when the file or folder cannot be read.
     pub fn detect(&self, path: &Path) -> Result<Option<&'static dyn Format>, FormatError> {
+        if fs::metadata(path).map_err(FormatError::io(path))?.is_dir() {
+            for format in &self.formats {
+                if format.accepts_folder(path)? {
+                    return Ok(Some(*format));
+                }
+            }
+            return Ok(None);
+        }
         let Some(extension) = path
             .extension()
             .and_then(|extension| extension.to_str())
@@ -254,6 +340,7 @@ pub(crate) fn format_identifier(identifier: &Identifier) -> String {
         IdentifierScheme::Oclc => "oclc",
         IdentifierScheme::Olid => "olid",
         IdentifierScheme::Doi => "doi",
+        IdentifierScheme::Asin => "asin",
     };
     format!("{prefix}:{}", identifier.value)
 }
@@ -266,6 +353,7 @@ fn identifier_scheme(name: &str) -> Option<IdentifierScheme> {
         "oclc" => Some(IdentifierScheme::Oclc),
         "olid" => Some(IdentifierScheme::Olid),
         "doi" => Some(IdentifierScheme::Doi),
+        "asin" => Some(IdentifierScheme::Asin),
         _ => None,
     }
 }
@@ -359,6 +447,7 @@ mod tests {
             (IdentifierScheme::Oclc, "21975268"),
             (IdentifierScheme::Olid, "OL1881063M"),
             (IdentifierScheme::Doi, "10.1000/182"),
+            (IdentifierScheme::Asin, "B002V0QK4C"),
         ] {
             let identifier = Identifier {
                 scheme,
@@ -377,7 +466,8 @@ mod tests {
         let registry = Registry::default();
         let pdf = b"%PDF-1.7\n".to_vec();
         let zip = b"PK\x03\x04rest".to_vec();
-        let cases: [(&str, &[u8], Option<&str>); 7] = [
+        let mp4 = b"\0\0\0\x20ftypM4B \0\0\x02\0".to_vec();
+        let cases: [(&str, &[u8], Option<&str>); 11] = [
             ("a.pdf", &pdf, Some("pdf")),
             ("b.PDF", &pdf, Some("pdf")),
             ("c.epub", &zip, Some("epub")),
@@ -385,6 +475,10 @@ mod tests {
             ("e.epub", &pdf, None),
             ("f.cbz", &zip, None),
             ("g", &pdf, None),
+            ("h.m4b", &mp4, Some("audiobook")),
+            ("i.M4B", &mp4, Some("audiobook")),
+            ("j.m4b", &zip, None),
+            ("k.m4a", &mp4, None),
         ];
         for (name, content, expected) in cases {
             let path = dir.path().join(name);

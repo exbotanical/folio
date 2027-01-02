@@ -39,6 +39,7 @@ const IDENTIFIER_SCHEMES: readonly { scheme: IdentifierScheme; label: string }[]
   { scheme: 'olid', label: 'Open Library ID' },
   { scheme: 'doi', label: 'DOI' },
   { scheme: 'issn', label: 'ISSN' },
+  { scheme: 'asin', label: 'ASIN' },
 ]
 
 const CLASSIFICATION_SCHEMES: readonly { scheme: ClassificationScheme; label: string }[] =

@@ -568,7 +568,8 @@ mod tests {
                 format: "pdf".into(),
                 byte_size: 4,
                 sha256: name.into(),
-                partial_md5: name.into(),
+                partial_md5: Some(name.into()),
+                audio: None,
             };
             items::set_file(&mut *conn, &item, &file).await.unwrap();
             stored.push(item);

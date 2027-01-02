@@ -1,5 +1,6 @@
-//! The checks of an intake entry's files, the inbox file or the photos of a capture, with their
-//! results kept per SHA-256 so that each content is checked once.
+//! The checks of an intake entry's files, the inbox file, the files of an inbox audiobook folder,
+//! or the photos of a capture, with their results kept per SHA-256 so that each content is
+//! checked once.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -12,7 +13,7 @@ use super::{Intake, IntakeError};
 use crate::checks::Check;
 use crate::core::model::intake::{IntakeOrigin, StoredIntakeEntry};
 use crate::core::report::report;
-use crate::formats::digest;
+use crate::formats::{digest, folder};
 use crate::store;
 use crate::store::checks::{CheckResult, Outcome};
 
@@ -40,8 +41,8 @@ pub struct EntryCheck {
     pub outcome: CheckOutcome,
     /// What the check found, such as a malware signature, or the error of its run.
     pub detail: Option<String>,
-    /// The file that the finding or the error concerns: the inbox file's path, or the stored
-    /// path of a capture photo.
+    /// The file that the finding or the error concerns: the inbox file's path, the path of a
+    /// file of an inbox audiobook folder, or the stored path of a capture photo.
     pub file: Option<String>,
     /// A condition that does not block, such as old malware signatures.
     pub warning: Option<String>,
@@ -121,11 +122,11 @@ pub fn found(checks: &[EntryCheck]) -> bool {
         .any(|check| check.outcome == CheckOutcome::Found)
 }
 
-/// The SHA-256 of the entry's inbox file as it is now; `None` for a capture.
+/// The SHA-256 of the entry's inbox file or folder as it is now; `None` for a capture.
 ///
 /// # Errors
 ///
-/// Returns [`IntakeError::Io`] when the file cannot be read.
+/// Returns [`IntakeError::Io`] when the file or folder cannot be read.
 pub async fn current_sha256(stored: &StoredIntakeEntry) -> Result<Option<String>, IntakeError> {
     match &stored.entry.origin {
         IntakeOrigin::Inbox { path, .. } => Ok(Some(hash(Path::new(path)).await?)),
@@ -142,9 +143,11 @@ pub fn recorded_sha256(stored: &StoredIntakeEntry) -> Option<&str> {
     }
 }
 
-/// The entry's files: the inbox file under `inbox_sha256` or its recorded digest, or the photos
-/// of a capture. With `hashing`, a photo stored without a digest is hashed and the digest
-/// recorded.
+/// The entry's files: the inbox file under `inbox_sha256` or its recorded digest, each file of an
+/// inbox audiobook folder, or the photos of a capture. With `hashing`, the files of a folder are
+/// hashed and their digests recorded, and a photo stored without a digest is hashed and the
+/// digest recorded; without it, a folder's files are those last recorded, or the folder without
+/// a digest when none are.
 async fn files(
     intake: &Intake,
     stored: &StoredIntakeEntry,
@@ -152,6 +155,9 @@ async fn files(
     inbox_sha256: Option<&str>,
 ) -> Result<Vec<EntryFile>, IntakeError> {
     match &stored.entry.origin {
+        IntakeOrigin::Inbox { path, .. } if Path::new(path).is_dir() => {
+            folder_files(intake, stored, Path::new(path), hashing).await
+        }
         IntakeOrigin::Inbox { path, sha256 } => Ok(vec![EntryFile {
             label: path.clone(),
             path: PathBuf::from(path),
@@ -188,6 +194,47 @@ async fn files(
             Ok(files)
         }
     }
+}
+
+/// The files of the entry's audiobook folder at `folder` with their SHA-256s: hashed now and
+/// recorded with `hashing`, else as last recorded.
+async fn folder_files(
+    intake: &Intake,
+    stored: &StoredIntakeEntry,
+    folder: &Path,
+    hashing: bool,
+) -> Result<Vec<EntryFile>, IntakeError> {
+    let listing = if hashing {
+        let owned = folder.to_owned();
+        let listing = tokio::task::spawn_blocking(move || {
+            folder::files(&owned).and_then(|files| digest::listing(&files))
+        })
+        .await?
+        .map_err(IntakeError::io(folder))?;
+        let mut conn = store::acquire(&intake.pool).await?;
+        store::intake::set_folder_files(&mut conn, stored.id, &listing).await?;
+        listing
+    } else {
+        store::intake::folder_files(&intake.pool, stored.id).await?
+    };
+    if listing.is_empty() {
+        return Ok(vec![EntryFile {
+            label: folder.to_string_lossy().into_owned(),
+            path: folder.to_owned(),
+            sha256: None,
+        }]);
+    }
+    Ok(listing
+        .into_iter()
+        .map(|(relative, sha256)| {
+            let path = folder.join(&relative);
+            EntryFile {
+                label: path.to_string_lossy().into_owned(),
+                path,
+                sha256: Some(sha256),
+            }
+        })
+        .collect())
 }
 
 /// Runs the check on the files that have no clean or found result, and stores a result for each.
@@ -303,7 +350,7 @@ fn rank(outcome: CheckOutcome) -> u8 {
 
 async fn hash(path: &Path) -> Result<String, IntakeError> {
     let owned = path.to_owned();
-    tokio::task::spawn_blocking(move || digest::sha256(&owned))
+    tokio::task::spawn_blocking(move || digest::content_sha256(&owned))
         .await?
         .map_err(IntakeError::io(path))
 }

@@ -182,7 +182,7 @@ async fn keep(cache: &Path, file: &Path, bytes: &[u8]) -> io::Result<()> {
 }
 
 /// The media type of an image by its leading bytes: JPEG, PNG, GIF, or WebP.
-fn image_type(bytes: &[u8]) -> Option<&'static str> {
+pub(crate) fn image_type(bytes: &[u8]) -> Option<&'static str> {
     match bytes {
         [0xFF, 0xD8, 0xFF, ..] => Some("image/jpeg"),
         [0x89, b'P', b'N', b'G', ..] => Some("image/png"),

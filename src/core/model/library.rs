@@ -22,6 +22,7 @@ pub enum Axis {
 pub enum Holding {
     Pdf,
     Epub,
+    Audiobook,
     Physical,
     /// At least one file and at least one physical copy.
     DigitalAndPhysical,
@@ -33,6 +34,7 @@ pub enum Holding {
 pub enum Badge {
     Pdf,
     Epub,
+    Audiobook,
     Physical,
     OnLoan,
 }

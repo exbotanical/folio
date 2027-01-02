@@ -86,6 +86,7 @@ pub(super) fn read(opf: &str) -> Result<Metadata, FormatError> {
             }),
         series: series(metadata, &refinements),
         subjects: dc("subject").filter_map(Element::trimmed_text).collect(),
+        genre: None,
     })
 }
 
@@ -459,6 +460,7 @@ mod tests {
                     number: Some("2".into()),
                 }),
                 subjects: vec!["Civilization".into()],
+                genre: None,
             }
         );
     }

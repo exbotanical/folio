@@ -4,7 +4,7 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 
 import { NOTHING } from '../../../../src/lib/library/selection'
 import ShelfTable from '../../../../src/manager/components/library/ShelfTable.vue'
-import { ROWS } from '../../../support/data'
+import { libraryRow, ROWS } from '../../../support/data'
 
 import type { Order, Sort } from '../../../../src/api/generated/types.gen'
 import type { Selection } from '../../../../src/lib/library/selection'
@@ -20,7 +20,7 @@ afterEach(() => {
   current = NOTHING
 })
 
-function table(selection: Selection = NOTHING) {
+function table(selection: Selection = NOTHING, rows = ROWS) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [{ path: '/:path(.*)*', component: { template: '<div />' } }],
@@ -29,7 +29,7 @@ function table(selection: Selection = NOTHING) {
     attachTo: document.body,
     global: { plugins: [router] },
     props: {
-      rows: ROWS,
+      rows,
       sort: SORT,
       order: ORDER,
       selection,
@@ -74,6 +74,15 @@ describe('ShelfTable', () => {
       sorted: 'Title ▲',
       placeholders: 1,
     })
+  })
+
+  it('marks an audiobook with its badge', () => {
+    const wrapper = table(NOTHING, [
+      libraryRow({ id: 9, title: 'Odyssey', badges: ['audiobook'] }),
+    ])
+    expect(wrapper.get('[data-test="row"]').findAll('td').at(-1)?.text()).toBe(
+      'Audiobook',
+    )
   })
 
   it('selects a range with a shift-click and toggles with a click', async () => {

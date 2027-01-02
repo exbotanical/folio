@@ -1,13 +1,15 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 
+import { formatLabel } from '../../../lib/library/describe'
+
 import type { FileFacts } from '../../../api/generated/types.gen'
 
 const props = defineProps<{ facts: FileFacts }>()
 
 const rows = computed(() =>
   [
-    ['Format', props.facts.format],
+    ['Format', formatLabel(props.facts.format)],
     ['Embedded title', props.facts.title],
     ['Embedded subtitle', props.facts.subtitle],
     ['Embedded creators', props.facts.creators.join('; ')],

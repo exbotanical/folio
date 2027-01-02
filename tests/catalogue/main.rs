@@ -3,6 +3,7 @@
 
 mod api;
 mod appearance;
+mod audiobooks;
 mod automate;
 mod capture;
 mod checks;

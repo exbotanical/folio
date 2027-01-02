@@ -979,7 +979,7 @@
         "tags": [
           "catalogue"
         ],
-        "summary": "Returns the edition's Open Library cover, which folio fetches once and keeps, so that the\nbrowser requests no image from another site.",
+        "summary": "Returns the cover that an audiobook of the edition embeds in its audio files, else the\nedition's Open Library cover, which folio fetches once and keeps, so that the browser requests\nno image from another site.",
         "operationId": "getEditionCover",
         "parameters": [
           {
@@ -1004,7 +1004,7 @@
             }
           },
           "404": {
-            "description": "The edition has no Open Library cover, or its fetch failed",
+            "description": "The edition has no embedded or Open Library cover, or its fetch failed",
             "content": {
               "application/json": {
                 "schema": {
@@ -1999,7 +1999,7 @@
         "tags": [
           "catalogue"
         ],
-        "summary": "Lists each sync account's latest position in the item's file, matched by the file's\n`KOReader` partial MD5.",
+        "summary": "Lists each sync account's latest position in the item's file, matched by the file's\n`KOReader` partial MD5; an audiobook has none.",
         "operationId": "listItemProgress",
         "parameters": [
           {
@@ -3516,6 +3516,26 @@
           "manual"
         ]
       },
+      "AudioSummary": {
+        "type": "object",
+        "description": "The count of an audiobook's audio files and their total duration.",
+        "required": [
+          "tracks",
+          "duration_seconds"
+        ],
+        "properties": {
+          "duration_seconds": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "tracks": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
       "Axis": {
         "type": "string",
         "description": "The axes that the library's tree browses by.",
@@ -3532,6 +3552,7 @@
         "enum": [
           "pdf",
           "epub",
+          "audiobook",
           "physical",
           "on_loan"
         ]
@@ -4301,7 +4322,7 @@
               "string",
               "null"
             ],
-            "description": "The file that the finding or the error concerns: the inbox file's path, or the stored\npath of a capture photo."
+            "description": "The file that the finding or the error concerns: the inbox file's path, the path of a\nfile of an inbox audiobook folder, or the stored path of a capture photo."
           },
           "name": {
             "type": "string",
@@ -4588,6 +4609,7 @@
         "enum": [
           "pdf",
           "epub",
+          "audiobook",
           "physical",
           "digital_and_physical"
         ]
@@ -4616,7 +4638,8 @@
           "oclc",
           "olid",
           "doi",
-          "issn"
+          "issn",
+          "asin"
         ]
       },
       "IntakeEntryView": {
@@ -4852,10 +4875,20 @@
           "path",
           "format",
           "byte_size",
-          "sha256",
-          "partial_md5"
+          "sha256"
         ],
         "properties": {
+          "audio": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AudioSummary",
+                "description": "The audio files of an audiobook folder and their total duration."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "byte_size": {
             "type": "integer",
             "format": "int64",
@@ -4865,15 +4898,19 @@
             "type": "string"
           },
           "partial_md5": {
-            "type": "string",
-            "description": "The MD5 digest of the sampled blocks that `KOReader` identifies a document by."
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The MD5 digest of the sampled blocks that `KOReader` identifies a document by; an\naudiobook folder has none."
           },
           "path": {
             "type": "string",
             "description": "The path relative to the archive root."
           },
           "sha256": {
-            "type": "string"
+            "type": "string",
+            "description": "The SHA-256 of the file, or of an audiobook folder over its files' relative paths and\nSHA-256s."
           }
         }
       },

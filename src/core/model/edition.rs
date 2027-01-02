@@ -55,6 +55,8 @@ pub enum IdentifierScheme {
     Olid,
     Doi,
     Issn,
+    /// The Amazon Standard Identification Number.
+    Asin,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]

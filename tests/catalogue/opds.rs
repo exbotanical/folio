@@ -3,7 +3,7 @@ use axum::http::{StatusCode, header};
 use folio::core::model::agent::{Agent, AgentId};
 use folio::core::model::contribution::Contribution;
 use folio::core::model::edition::{Edition, Identifier, IdentifierScheme};
-use folio::core::model::item::{Item, ItemFile, ItemId, ItemKind};
+use folio::core::model::item::{AudioSummary, Item, ItemFile, ItemId, ItemKind};
 use folio::core::model::role::Role;
 use folio::core::model::subject::AssignmentSource;
 use folio::core::model::work::{Form, Work, WorkType};
@@ -73,7 +73,8 @@ async fn seed(
             format: "epub".into(),
             byte_size: 1,
             sha256: format!("{title}-sha"),
-            partial_md5: format!("{title}-md5"),
+            partial_md5: Some(format!("{title}-md5")),
+            audio: None,
         };
         items::set_file(&mut *conn, &item, &file).await.unwrap();
         created.push(item);
@@ -364,4 +365,78 @@ async fn links_are_under_a_valid_forwarded_prefix_only() {
             "{header:?}"
         );
     }
+}
+
+#[tokio::test]
+async fn audiobooks_are_left_out_of_the_catalogue() {
+    let archive = Archive::new("").await;
+    let (_, edda) = seed(
+        &archive,
+        ("Sturluson, Snorri", "Snorri Sturluson", "Sturluson, Snorri"),
+        "poetry",
+        "religion-myth/norse-germanic",
+        &["Edda".to_owned()],
+    )
+    .await;
+    let mut conn = store::acquire(&archive.intake.pool).await.unwrap();
+    let edition = items::get(&mut conn, &edda[0])
+        .await
+        .unwrap()
+        .unwrap()
+        .item
+        .edition;
+    let fields = &archive.intake.config.fields;
+    let item = Item {
+        edition,
+        part: None,
+        kind: ItemKind::File,
+        fields: serde_json::Map::new(),
+        notes: None,
+    };
+    let audiobook = items::create(&mut conn, fields, &item).await.unwrap();
+    let file = ItemFile {
+        path: "Edda read aloud".into(),
+        format: "audiobook".into(),
+        byte_size: 1,
+        sha256: "audiobook-sha".into(),
+        partial_md5: None,
+        audio: Some(AudioSummary {
+            tracks: 2,
+            duration_seconds: 60,
+        }),
+    };
+    items::set_file(&mut *conn, &audiobook, &file)
+        .await
+        .unwrap();
+    let odyssey = works::create(&mut conn, fields, &Work::new("Odyssey", WorkType::Audio))
+        .await
+        .unwrap();
+    let edition = editions::create(&mut conn, fields, &Edition::new(odyssey, "The Odyssey"))
+        .await
+        .unwrap();
+    let only = items::create(&mut conn, fields, &Item { edition, ..item })
+        .await
+        .unwrap();
+    let file = ItemFile {
+        path: "The Odyssey".into(),
+        sha256: "odyssey-sha".into(),
+        ..file
+    };
+    items::set_file(&mut *conn, &only, &file).await.unwrap();
+    drop(conn);
+    let (_, _, recent) = feed(&archive, "/opds/recent").await;
+    let links: Vec<String> = recent["publications"][0]["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|link| link["href"].as_str().map(ToOwned::to_owned))
+        .filter(|href| href.starts_with("/files/"))
+        .collect();
+    assert_eq!(
+        (titles(&recent, "publications"), links),
+        (
+            vec!["Edda".to_owned()],
+            vec![format!("/files/{}", edda[0].0)]
+        )
+    );
 }

@@ -2,7 +2,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { localDate } from '../../../src/lib/library/describe'
 import { failure, FakeApi, json } from '../../support/api'
-import { FIELDS, FORMS, GENRES, revision, workPage } from '../../support/data'
+import {
+  audiobookPage,
+  FIELDS,
+  FORMS,
+  GENRES,
+  revision,
+  workPage,
+} from '../../support/data'
 import { mountManager, settle } from '../../support/manager'
 
 import type { WorkPage } from '../../../src/api/generated/types.gen'
@@ -98,6 +105,36 @@ describe('WorkPageView', () => {
       file: true,
       download: 'files/b7q2?download=1',
       copy: true,
+    })
+  })
+
+  it('shows an audiobook with its tracks and duration, opens its folder, and downloads a ZIP archive', async () => {
+    const api = fake(audiobookPage())
+    const { wrapper } = await mountManager('/works/1')
+    const item = wrapper.findAll('[data-test="item"]')[0]
+    await button(wrapper, 'Open').trigger('click')
+    await settle()
+    expect({
+      heading: item?.get('h3').text(),
+      tracks: item?.get('[data-test="tracks"]').text(),
+      duration: item?.get('[data-test="duration"]').text(),
+      folder: item?.text().includes('Folder name'),
+      download: [
+        item?.get('a').attributes('href'),
+        item?.get('a').attributes('aria-label'),
+      ],
+      cover: wrapper.get('[data-test="edition"] img').attributes('src'),
+      opened: api.received.some(request => request.path === '/api/items/b7q2/open'),
+      toast: wrapper.text().includes('The desktop opens the folder.'),
+    }).toEqual({
+      heading: 'Audiobook',
+      tracks: '12',
+      duration: '10 h 05 min',
+      folder: true,
+      download: ['files/b7q2?download=1', 'Download Audiobook as a ZIP archive'],
+      cover: 'api/editions/10/cover',
+      opened: true,
+      toast: true,
     })
   })
 

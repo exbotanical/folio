@@ -1,4 +1,4 @@
-import { byteSize } from '../../../lib/library/describe'
+import { byteSize, formatLabel } from '../../../lib/library/describe'
 
 import type {
   CheckOutcome,
@@ -119,7 +119,7 @@ export function hasFinding(entry: IntakeEntryView): boolean {
 
 /** The archived file that an entry duplicates, as the queue and the review name it. */
 export function duplicateText(duplicate: Duplicate): string {
-  const file = `${duplicate.file} (${duplicate.format.toUpperCase()}, ${byteSize(duplicate.byte_size)})`
+  const file = `${duplicate.file} (${formatLabel(duplicate.format)}, ${byteSize(duplicate.byte_size)})`
   return duplicate.identical
     ? `Identical to item ${duplicate.item}, ${file}; it is never filed, and the inbox file stays where it is.`
     : `Same edition and format as item ${duplicate.item}, ${file}.`

@@ -4,7 +4,7 @@ import { RouterLink, useRouter } from 'vue-router'
 
 import { messageOf } from '../../api/client'
 import { DRAFT_CHANGES } from '../../components/common/changes'
-import { byteSize } from '../../lib/library/describe'
+import { byteSize, formatLabel } from '../../lib/library/describe'
 import {
   entryTitle,
   isOpen,
@@ -282,7 +282,7 @@ async function rejectEntry(): Promise<void> {
             <dt>File name</dt>
             <dd class="path">{{ duplicate.file }}</dd>
             <dt>Format</dt>
-            <dd>{{ duplicate.format.toUpperCase() }}</dd>
+            <dd>{{ formatLabel(duplicate.format) }}</dd>
             <dt>Size</dt>
             <dd>{{ byteSize(duplicate.byte_size) }}</dd>
           </dl>

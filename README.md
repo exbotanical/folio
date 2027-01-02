@@ -81,7 +81,7 @@ file that `--config PATH` names. Each path is absolute or starts with `~/`.
 | Section | Keys and defaults |
 | --- | --- |
 | `[archive]` | `root`, the flat folder of the archive's files (`$XDG_DATA_HOME/folio/books`); `database` (`<root>/catalog.db`); `covers`, the folder of the Open Library cover images that folio fetches once each (`$XDG_DATA_HOME/folio/covers`) |
-| `[intake]` | `inbox`, the patterns of the folders and files that a scan reads (`["~/Downloads"]`; see [The inbox](#the-inbox)); `ignore`, the patterns of the folders and files that a scan never reads (none); `settle_seconds`, how long a file's size and modification time stay unchanged before a scan records it (`30`); `captures`, the folder of capture photos (`$XDG_DATA_HOME/folio/captures`); `apply_threshold`, the score from 0 to 1 at which the top candidate of an inbox file is filed without review (`0.7`); `watch`, whether `folio serve` scans the inbox patterns every 60 seconds and identifies their new files, as a scan from the manager app then does too (`true`); `auto_apply`, whether an identification files an inbox file whose top candidate reaches `apply_threshold` and whose draft can be filed as it is (`true`) |
+| `[intake]` | `inbox`, the patterns of the folders and files that a scan reads (`["~/Downloads"]`; see [The inbox](#the-inbox)); `audiobooks`, the patterns of the folders that a scan records as audiobooks (none; see [Audiobooks](#audiobooks)); `ignore`, the patterns of the folders and files that a scan never reads (none); `settle_seconds`, how long a file's size and modification time stay unchanged before a scan records it (`30`); `captures`, the folder of capture photos (`$XDG_DATA_HOME/folio/captures`); `apply_threshold`, the score from 0 to 1 at which the top candidate of an inbox file is filed without review (`0.7`); `watch`, whether `folio serve` scans the inbox patterns every 60 seconds and identifies their new files, as a scan from the manager app then does too (`true`); `auto_apply`, whether an identification files an inbox file whose top candidate reaches `apply_threshold` and whose draft can be filed as it is (`true`) |
 | `[server]` | `ui`, the listener of the manager app, the API, OPDS, and KOReader sync (`127.0.0.1:8350`); `capture`, the listener of the phone capture app (`127.0.0.1:8351`); `hosts`, the further names that a request's `Host` may carry, such as the name or address that a reverse proxy serves folio under and passes on as the `Host` (none) |
 | `[checks.malware]` | `enabled`, whether every inbox file and capture photo is scanned with ClamAV before it is identified (`true`; see [Checks](#checks)); `signature_max_age_days`, the age of the signatures above which the check and `folio doctor` warn (`3`); `parallel_scans`, the clamdscan processes that scan at once, at most clamd's `MaxThreads` (`8`) |
 | `[sources]` | `user_agent_contact`, the email address that Open Library and Wikidata ask automated clients for (none); `openlibrary.enabled`, `loc.enabled`, `locnames.enabled`, `wikidata.enabled` (`true`) |
@@ -144,11 +144,12 @@ were.
 folio init            Writes the default configuration unless it exists, and creates the
                       archive root and the database
 folio doctor          Checks the configuration, the archive root, the database, that the
-                      archive's files match their records, and, with the malware check
-                      enabled, ClamAV's version, whether clamd answers, and the age of
-                      the signatures
-folio import PATH...  Records files as an inbox, identifies each new one, and prints its
-                      proposal; --apply files each proposal that scores at or above
+                      archive's files and audiobook folders match their records, and,
+                      with the malware check enabled, ClamAV's version, whether clamd
+                      answers, and the age of the signatures
+folio import PATH...  Records files, and folders that intake.audiobooks names, as an
+                      inbox, identifies each new one, and prints its proposal; --apply
+                      files each proposal that scores at or above
                       intake.apply_threshold
 folio serve [--port PORT]
                       Serves the manager app, the API, OPDS, and KOReader sync on
@@ -241,13 +242,75 @@ inbox = ["~/Downloads", "~/Downloads/soulseek/**"]
 ignore = ["~/Downloads/soulseek/incomplete", "~/Downloads/soulseek/received"]
 ```
 
-A scan records only the files of a format that folio reads, EPUB and PDF, and passes over every
-other file without a message. It passes over hidden names, which start with `.`, and the names
+A scan records only the files of a format that folio reads, EPUB, PDF, and `.m4b` audiobooks,
+and passes over every other file without a message. It passes over hidden names, which start with `.`, and the names
 that browsers and download clients give files they are still writing, which end in `.part`,
 `.crdownload`, `.download`, or `.tmp`. It records a file only once its size and modification
 time have stayed unchanged for `intake.settle_seconds`, so that a file that a download is still
 writing is recorded at a later scan. `folio import` reads the paths that it is given, and every
-folder below them, without these patterns and without the wait.
+folder below them, without these patterns and without the wait; a folder among them is an
+audiobook only when an `intake.audiobooks` pattern matches it.
+
+## Audiobooks
+
+An audiobook is a folder of audio files, MP3, M4B, M4A, AAC, FLAC, Ogg Vorbis, Opus, or WAV,
+directly in the folder or in its subfolders one level down, such as `CD1` and `Disc 2`; a
+single `.m4b` file is an audiobook too. folio records the whole folder as one item, of the
+format `audiobook`, whose work is an audio work, and names its narrators with the MARC role
+`nrt` on the edition.
+
+**A folder is an audiobook only when a pattern in `intake.audiobooks` matches it.** A folder of
+audio files that only `intake.inbox` reaches, such as a music album in a download folder that
+another program also reads, is never recorded, as no other file of an unknown format is. A
+`.m4b` file is recorded wherever an inbox pattern reaches it. This configuration records each
+folder in `~/Downloads/audiobooks` as one audiobook, and no folder of `~/Downloads/soulseek`:
+
+```toml
+[intake]
+inbox = ["~/Downloads", "~/Downloads/soulseek/**"]
+audiobooks = ["~/Downloads/audiobooks/*"]
+ignore = ["~/Downloads/audiobooks/incomplete"]
+```
+
+An `intake.audiobooks` pattern has the form of an inbox pattern, with a leading `~/` expanded,
+and names folders; a file that it matches is not read, and `intake.ignore` applies to it. Of the
+folders that the patterns match, a folder inside another matched folder, such as a disc
+subfolder that a `**` pattern also matches, is not an audiobook of its own. A pattern that ends
+in a `*` segment, such as `~/Downloads/audiobooks/*`, names each audiobook folder once. The files
+of a recorded folder are never recorded on their own.
+
+A scan records a folder once the size and the modification time of every file and folder in it
+have stayed unchanged for `intake.settle_seconds`, and never while a file in it has the name of
+a partial download. Its recorded size is the total size of its files, and its SHA-256 is the
+digest of each file's path below the folder and SHA-256, in path order; an audiobook has no
+KOReader partial MD5. The malware check scans every file of the folder, and a finding in any
+file blocks the entry.
+
+Identification reads the tags of every audio file: the title from the album, else from the
+first file's title; the authors from the album artist, else from the artist; the narrators from
+the format's narrator field (MP4 `©nrt`, ID3 `TXXX:NARRATOR`, the Vorbis comment `NARRATOR`),
+else from the composer; and the year, the publisher, the genre, the ISBN and the ASIN
+(`TXXX:ISBN` and `TXXX:ASIN`, the iTunes atoms `ISBN` and `ASIN`, the Vorbis comments `ISBN` and
+`ASIN`), the embedded cover, the count of the files, and their total duration. Several names in
+one tag are separated by `;`. The sources are searched by the title and the author, or by the
+tagged ISBN; the draft keeps the work and the titles of the top candidate, and the edition gets
+the tagged identifiers, publisher, and year in place of a printed edition's.
+
+Apply copies the folder, or a single `.m4b` into a new folder, to a staging folder in the
+archive root, writes the catalogue's values into the tags of every audio file (the title as the
+album, the authors as the album artist and the artist, the narrators, the year, and the work's
+form as the genre, or `Audiobook` without one), keeping each file's track title and number, and
+reads every file back. The folder then takes the standard name without an extension, its files
+keeping their names, and the source folder is removed after the catalogue records it. A
+failure leaves the source folder and the catalogue unchanged.
+
+On the work page, an audiobook shows its count of audio files and their total duration, and its
+cover is the picture that its files embed. Open starts the desktop's opener on the folder, Copy
+path copies the folder's absolute path, and Download saves a ZIP archive of the folder, which
+folio writes as it sends it. Delete moves the folder to the Trash; a duplicate's Replace moves the
+replaced folder there. `folio doctor` checks each recorded folder's size and SHA-256 and reports
+a folder in the archive root without a record, and `folio retitle` renames audiobook folders.
+OPDS leaves audiobooks out, and the manager app does not play them.
 
 ## Intake
 

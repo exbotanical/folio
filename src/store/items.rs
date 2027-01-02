@@ -8,7 +8,7 @@ use super::search::ListFilter;
 use super::{Error, Page, integer, search};
 use crate::core::fields::{FieldDefinitions, FieldOwner, FieldValues};
 use crate::core::model::edition::{EditionId, PartId};
-use crate::core::model::item::{Item, ItemFile, ItemId, ItemKind, StoredItem};
+use crate::core::model::item::{AudioSummary, Item, ItemFile, ItemId, ItemKind, StoredItem};
 use crate::core::model::loan::{Loan, LoanId};
 use crate::core::model::location::{Location, LocationId};
 use crate::core::naming;
@@ -37,7 +37,9 @@ struct FileRow {
     format: String,
     byte_size: u64,
     sha256: String,
-    partial_md5: String,
+    partial_md5: Option<String>,
+    tracks: Option<u32>,
+    duration_seconds: Option<i64>,
 }
 
 #[derive(FromRow)]
@@ -47,7 +49,9 @@ struct IdentifiedFileRow {
     format: String,
     byte_size: u64,
     sha256: String,
-    partial_md5: String,
+    partial_md5: Option<String>,
+    tracks: Option<u32>,
+    duration_seconds: Option<i64>,
 }
 
 #[derive(FromRow)]
@@ -121,7 +125,8 @@ pub async fn get(conn: &mut SqliteConnection, id: &ItemId) -> Result<Option<Stor
         return Ok(None);
     };
     let file = sqlx::query_as::<_, FileRow>(
-        "SELECT path, format, byte_size, sha256, partial_md5 FROM item_files WHERE item_id = ?",
+        "SELECT path, format, byte_size, sha256, partial_md5, tracks, duration_seconds \
+         FROM item_files WHERE item_id = ?",
     )
     .bind(id)
     .fetch_optional(&mut *conn)
@@ -139,12 +144,16 @@ pub async fn get(conn: &mut SqliteConnection, id: &ItemId) -> Result<Option<Stor
             fields: row.fields.0,
             notes: row.notes,
         },
-        file: file.map(|row| ItemFile {
-            path: row.path,
-            format: row.format,
-            byte_size: row.byte_size,
-            sha256: row.sha256,
-            partial_md5: row.partial_md5,
+        file: file.map(|row| {
+            let audio = audio_summary(row.tracks, row.duration_seconds);
+            ItemFile {
+                path: row.path,
+                format: row.format,
+                byte_size: row.byte_size,
+                sha256: row.sha256,
+                partial_md5: row.partial_md5,
+                audio,
+            }
         }),
         location,
         created_at: row.created_at,
@@ -288,10 +297,11 @@ pub async fn set_file<'c>(
     file: &ItemFile,
 ) -> Result<(), Error> {
     sqlx::query(
-        "INSERT INTO item_files (item_id, path, format, byte_size, sha256, partial_md5) \
-         VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (item_id) DO UPDATE SET path = excluded.path, \
-         format = excluded.format, byte_size = excluded.byte_size, sha256 = excluded.sha256, \
-         partial_md5 = excluded.partial_md5",
+        "INSERT INTO item_files (item_id, path, format, byte_size, sha256, partial_md5, tracks, \
+         duration_seconds) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (item_id) DO UPDATE SET \
+         path = excluded.path, format = excluded.format, byte_size = excluded.byte_size, \
+         sha256 = excluded.sha256, partial_md5 = excluded.partial_md5, tracks = excluded.tracks, \
+         duration_seconds = excluded.duration_seconds",
     )
     .bind(id)
     .bind(&file.path)
@@ -299,6 +309,8 @@ pub async fn set_file<'c>(
     .bind(integer(file.byte_size))
     .bind(&file.sha256)
     .bind(&file.partial_md5)
+    .bind(file.audio.map(|audio| audio.tracks))
+    .bind(file.audio.map(|audio| integer(audio.duration_seconds)))
     .execute(db)
     .await
     .map_err(Error::constraint("file"))?;
@@ -333,7 +345,8 @@ pub async fn with_digest<'c>(
     sha256: &str,
 ) -> Result<Option<(ItemId, ItemFile)>, Error> {
     let row = sqlx::query_as::<_, IdentifiedFileRow>(
-        "SELECT item_id, path, format, byte_size, sha256, partial_md5 FROM item_files \
+        "SELECT item_id, path, format, byte_size, sha256, partial_md5, tracks, duration_seconds \
+         FROM item_files \
          WHERE sha256 = ?1 OR source_sha256 = ?1 ORDER BY rowid LIMIT 1",
     )
     .bind(sha256)
@@ -355,7 +368,8 @@ pub async fn file_of_edition<'c>(
     designation: Option<&str>,
 ) -> Result<Option<(ItemId, ItemFile)>, Error> {
     let row = sqlx::query_as::<_, IdentifiedFileRow>(
-        "SELECT item_files.item_id, path, format, byte_size, sha256, partial_md5 \
+        "SELECT item_files.item_id, path, format, byte_size, sha256, partial_md5, tracks, \
+         duration_seconds \
          FROM item_files JOIN items ON items.id = item_files.item_id \
          LEFT JOIN edition_parts ON edition_parts.id = items.part_id \
          WHERE items.edition_id = ?1 AND item_files.format = ?2 \
@@ -628,7 +642,8 @@ pub async fn files<'c>(
     db: impl Executor<'c, Database = Sqlite>,
 ) -> Result<Vec<(ItemId, ItemFile)>, Error> {
     let rows = sqlx::query_as::<_, IdentifiedFileRow>(
-        "SELECT item_id, path, format, byte_size, sha256, partial_md5 FROM item_files \
+        "SELECT item_id, path, format, byte_size, sha256, partial_md5, tracks, duration_seconds \
+         FROM item_files \
          ORDER BY path",
     )
     .fetch_all(db)
@@ -643,8 +658,16 @@ fn identified_file(row: IdentifiedFileRow) -> (ItemId, ItemFile) {
         byte_size: row.byte_size,
         sha256: row.sha256,
         partial_md5: row.partial_md5,
+        audio: audio_summary(row.tracks, row.duration_seconds),
     };
     (row.item_id, file)
+}
+
+fn audio_summary(tracks: Option<u32>, duration_seconds: Option<i64>) -> Option<AudioSummary> {
+    Some(AudioSummary {
+        tracks: tracks?,
+        duration_seconds: u64::try_from(duration_seconds?).unwrap_or_default(),
+    })
 }
 
 /// An edition that has at least one item, as the owned list of the capture app carries it.
@@ -784,7 +807,8 @@ mod tests {
             format: "pdf".into(),
             byte_size: 1_048_576,
             sha256: "ab".repeat(32),
-            partial_md5: "cd".repeat(16),
+            partial_md5: Some("cd".repeat(16)),
+            audio: None,
         }
     }
 

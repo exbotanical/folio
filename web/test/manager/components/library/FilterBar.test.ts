@@ -27,6 +27,7 @@ describe('FilterBar', () => {
     ['#filter-year-from', '1900', { q: 'x', year_from: 1900 }],
     ['#filter-year-to', 'late', { q: 'x' }],
     ['#filter-holding', 'physical', { q: 'x', holding: 'physical' }],
+    ['#filter-holding', 'audiobook', { q: 'x', holding: 'audiobook' }],
     ['#filter-location', '2', { q: 'x', location: 2 }],
     ['#filter-condition', 'good', { q: 'x', condition: 'good' }],
     ['#filter-loan', 'false', { q: 'x', on_loan: false }],

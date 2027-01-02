@@ -41,9 +41,21 @@ pub struct ItemFile {
     pub path: String,
     pub format: String,
     pub byte_size: u64,
+    /// The SHA-256 of the file, or of an audiobook folder over its files' relative paths and
+    /// SHA-256s.
     pub sha256: String,
-    /// The MD5 digest of the sampled blocks that `KOReader` identifies a document by.
-    pub partial_md5: String,
+    /// The MD5 digest of the sampled blocks that `KOReader` identifies a document by; an
+    /// audiobook folder has none.
+    pub partial_md5: Option<String>,
+    /// The audio files of an audiobook folder and their total duration.
+    pub audio: Option<AudioSummary>,
+}
+
+/// The count of an audiobook's audio files and their total duration.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+pub struct AudioSummary {
+    pub tracks: u32,
+    pub duration_seconds: u64,
 }
 
 /// A stored item with its file, its location, and the times it was created and last changed.

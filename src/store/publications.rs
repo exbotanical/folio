@@ -1,5 +1,6 @@
 //! The publications that the OPDS catalogue lists: each volume of an edition that has files, or
-//! the edition itself when its files carry no volume, with the files and the contributors.
+//! the edition itself when its files carry no volume, with the files and the contributors. An
+//! audiobook is not a file of a publication.
 
 use sqlx::{FromRow, SqliteConnection, SqlitePool};
 use time::OffsetDateTime;
@@ -82,7 +83,7 @@ pub async fn page(
     let recent = filter == Filter::Recent;
     let total: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM (SELECT 1 FROM items \
-         JOIN item_files ON item_files.item_id = items.id \
+         JOIN item_files ON item_files.item_id = items.id AND item_files.format <> 'audiobook' \
          JOIN editions ON editions.id = items.edition_id \
          WHERE (?1 IS NULL OR editions.work_id IN (SELECT work_id FROM work_subjects \
                 WHERE subject_key = ?1 OR substr(subject_key, 1, length(?1) + 1) = ?1 || '/')) \
@@ -101,7 +102,7 @@ pub async fn page(
     .await?;
     let groups = sqlx::query_as::<_, GroupRow>(
         "SELECT items.edition_id, items.part_id, max(items.updated_at) AS modified FROM items \
-         JOIN item_files ON item_files.item_id = items.id \
+         JOIN item_files ON item_files.item_id = items.id AND item_files.format <> 'audiobook' \
          JOIN editions ON editions.id = items.edition_id \
          LEFT JOIN edition_parts ON edition_parts.id = items.part_id \
          WHERE (?1 IS NULL OR editions.work_id IN (SELECT work_id FROM work_subjects \
@@ -153,7 +154,7 @@ pub async fn agents(
         "SELECT count(DISTINCT agent_id) FROM work_agents WHERE work_id IN (\
          SELECT editions.work_id FROM editions \
          JOIN items ON items.edition_id = editions.id \
-         JOIN item_files ON item_files.item_id = items.id)",
+         JOIN item_files ON item_files.item_id = items.id AND item_files.format <> 'audiobook')",
     )
     .fetch_one(pool)
     .await?;
@@ -162,7 +163,7 @@ pub async fn agents(
          SELECT agent_id FROM work_agents WHERE work_id IN (\
          SELECT editions.work_id FROM editions \
          JOIN items ON items.edition_id = editions.id \
-         JOIN item_files ON item_files.item_id = items.id)) \
+         JOIN item_files ON item_files.item_id = items.id AND item_files.format <> 'audiobook')) \
          ORDER BY sort_name COLLATE NOCASE, id LIMIT ? OFFSET ?",
     )
     .bind(integer(limit))
@@ -188,7 +189,8 @@ pub async fn forms(pool: &SqlitePool) -> Result<Vec<String>, Error> {
         "SELECT DISTINCT form FROM works WHERE form IS NOT NULL AND id IN (\
          SELECT editions.work_id FROM editions \
          JOIN items ON items.edition_id = editions.id \
-         JOIN item_files ON item_files.item_id = items.id) ORDER BY form",
+         JOIN item_files ON item_files.item_id = items.id AND item_files.format <> 'audiobook') \
+         ORDER BY form",
     )
     .fetch_all(pool)
     .await?)
@@ -214,7 +216,7 @@ async fn publication(
     };
     let files: Vec<(ItemId, String)> = sqlx::query_as(
         "SELECT items.id, item_files.format FROM items \
-         JOIN item_files ON item_files.item_id = items.id \
+         JOIN item_files ON item_files.item_id = items.id AND item_files.format <> 'audiobook' \
          WHERE items.edition_id = ? AND items.part_id IS ? ORDER BY item_files.format, items.id",
     )
     .bind(group.edition_id)

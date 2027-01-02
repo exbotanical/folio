@@ -115,6 +115,14 @@ export type ApplyOutcome = (Applied & {
 export type AssignmentSource = 'rule' | 'manual';
 
 /**
+ * The count of an audiobook's audio files and their total duration.
+ */
+export type AudioSummary = {
+    duration_seconds: number;
+    tracks: number;
+};
+
+/**
  * The axes that the library's tree browses by.
  */
 export type Axis = 'subject' | 'author' | 'form' | 'location';
@@ -122,7 +130,7 @@ export type Axis = 'subject' | 'author' | 'form' | 'location';
 /**
  * A mark on a listed work: a kind of copy that it is owned in, or an open loan.
  */
-export type Badge = 'pdf' | 'epub' | 'physical' | 'on_loan';
+export type Badge = 'pdf' | 'epub' | 'audiobook' | 'physical' | 'on_loan';
 
 /**
  * A change to a selection of works. An absent value leaves each row as it is, and `null`
@@ -463,8 +471,8 @@ export type EntryCheck = {
      */
     detail?: string | null;
     /**
-     * The file that the finding or the error concerns: the inbox file's path, or the stored
-     * path of a capture photo.
+     * The file that the finding or the error concerns: the inbox file's path, the path of a
+     * file of an inbox audiobook folder, or the stored path of a capture photo.
      */
     file?: string | null;
     /**
@@ -591,14 +599,14 @@ export type GenresEntry = {
 /**
  * The copies that a work is owned in.
  */
-export type Holding = 'pdf' | 'epub' | 'physical' | 'digital_and_physical';
+export type Holding = 'pdf' | 'epub' | 'audiobook' | 'physical' | 'digital_and_physical';
 
 export type Identifier = {
     scheme: IdentifierScheme;
     value: string;
 };
 
-export type IdentifierScheme = 'isbn13' | 'isbn10' | 'lccn' | 'oclc' | 'olid' | 'doi' | 'issn';
+export type IdentifierScheme = 'isbn13' | 'isbn10' | 'lccn' | 'oclc' | 'olid' | 'doi' | 'issn' | 'asin';
 
 /**
  * An intake entry with its proposal.
@@ -696,16 +704,22 @@ export type ItemDraft = {
  * The file of a file item.
  */
 export type ItemFile = {
+    audio?: AudioSummary | null;
     byte_size: number;
     format: string;
     /**
-     * The MD5 digest of the sampled blocks that `KOReader` identifies a document by.
+     * The MD5 digest of the sampled blocks that `KOReader` identifies a document by; an
+     * audiobook folder has none.
      */
-    partial_md5: string;
+    partial_md5?: string | null;
     /**
      * The path relative to the archive root.
      */
     path: string;
+    /**
+     * The SHA-256 of the file, or of an audiobook folder over its files' relative paths and
+     * SHA-256s.
+     */
     sha256: string;
 };
 
@@ -2020,7 +2034,7 @@ export type GetEditionCoverData = {
 
 export type GetEditionCoverErrors = {
     /**
-     * The edition has no Open Library cover, or its fetch failed
+     * The edition has no embedded or Open Library cover, or its fetch failed
      */
     404: ErrorBody;
 };

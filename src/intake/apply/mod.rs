@@ -20,7 +20,7 @@ use utoipa::ToSchema;
 use self::archive::Copy;
 use super::proposal::{Duplicate, Proposal};
 use super::review::{decode, encode};
-use super::{Intake, IntakeError, check, duplicate, entry};
+use super::{Intake, IntakeError, check, duplicate, entry, evaluate};
 use crate::core::model::edition::EditionId;
 use crate::core::model::intake::{IntakeId, IntakeOrigin, IntakeStatus};
 use crate::core::model::item::{ItemId, ItemKind};
@@ -267,7 +267,7 @@ async fn apply_file(
         None => catalogue::file(&mut tx, &intake.config, &proposal.draft).await?,
     };
     let described = catalogue::describe(&mut tx, &filed).await?;
-    let extension = format.extensions().first().copied().unwrap_or_default();
+    let extension = format.archive_extension().unwrap_or_default();
     let name = described.file_name(&intake.config, &filed, extension);
     // A replacing file is written under a staged name, since its standard name is usually the
     // replaced file's, and takes the standard name once the replaced file is in the Trash.
@@ -278,16 +278,21 @@ async fn apply_file(
                     path: root.join(&name),
                 });
             }
-            Some(format!(".folio-replace-{}.{extension}", filed.item.0))
+            let staged = format!(".folio-replace-{}", filed.item.0);
+            Some(match format.archive_extension() {
+                Some(extension) => format!("{staged}.{extension}"),
+                None => staged,
+            })
         }
         None => None,
     };
+    let rule_form = evaluate::rules(&proposal.draft, &intake.config).form;
     let copy = Copy {
         source: source.path.clone(),
         root: root.clone(),
         name: staged.clone().unwrap_or_else(|| name.clone()),
         format,
-        metadata: described.metadata(),
+        metadata: described.metadata(&intake.config, rule_form.as_ref()),
         write_block,
     };
     let target = copy.target();
@@ -309,7 +314,7 @@ async fn apply_file(
         Ok::<(), IntakeError>(())
     };
     if let Err(error) = recorded.await {
-        let _ = fs::remove_file(&target);
+        archive::remove(&target);
         return Err(error);
     }
     let replaced = match &source.replacing {
@@ -319,7 +324,12 @@ async fn apply_file(
         }
         None => None,
     };
-    let source_removed = match fs::remove_file(&source.path) {
+    let removed = if source.path.is_dir() {
+        fs::remove_dir_all(&source.path)
+    } else {
+        fs::remove_file(&source.path)
+    };
+    let source_removed = match removed {
         Ok(()) => true,
         Err(error) => {
             tracing::warn!(path = %source.path.display(), %error, "the applied source file remains");

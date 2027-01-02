@@ -12,7 +12,7 @@ use time::format_description::well_known::Rfc3339;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
-use super::{Format, FormatError, Metadata, Sections, WriteBlock};
+use super::{Encode, Format, FormatError, Metadata, Sections, WriteBlock, stage_file};
 use crate::core::xml;
 
 const MIMETYPE_ENTRY: &str = "mimetype";
@@ -68,6 +68,17 @@ impl Format for Epub {
         Ok(None)
     }
 
+    fn stage(
+        &self,
+        source: &Path,
+        metadata: Option<&Metadata>,
+        staged: &Path,
+    ) -> Result<(), FormatError> {
+        stage_file(self, source, metadata, staged)
+    }
+}
+
+impl Encode for Epub {
     fn encode(
         &self,
         source: &Path,
@@ -322,6 +333,7 @@ mod tests {
                 number: Some("3".into()),
             }),
             subjects: vec!["Civilization--History".into(), "Philosophy".into()],
+            genre: None,
         }
     }
 

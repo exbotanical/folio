@@ -60,7 +60,13 @@ pub enum Node {
 }
 
 /// The badges in the order of their bits in a row's `badges` column.
-const BADGES: [Badge; 4] = [Badge::Pdf, Badge::Epub, Badge::Physical, Badge::OnLoan];
+const BADGES: [Badge; 5] = [
+    Badge::Pdf,
+    Badge::Epub,
+    Badge::Audiobook,
+    Badge::Physical,
+    Badge::OnLoan,
+];
 
 /// A work as the shelf view lists it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -72,7 +78,7 @@ pub struct Row {
     /// The earliest year of the work's editions.
     pub year: Option<i32>,
     pub form: Option<String>,
-    /// The first edition with a cover URL.
+    /// The first edition with a cover URL or an audiobook, whose cover its audio files embed.
     pub cover: Option<EditionId>,
     /// The kinds of copy that the work is owned in, and whether one is on loan.
     pub badges: Vec<Badge>,
@@ -172,10 +178,12 @@ impl<'a> Bound<'a> {
 macro_rules! filtered {
     () => {
         "WITH RECURSIVE \
-         holdings (work_id, pdf, epub, physical, digital, on_loan, added) AS MATERIALIZED ( \
+         holdings (work_id, pdf, epub, audiobook, physical, digital, on_loan, added) \
+         AS MATERIALIZED ( \
              SELECT editions.work_id, \
                  coalesce(max(item_files.format = 'pdf'), 0), \
                  coalesce(max(item_files.format = 'epub'), 0), \
+                 coalesce(max(item_files.format = 'audiobook'), 0), \
                  max(items.kind = 'physical'), \
                  max(items.kind = 'file'), \
                  max(loans.id IS NOT NULL), \
@@ -205,6 +213,7 @@ macro_rules! filtered {
              AND (?7 IS NULL OR CASE ?7 \
                   WHEN 'pdf' THEN holdings.pdf \
                   WHEN 'epub' THEN holdings.epub \
+                  WHEN 'audiobook' THEN holdings.audiobook \
                   WHEN 'physical' THEN holdings.physical \
                   ELSE holdings.digital AND holdings.physical END) \
              AND (?8 IS NULL OR works.id IN (SELECT editions.work_id FROM item_location \
@@ -253,9 +262,13 @@ const ROWS: &str = concat!(
          SELECT works.id, works.preferred_title AS title, works.form, \
              author.display_name AS author, author.sort_name AS author_sort, \
              (SELECT min(year) FROM editions WHERE work_id = works.id) AS year, \
-             (SELECT id FROM editions WHERE work_id = works.id AND cover_url IS NOT NULL \
+             (SELECT id FROM editions WHERE work_id = works.id AND (cover_url IS NOT NULL \
+              OR id IN (SELECT items.edition_id FROM items \
+                  JOIN item_files ON item_files.item_id = items.id \
+                  WHERE item_files.format = 'audiobook')) \
               ORDER BY id LIMIT 1) AS cover, \
              coalesce(holdings.pdf, 0) AS pdf, coalesce(holdings.epub, 0) AS epub, \
+             coalesce(holdings.audiobook, 0) AS audiobook, \
              coalesce(holdings.physical, 0) AS physical, \
              coalesce(holdings.on_loan, 0) AS on_loan, holdings.added \
          FROM filtered \
@@ -275,7 +288,7 @@ const ROWS: &str = concat!(
               WHERE item_location.location_id IN (SELECT id FROM node_shelved))) \
      ) \
      SELECT id, title, author, year, form, cover, \
-         (pdf | (epub << 1) | (physical << 2) | (on_loan << 3)) AS badges, \
+         (pdf | (epub << 1) | (audiobook << 2) | (physical << 3) | (on_loan << 4)) AS badges, \
          count(*) OVER () AS total \
      FROM selected \
      ORDER BY \
@@ -478,7 +491,7 @@ mod tests {
     use crate::core::model::agent::Agent;
     use crate::core::model::contribution::Contribution;
     use crate::core::model::edition::Edition;
-    use crate::core::model::item::{Item, ItemFile, ItemId, ItemKind};
+    use crate::core::model::item::{AudioSummary, Item, ItemFile, ItemId, ItemKind};
     use crate::core::model::loan::Loan;
     use crate::core::model::location::Location;
     use crate::core::model::role::Role;
@@ -580,7 +593,8 @@ mod tests {
             format: format.into(),
             byte_size: 10,
             sha256: "ab".repeat(32),
-            partial_md5: id.0.clone(),
+            partial_md5: Some(id.0.clone()),
+            audio: None,
         };
         items::set_file(pool, &id, &file).await.unwrap();
         id
@@ -985,6 +999,48 @@ mod tests {
                 "{node:?}"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn an_audiobook_has_its_badge_filter_and_cover() {
+        let pool = memory().await;
+        let work = self::work(&pool, Work::new("Odyssey", WorkType::Audio), None).await;
+        let edition = self::edition(&pool, Edition::new(work, "The Odyssey")).await;
+        let id = item(&pool, edition, ItemKind::File, "").await;
+        let file = ItemFile {
+            path: "Homer - The Odyssey (2018)".into(),
+            format: "audiobook".into(),
+            byte_size: 10,
+            sha256: "ab".repeat(32),
+            partial_md5: None,
+            audio: Some(AudioSummary {
+                tracks: 12,
+                duration_seconds: 3600,
+            }),
+        };
+        items::set_file(&pool, &id, &file).await.unwrap();
+        let rows = |holding| {
+            let filters = filters(|f| f.holding = holding);
+            let pool = pool.clone();
+            async move {
+                works(&pool, &filters, None, (Sort::Title, Order::Asc), 0, 10)
+                    .await
+                    .unwrap()
+                    .entries
+                    .into_iter()
+                    .map(|row| (row.title, row.cover, row.badges))
+                    .collect::<Vec<_>>()
+            }
+        };
+        let odyssey = ("Odyssey".to_owned(), Some(edition), vec![Badge::Audiobook]);
+        assert_eq!(
+            (
+                rows(None).await,
+                rows(Some(Holding::Audiobook)).await,
+                rows(Some(Holding::Pdf)).await
+            ),
+            (vec![odyssey.clone()], vec![odyssey], vec![])
+        );
     }
 
     #[tokio::test]
