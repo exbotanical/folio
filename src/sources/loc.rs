@@ -6,11 +6,12 @@ use std::time::Duration;
 use super::http::Endpoint;
 use super::{
     Contributor, EditionRecord, Source, SourceError, SourceName, SourceRecord, WorkRecord,
-    clean_name, non_empty, year,
+    clean_name, non_empty, pages, year,
 };
 use crate::core::isbn;
 use crate::core::model::edition::{ClassificationScheme, Identifier, IdentifierScheme, Series};
 use crate::core::model::role::Role;
+use crate::core::model::work::WorkTitle;
 use crate::core::xml::{self, Element};
 
 /// 30 requests per minute.
@@ -102,13 +103,15 @@ fn record(mods: &Element) -> SourceRecord {
         .into_iter()
         .map(|(scheme, value)| record.classification(scheme, &value))
         .collect();
+    let language = languages(mods, false).into_iter().next();
     record.work = WorkRecord {
-        preferred_title: mods
+        original_title: mods
             .elements_named(MODS, "titleInfo")
             .find(|title| title.attribute(None, "type") == Some("uniform"))
             .and_then(|title| title.element(MODS, "title"))
             .and_then(Element::trimmed_text)
-            .and_then(|uniform| preferred_title(&uniform, original_language.is_some())),
+            .and_then(|uniform| original_title(&uniform, original_language.is_some())),
+        titles: variant_titles(mods, language.as_deref()),
         original_language,
         creators,
         ..WorkRecord::default()
@@ -123,7 +126,7 @@ fn record(mods: &Element) -> SourceRecord {
         subtitle: title
             .and_then(|title| title.element(MODS, "subTitle"))
             .and_then(Element::trimmed_text),
-        language: languages(mods, false).into_iter().next(),
+        language,
         publisher: origin_text(&["agent", "namePart"]).or_else(|| origin_text(&["publisher"])),
         place: origin.and_then(|origin| {
             origin
@@ -138,6 +141,11 @@ fn record(mods: &Element) -> SourceRecord {
             .filter(|date| date.attribute(None, "encoding").is_none())
             .find_map(|date| year(&date.text())),
         edition_statement: origin_text(&["edition"]),
+        pages: mods
+            .element(MODS, "physicalDescription")
+            .and_then(|description| description.element(MODS, "extent"))
+            .and_then(Element::trimmed_text)
+            .and_then(|extent| pages(&extent)),
         series: series(mods),
         contributors,
         identifiers: identifiers(mods),
@@ -158,10 +166,28 @@ fn title_proper(title: &Element) -> Option<String> {
     }
 }
 
-/// The preferred title of the work from a uniform title: the date of a collected form
+/// The variant titles of the record: each alternative title, in the edition's language, and each
+/// translated title, in the language it names.
+fn variant_titles(mods: &Element, language: Option<&str>) -> Vec<WorkTitle> {
+    mods.elements_named(MODS, "titleInfo")
+        .filter_map(|title| {
+            let language = match title.attribute(None, "type") {
+                Some("alternative") => language.map(str::to_owned),
+                Some("translated") => title.attribute(None, "lang").map(str::to_owned),
+                _ => return None,
+            };
+            Some(WorkTitle {
+                title: title_proper(title)?,
+                language,
+            })
+        })
+        .collect()
+}
+
+/// The original title of the work from a uniform title: the date of a collected form
 /// (`Works. English. 1987`) and, for a translation, the language (`Untergang des Abendlandes.
 /// English`) are removed.
-fn preferred_title(uniform: &str, translated: bool) -> Option<String> {
+fn original_title(uniform: &str, translated: bool) -> Option<String> {
     let mut parts: Vec<&str> = uniform.trim_end_matches('.').split(". ").collect();
     if parts.len() > 1
         && parts
@@ -407,7 +433,7 @@ mod tests {
         let expected = SourceRecord {
             source: SourceName::Loc,
             work: WorkRecord {
-                preferred_title: Some("Untergang des Abendlandes".into()),
+                original_title: Some("Untergang des Abendlandes".into()),
                 original_language: Some("ger".into()),
                 creators: vec![named(
                     "Spengler, Oswald",
@@ -424,6 +450,7 @@ mod tests {
                 place: Some("New York".into()),
                 year: Some(1991),
                 edition_statement: None,
+                pages: Some(414),
                 series: Some(Series {
                     title: "Oxford paperbacks".into(),
                     number: None,
@@ -464,7 +491,7 @@ mod tests {
         assert_eq!(
             (
                 records.len(),
-                record.work.preferred_title.as_deref(),
+                record.work.original_title.as_deref(),
                 record.work.original_language.as_deref(),
                 record.work.creators.len(),
                 record.edition.title.as_deref(),
@@ -497,6 +524,9 @@ mod tests {
         let mods = xml::parse(
             r#"<mods xmlns="http://www.loc.gov/mods/v3">
   <titleInfo><title>Poems</title></titleInfo>
+  <titleInfo type="alternative"><title>Collected poems</title></titleInfo>
+  <titleInfo type="translated" lang="fre"><nonSort>Les </nonSort><title>poèmes</title></titleInfo>
+  <language><languageTerm type="code" authority="iso639-2b">eng</languageTerm></language>
   <name type="personal" usage="primary" valueURI="http://id.loc.gov/authorities/names/n1">
     <namePart>Poet, A.</namePart>
     <role><roleTerm type="code" authority="marcrelator">edc</roleTerm></role>
@@ -516,6 +546,19 @@ mod tests {
         )
         .unwrap();
         let record = record(&mods);
+        assert_eq!(
+            record.work.titles,
+            [
+                WorkTitle {
+                    title: "Collected poems".into(),
+                    language: Some("eng".into()),
+                },
+                WorkTitle {
+                    title: "Les poèmes".into(),
+                    language: Some("fre".into()),
+                },
+            ]
+        );
         assert_eq!(
             (
                 record.work.creators,
@@ -557,7 +600,7 @@ mod tests {
     }
 
     #[test]
-    fn preferred_titles_drop_the_date_and_the_translation_language() {
+    fn original_titles_drop_the_date_and_the_translation_language() {
         let cases = [
             (
                 "Untergang des Abendlandes. English",
@@ -571,7 +614,7 @@ mod tests {
         ];
         for (uniform, translated, expected) in cases {
             assert_eq!(
-                preferred_title(uniform, translated).as_deref(),
+                original_title(uniform, translated).as_deref(),
                 expected,
                 "{uniform}"
             );

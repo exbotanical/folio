@@ -50,8 +50,7 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
   ['chg-ink', 'surface', NON_TEXT],
 ]
 
-const BLOCK =
-  /:root\[data-theme='([\w-]+)'\]\[data-appearance='(dark|light)'\]\s*\{([^}]*)\}/g
+const BLOCK = /:where\(:root\[data-appearance='(dark|light)'\]\)\s*\{([^}]*)\}/g
 const TOKEN = /--([\w-]+):\s*oklch\(([^)]*)\)/g
 
 /** Reads the lightness, chroma, and hue of an `oklch()` argument; an alpha after `/` is ignored. */
@@ -83,10 +82,10 @@ export function contrastRatio(fg: Oklch, bg: Oklch): number {
   return (high + 0.05) / (low + 0.05)
 }
 
-/** Returns each theme and appearance block of the token stylesheet with its colour tokens. */
+/** Returns each appearance block of the default theme's tokens with its colour tokens. */
 export function tokenBlocks(css: string): TokenBlock[] {
-  return [...css.matchAll(BLOCK)].map(([, theme = '', appearance = '', body = '']) => ({
-    theme,
+  return [...css.matchAll(BLOCK)].map(([, appearance = '', body = '']) => ({
+    theme: 'default',
     appearance,
     tokens: new Map(
       [...body.matchAll(TOKEN)].map(([, name = '', value = '']) => [

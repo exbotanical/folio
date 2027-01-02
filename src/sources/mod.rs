@@ -146,6 +146,23 @@ pub(crate) fn year(text: &str) -> Option<i32> {
     })
 }
 
+/// The page count of a physical description such as `xvi, 414 p. ; 21 cm` or `2 v. (xii, 800
+/// pages)`: the largest number before the first `p.`, `p`, `pages`, or `pages.`.
+pub(crate) fn pages(extent: &str) -> Option<u32> {
+    let words: Vec<&str> = extent
+        .split(|c: char| c.is_whitespace() || matches!(c, ',' | '(' | ')' | '[' | ']' | ';'))
+        .filter(|word| !word.is_empty())
+        .collect();
+    let end = words
+        .iter()
+        .position(|word| matches!(word.trim_end_matches('.'), "p" | "pages"))?;
+    words[..end]
+        .iter()
+        .filter_map(|word| word.parse::<u32>().ok())
+        .filter(|pages| *pages > 0)
+        .max()
+}
+
 /// A name with surrounding whitespace, brackets, and trailing punctuation removed. A final
 /// period after an initial is kept, as in `Byock, Jesse L.`.
 fn clean_name(text: &str) -> Option<String> {
@@ -200,6 +217,22 @@ mod tests {
         ];
         for (text, expected) in cases {
             assert_eq!(clean_name(text).as_deref(), expected, "{text}");
+        }
+    }
+
+    #[test]
+    fn pages_reads_the_largest_page_count_of_an_extent() {
+        let cases = [
+            ("xvi, 414 p. ; 21 cm.", Some(414)),
+            ("2 v. (xii, 800 pages) ; 24 cm", Some(800)),
+            ("xlviii, 443, [1] p.", Some(443)),
+            ("x, 236 pages", Some(236)),
+            ("1 online resource", None),
+            ("0 p.", None),
+            ("", None),
+        ];
+        for (extent, expected) in cases {
+            assert_eq!(pages(extent), expected, "{extent}");
         }
     }
 

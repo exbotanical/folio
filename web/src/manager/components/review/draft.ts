@@ -33,6 +33,7 @@ export interface EditionForm {
   identifiers: Identifier[]
   classifications: Classification[]
   year: string
+  pages: string
   /** Empty when the server counts the title's leading article as it saves the draft. */
   nonFiling: string
   seriesTitle: string
@@ -82,6 +83,7 @@ export function editionForm(
     identifiers: copy.identifiers ?? [],
     classifications: copy.classifications ?? [],
     year: copy.year == null ? '' : String(copy.year),
+    pages: copy.pages == null ? '' : String(copy.pages),
     nonFiling: copy.non_filing == null ? '' : String(copy.non_filing),
     seriesTitle: copy.series?.title ?? '',
     seriesNumber: copy.series?.number ?? '',
@@ -123,6 +125,7 @@ function workValues(form: WorkForm): Record<string, unknown> {
   const { draft } = form
   return {
     preferred_title: draft.preferred_title,
+    original_title: draft.original_title ?? '',
     original_language: draft.original_language ?? '',
     first_published: draft.first_published ?? '',
     work_type: draft.work_type,
@@ -145,6 +148,8 @@ function editionValues(form: EditionForm): Record<string, unknown> {
     publisher: draft.publisher ?? '',
     place: draft.place ?? '',
     year: form.year,
+    pages: form.pages,
+    is_translation: draft.is_translation ?? null,
     edition_statement: draft.edition_statement ?? '',
     series: form.seriesTitle,
     series_number: form.seriesNumber,
@@ -230,6 +235,7 @@ export function assembleWork(
   const work: WorkDraft = {
     ...form.draft,
     preferred_title: form.draft.preferred_title.trim(),
+    original_title: optional(form.draft.original_title),
     original_language: optional(form.draft.original_language),
     first_published: optional(form.draft.first_published),
     form: optional(form.draft.form),
@@ -260,6 +266,10 @@ export function assembleEdition(
   if (nonFiling === undefined) {
     problems.push('The non-filing count is not a whole number of 0 or more.')
   }
+  const pages = parseCount(form.pages)
+  if (pages === undefined || pages === 0) {
+    problems.push('The page count is not a whole number of 1 or more.')
+  }
   const seriesTitle = optional(form.seriesTitle)
   const seriesNumber = optional(form.seriesNumber)
   if (seriesTitle === null && seriesNumber !== null) {
@@ -281,6 +291,7 @@ export function assembleEdition(
     publisher: optional(draft.publisher),
     place: optional(draft.place),
     year: year ?? null,
+    pages: pages ?? null,
     non_filing: nonFiling ?? null,
     edition_statement: optional(draft.edition_statement),
     series: seriesTitle === null ? null : { title: seriesTitle, number: seriesNumber },

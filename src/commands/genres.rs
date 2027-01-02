@@ -91,6 +91,7 @@ mod tests {
         Form {
             key: key.into(),
             source,
+            evidence: None,
         }
     }
 
@@ -157,19 +158,15 @@ mod tests {
             applied,
             Applied {
                 works: 3,
-                subjects: 4,
+                subjects: 2,
                 forms_changed: 1
             }
         );
         assert_eq!(
             outcome(spengler).await,
             (
-                vec![
-                    "philosophy/history-culture".into(),
-                    "history".into(),
-                    "history/civilizations".into()
-                ],
-                Some(form("treatise", AssignmentSource::Rule))
+                vec!["philosophy/history-culture".into()],
+                Some(form("nonfiction", AssignmentSource::Rule))
             )
         );
         assert_eq!(
@@ -184,7 +181,7 @@ mod tests {
             apply_all(&pool, &config).await.unwrap(),
             Applied {
                 works: 3,
-                subjects: 4,
+                subjects: 2,
                 forms_changed: 0
             }
         );

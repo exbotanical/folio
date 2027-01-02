@@ -192,6 +192,23 @@ fn genres_apply_reads_an_initialized_database() {
 }
 
 #[test]
+fn retitle_reads_an_initialized_database() {
+    let fixture = Fixture::new();
+    fixture.folio(&["retitle"]).code(1).stdout("");
+    fixture.folio(&["init"]).success();
+    assert_eq!(
+        (
+            fixture.stdout(&["retitle"]),
+            fixture.stdout(&["retitle", "--apply"]),
+        ),
+        (
+            "0 works, 0 changes to apply with --apply\n".to_owned(),
+            "0 works, 0 changes applied\n".to_owned(),
+        )
+    );
+}
+
+#[test]
 fn an_explicit_config_replaces_the_default_file() {
     let fixture = Fixture::new();
     let explicit = fixture.path("elsewhere.toml");
@@ -340,7 +357,7 @@ fn openapi_prints_the_document_of_every_api_route() {
         paths.iter().all(|path| path.starts_with("/api/")),
         "{paths:?}"
     );
-    assert_eq!(paths.len(), 46);
+    assert_eq!(paths.len(), 48);
 }
 
 #[test]

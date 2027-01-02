@@ -88,6 +88,7 @@ mod tests {
                 home: path.clone(),
                 config: dir.join("config"),
                 data: dir.join("data"),
+                state: dir.join("state"),
             },
             config_path: config,
             endpoints: crate::sources::Endpoints::default(),

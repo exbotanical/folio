@@ -75,7 +75,8 @@ export const FORMS: FormsEntry = {
       label: 'Novel',
       lcgft: ['Novels'],
       lcsh_subdivisions: ['Fiction'],
-      wikidata: [],
+      wikidata: ['novel'],
+      wikidata_lcc: ['P'],
     },
   ],
 }
@@ -274,6 +275,8 @@ export function workPage(): WorkPage {
               sha256: 'ab',
               partial_md5: 'cd',
             },
+            absolute_path:
+              '/srv/books/Spengler, Oswald - The Decline of the West (1926) [b7q2].epub',
             location: null,
             loans: [],
             created_at: '2026-12-01T10:00:00Z',

@@ -315,10 +315,7 @@ fn changed_work(
     let form = match &change.form {
         Change::Leave => values.form.clone(),
         Change::Clear => None,
-        Change::Set(key) => Some(Form {
-            key: key.clone(),
-            source: AssignmentSource::Manual,
-        }),
+        Change::Set(key) => Some(Form::manual(key)),
     };
     let mut subjects: Vec<Assignment> = values
         .subjects
@@ -331,6 +328,7 @@ fn changed_work(
             subjects.push(Assignment {
                 key,
                 source: AssignmentSource::Manual,
+                evidence: None,
             });
         }
     }

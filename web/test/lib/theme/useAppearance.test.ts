@@ -1,11 +1,19 @@
-import { mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, nextTick } from 'vue'
 
-import { SCHEME_KEY, THEME_KEY } from '../../../src/lib/theme/appearance'
-import { useAppearance } from '../../../src/lib/theme/useAppearance'
+import { REFRESH_INTERVAL } from '../../../src/lib/theme/appearance'
+import { useAppearance, useSystemAppearance } from '../../../src/lib/theme/useAppearance'
 
-import type { Appearance, DarkPreference } from '../../../src/lib/theme/appearance'
+import type {
+  AppearanceView,
+  SelectionChange,
+} from '../../../src/api/generated/types.gen'
+import type {
+  Appearance,
+  AppearanceService,
+  DarkPreference,
+} from '../../../src/lib/theme/appearance'
 
 class FakePreference implements DarkPreference {
   dark: boolean
@@ -28,15 +36,32 @@ class FakePreference implements DarkPreference {
   }
 }
 
-class MapStorage {
-  readonly items = new Map<string, string>()
+/** The server's appearance in memory: a selection that a save changes and a stylesheet tag. */
+class FakeService implements AppearanceService {
+  view: AppearanceView = { theme: 'default', mode: 'system', themes: [] }
+  tag = '"1"'
+  reads = 0
+  failing = false
 
-  getItem(key: string): null | string {
-    return this.items.get(key) ?? null
+  async read(): Promise<AppearanceView> {
+    this.reads += 1
+    if (this.failing) {
+      throw new Error('unreachable')
+    }
+    return this.view
   }
 
-  setItem(key: string, value: string): void {
-    this.items.set(key, value)
+  async save(change: SelectionChange): Promise<AppearanceView> {
+    this.view = {
+      ...this.view,
+      theme: change.theme ?? this.view.theme,
+      mode: change.mode ?? this.view.mode,
+    }
+    return this.view
+  }
+
+  async version(): Promise<string> {
+    return this.tag
   }
 }
 
@@ -44,65 +69,114 @@ function nothing(): null {
   return null
 }
 
-function themed(preference: FakePreference, storage = new MapStorage()) {
+async function themed(preference: FakePreference, service = new FakeService()) {
   const root = document.createElement('div')
+  const head = document.createElement('head')
+  const events = new EventTarget()
+  const target = {
+    root,
+    head,
+    window: {
+      addEventListener: events.addEventListener.bind(events),
+      removeEventListener: events.removeEventListener.bind(events),
+    },
+  }
   let appearance: Appearance | undefined
-  mount(
+  const wrapper = mount(
     defineComponent({
       setup() {
-        appearance = useAppearance(preference, storage, root)
+        appearance = useAppearance(preference, service, target)
         return nothing
       },
     }),
   )
+  await flushPromises()
   if (!appearance) {
     throw new Error('the appearance was expected to be set up')
   }
-  return { root, storage, appearance }
+  return { root, head, events, service, appearance, wrapper }
 }
 
-function applied(root: HTMLElement): [string | undefined, string | undefined] {
-  return [root.dataset.theme, root.dataset.appearance]
+function href(head: HTMLElement): null | string | undefined {
+  return head.querySelector('link')?.getAttribute('href')
 }
+
+afterEach(() => {
+  vi.useRealTimers()
+})
 
 describe('useAppearance', () => {
-  it('applies Studio in the system appearance and follows the system', async () => {
+  it('follows the system in the system mode and links the stylesheet', async () => {
     const preference = new FakePreference(true)
-    const { root } = themed(preference)
-    const before = applied(root)
+    const { root, head } = await themed(preference)
+    const before = root.dataset.appearance
     preference.change(false)
     await nextTick()
-    expect([before, applied(root)]).toEqual([
-      ['studio', 'dark'],
-      ['studio', 'light'],
+    expect([before, root.dataset.appearance, href(head)]).toEqual([
+      'dark',
+      'light',
+      `api/appearance/theme.css?v=${encodeURIComponent('"1"')}`,
     ])
   })
 
-  it('keeps a stored choice over the system', async () => {
+  it('keeps a chosen mode over the system and saves each choice', async () => {
     const preference = new FakePreference(false)
-    const storage = new MapStorage()
-    storage.setItem(SCHEME_KEY, 'dark')
-    storage.setItem(THEME_KEY, 'instrument_panel')
-    const { root } = themed(preference, storage)
-    preference.change(true)
+    const { root, service, appearance } = await themed(preference)
+    await appearance.setMode('dark')
+    await appearance.setTheme('night')
     preference.change(false)
     await nextTick()
-    expect(applied(root)).toEqual(['instrument_panel', 'dark'])
+    expect([root.dataset.appearance, service.view.theme, appearance.view?.mode]).toEqual([
+      'dark',
+      'night',
+      'dark',
+    ])
   })
 
-  it('stores each choice in the browser and applies it', async () => {
-    const { root, storage, appearance } = themed(new FakePreference(false))
-    appearance.setTheme('liner_notes')
-    appearance.setChoice('dark')
+  it('reads the appearance again on focus and on the timer and relinks a changed stylesheet', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    const { head, events, service, appearance } = await themed(new FakePreference(false))
+    service.view = { ...service.view, mode: 'dark' }
+    service.tag = '"2"'
+    events.dispatchEvent(new Event('focus'))
+    await flushPromises()
+    const focused = [
+      service.reads,
+      appearance.view?.mode,
+      href(head)?.endsWith('%222%22'),
+    ]
+    vi.advanceTimersByTime(REFRESH_INTERVAL)
+    await flushPromises()
+    expect([focused, service.reads]).toEqual([[2, 'dark', true], 3])
+  })
+
+  it('keeps the error of a read that fails and the last appearance', async () => {
+    const service = new FakeService()
+    const { appearance } = await themed(new FakePreference(false), service)
+    service.failing = true
+    await appearance.refresh()
+    expect([appearance.error instanceof Error, appearance.view?.theme]).toEqual([
+      true,
+      'default',
+    ])
+  })
+})
+
+describe('useSystemAppearance', () => {
+  it('follows the system preference', async () => {
+    const preference = new FakePreference(true)
+    const root = document.createElement('div')
+    mount(
+      defineComponent({
+        setup() {
+          useSystemAppearance(preference, root)
+          return nothing
+        },
+      }),
+    )
+    const before = root.dataset.appearance
+    preference.change(false)
     await nextTick()
-    expect({
-      applied: applied(root),
-      stored: [storage.items.get(THEME_KEY), storage.items.get(SCHEME_KEY)],
-      state: [appearance.theme, appearance.choice, appearance.scheme],
-    }).toEqual({
-      applied: ['liner_notes', 'dark'],
-      stored: ['liner_notes', 'dark'],
-      state: ['liner_notes', 'dark', 'dark'],
-    })
+    expect([before, root.dataset.appearance]).toEqual(['dark', 'light'])
   })
 })

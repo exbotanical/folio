@@ -352,6 +352,87 @@
         }
       }
     },
+    "/api/appearance": {
+      "get": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Returns the theme and mode in effect and every theme, with the reason each invalid theme is\ninvalid and the keys each theme's appearance tables have that are ignored.",
+        "operationId": "getAppearance",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppearanceView"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Stores the theme and mode that the body gives in the selection, keeping the other values.",
+        "operationId": "setAppearance",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SelectionChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppearanceView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "No valid theme has the id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/appearance/theme.css": {
+      "get": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Returns the theme in effect as CSS: its style properties on `:root` and its colour tokens in\none block per appearance, with an `ETag` of the content, which a matching `If-None-Match`\nanswers with 304 Not Modified.",
+        "operationId": "getThemeCss",
+        "responses": {
+          "200": {
+            "content": {
+              "text/css": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "The stylesheet has the ETag that the request names"
+          }
+        }
+      }
+    },
     "/api/bulk/apply": {
       "post": {
         "tags": [
@@ -2074,12 +2155,30 @@
             }
           },
           {
+            "name": "form_unverified",
+            "in": "query",
+            "description": "Whether the work's form is the fallback that the rules chose without a classification\nbehind it.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "name": "q",
             "in": "query",
             "description": "Words that the work's titles, its editions' titles, or its contributors' names contain as\nword prefixes.",
             "required": false,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "include_empty",
+            "in": "query",
+            "description": "Lists every node, also those under which the filters select no work; `false` when\nabsent, which lists the nodes with works and their ancestors.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
             }
           }
         ],
@@ -2201,6 +2300,15 @@
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/ReadingStatus"
+            }
+          },
+          {
+            "name": "form_unverified",
+            "in": "query",
+            "description": "Whether the work's form is the fallback that the rules chose without a classification\nbehind it.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
             }
           },
           {
@@ -3248,6 +3356,38 @@
         ],
         "description": "A stored agent with the agents that are other identities of the same person."
       },
+      "Appearance": {
+        "type": "string",
+        "description": "An appearance: light or dark.",
+        "enum": [
+          "light",
+          "dark"
+        ]
+      },
+      "AppearanceView": {
+        "type": "object",
+        "description": "The theme and mode in effect, and every theme.",
+        "required": [
+          "theme",
+          "mode",
+          "themes"
+        ],
+        "properties": {
+          "mode": {
+            "$ref": "#/components/schemas/Mode"
+          },
+          "theme": {
+            "type": "string"
+          },
+          "themes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ThemeListing"
+            },
+            "description": "The built-in theme first, then the custom themes in order of id."
+          }
+        }
+      },
       "Applied": {
         "type": "object",
         "description": "What an apply filed.",
@@ -3623,7 +3763,8 @@
           "lcsh",
           "lcgft",
           "ddc",
-          "wikidata_genre"
+          "wikidata_genre",
+          "wikidata_subject"
         ]
       },
       "Contribution": {
@@ -3733,6 +3874,16 @@
           }
         }
       },
+      "DraftField": {
+        "type": "string",
+        "description": "A value of a draft that automatic intake needs.",
+        "enum": [
+          "title",
+          "creator",
+          "year",
+          "subject"
+        ]
+      },
       "Duplicate": {
         "type": "object",
         "description": "An archived file item that an inbox file duplicates.",
@@ -3819,6 +3970,10 @@
               "$ref": "#/components/schemas/Identifier"
             }
           },
+          "is_translation": {
+            "type": "boolean",
+            "description": "Whether the edition is a translation."
+          },
           "language": {
             "type": [
               "string",
@@ -3836,6 +3991,15 @@
               "string",
               "null"
             ]
+          },
+          "pages": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The page count, which the form rules read.",
+            "minimum": 0
           },
           "place": {
             "type": [
@@ -3875,6 +4039,10 @@
               "string",
               "null"
             ]
+          },
+          "translation_source": {
+            "$ref": "#/components/schemas/AssignmentSource",
+            "description": "Whether the rules or a person decided `is_translation`; re-evaluating the rules replaces\nonly a rule's decision."
           },
           "work": {
             "$ref": "#/components/schemas/WorkId"
@@ -3929,6 +4097,13 @@
               "$ref": "#/components/schemas/Identifier"
             }
           },
+          "is_translation": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether the edition is a translation, as a person decided; without a value, the rules\ndecide from the edition's language, the work's original language, and the translators."
+          },
           "language": {
             "type": [
               "string",
@@ -3942,6 +4117,14 @@
             ],
             "format": "int32",
             "description": "The count of leading characters that sorting skips. Without one, saving the draft counts\nthe leading article of the title proper in the edition's language.",
+            "minimum": 0
+          },
+          "pages": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
             "minimum": 0
           },
           "part": {
@@ -4283,6 +4466,17 @@
           "source"
         ],
         "properties": {
+          "evidence": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Classification",
+                "description": "The classification that made the rules choose the form. A rule form without one is the\nfallback of a monograph that no classification supports, which is unverified."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "key": {
             "type": "string"
           },
@@ -4322,6 +4516,31 @@
             "items": {
               "type": "string"
             }
+          },
+          "wikidata_lcc": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The LCC classes, such as `P`, within which a Wikidata genre maps to this form; a work\nwithout an LCC number passes, and an empty list passes every work."
+          },
+          "wikidata_max_pages": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The most pages an edition can have for a Wikidata genre to map to this form; the page\ncount must be known.",
+            "minimum": 0
+          },
+          "wikidata_min_pages": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The fewest pages an edition can have for a Wikidata genre to map to this form; the page\ncount must be known.",
+            "minimum": 0
           }
         },
         "additionalProperties": false
@@ -4755,6 +4974,13 @@
               "updated_at"
             ],
             "properties": {
+              "absolute_path": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The absolute path of the archive file of a file item."
+              },
               "created_at": {
                 "type": "string",
                 "format": "date-time"
@@ -5098,6 +5324,15 @@
           }
         }
       },
+      "Mode": {
+        "type": "string",
+        "description": "Whether the apps follow the system's light or dark appearance or use one of them.",
+        "enum": [
+          "system",
+          "light",
+          "dark"
+        ]
+      },
       "Order": {
         "type": "string",
         "enum": [
@@ -5264,6 +5499,13 @@
                     "updated_at"
                   ],
                   "properties": {
+                    "absolute_path": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "The absolute path of the archive file of a file item."
+                    },
                     "created_at": {
                       "type": "string",
                       "format": "date-time"
@@ -5561,6 +5803,17 @@
             },
             "description": "The lookups that failed, each as the error and its causes."
           },
+          "missing": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DraftField"
+            },
+            "description": "The values that automatic intake needs and the draft lacks; an entry with any waits for\nreview."
+          },
+          "rules": {
+            "$ref": "#/components/schemas/RuleResults",
+            "description": "What the genre and translation rules decide for the draft as it is."
+          },
           "write_block": {
             "oneOf": [
               {
@@ -5689,6 +5942,35 @@
           "fmo"
         ]
       },
+      "RuleResults": {
+        "type": "object",
+        "description": "What the rules decide for a draft: the form and the subjects with the classification behind\neach, and whether the edition is a translation.",
+        "required": [
+          "subjects",
+          "is_translation"
+        ],
+        "properties": {
+          "form": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Form"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "is_translation": {
+            "type": "boolean"
+          },
+          "subjects": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkSubject"
+            }
+          }
+        }
+      },
       "Scanned": {
         "type": "object",
         "description": "The entries that a scan recorded.",
@@ -5758,6 +6040,29 @@
             "$ref": "#/components/schemas/WorkType"
           }
         }
+      },
+      "SelectionChange": {
+        "type": "object",
+        "description": "A change of the selection; each value that is present replaces the stored one.",
+        "properties": {
+          "mode": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Mode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "theme": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
       },
       "Series": {
         "type": "object",
@@ -5855,6 +6160,13 @@
             "items": {
               "type": "string"
             }
+          },
+          "wikidata": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The labels of Wikidata main subjects (P921)."
           }
         },
         "additionalProperties": false
@@ -5867,6 +6179,48 @@
           "edition",
           "item"
         ]
+      },
+      "ThemeListing": {
+        "type": "object",
+        "description": "A theme as Settings lists it.",
+        "required": [
+          "id",
+          "name",
+          "appearances",
+          "valid",
+          "warnings"
+        ],
+        "properties": {
+          "appearances": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Appearance"
+            }
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the theme is invalid."
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "valid": {
+            "type": "boolean"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The keys of the theme's appearance tables that are ignored."
+          }
+        }
       },
       "Undone": {
         "type": "object",
@@ -5966,9 +6320,16 @@
               "null"
             ]
           },
+          "original_title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The title in the original language, such as `Untergang des Abendlandes`."
+          },
           "preferred_title": {
             "type": "string",
-            "description": "The preferred title in the original language, without its initial article."
+            "description": "The title the catalogue displays, files, and names files by: the English title where one\nis known, else the original title."
           },
           "reading": {
             "$ref": "#/components/schemas/Reading",
@@ -6028,9 +6389,16 @@
               "null"
             ]
           },
+          "original_title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The title in the original language."
+          },
           "preferred_title": {
             "type": "string",
-            "description": "The preferred title in the original language, without its initial article."
+            "description": "The English title where one is known, else the original title."
           },
           "subjects": {
             "type": "array",
@@ -6038,6 +6406,13 @@
               "type": "string"
             },
             "description": "Subject keys assigned by hand, beside those that the genre rules assign."
+          },
+          "titles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkTitle"
+            },
+            "description": "The variant and translated titles that the sources give."
           },
           "work_type": {
             "$ref": "#/components/schemas/WorkType"
@@ -6124,6 +6499,17 @@
           "source"
         ],
         "properties": {
+          "evidence": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Classification",
+                "description": "The classification that made the rules assign the subject."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "key": {
             "type": "string"
           },
@@ -6155,6 +6541,7 @@
       },
       "WorkType": {
         "type": "string",
+        "description": "The kind of a work: `monograph` is a book, complete in one volume or a set number of\nvolumes; `serial`, `article`, `anthology`, `comic`, and `audio` are the others.",
         "enum": [
           "monograph",
           "serial",
@@ -6216,7 +6603,7 @@
     },
     {
       "name": "settings",
-      "description": "The configured fields, subjects, and forms"
+      "description": "The configured fields, subjects, and forms, and the appearance"
     }
   ]
 }

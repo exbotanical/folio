@@ -76,6 +76,22 @@ describe('AxisTree', () => {
     })
   })
 
+  it('opens and closes a node with Space and selects a leaf with Space', async () => {
+    const wrapper = tree()
+    const space = async (node: string) =>
+      wrapper.get(`[data-node="${node}"]`).trigger('keydown', { key: ' ' })
+    await space('philosophy')
+    const opened = labels(wrapper)
+    await space('philosophy')
+    const closed = labels(wrapper)
+    await space(UNSORTED)
+    expect({ opened, closed, selected: wrapper.emitted('select') }).toEqual({
+      opened: ['Philosophy', 'Philosophy of History & Culture', 'History', 'Unsorted'],
+      closed: ['Philosophy', 'History', 'Unsorted'],
+      selected: [[UNSORTED]],
+    })
+  })
+
   it('opens and closes a node by its disclosure mark and selects by click', async () => {
     const wrapper = tree()
     await wrapper.get('[data-node="philosophy"] .twisty').trigger('click')

@@ -102,7 +102,9 @@ pub async fn page(
     Path(id): Path<WorkId>,
 ) -> Result<Json<WorkPage>, ApiError> {
     let mut conn = store::acquire(&state.intake.pool).await?;
-    Ok(Json(pages::page(&mut conn, id).await?))
+    Ok(Json(
+        pages::page(&mut conn, &state.intake.config.archive.root, id).await?,
+    ))
 }
 
 /// Returns the work, its editions, and their items as the drafts that the review editor edits.
@@ -146,7 +148,9 @@ pub async fn save_revision(
 ) -> Result<Json<WorkPage>, ApiError> {
     revise::save(&state.intake, id, &revision).await?;
     let mut conn = store::acquire(&state.intake.pool).await?;
-    Ok(Json(pages::page(&mut conn, id).await?))
+    Ok(Json(
+        pages::page(&mut conn, &state.intake.config.archive.root, id).await?,
+    ))
 }
 
 /// Stores a work. Its contributions have work roles and its form is a configured one.

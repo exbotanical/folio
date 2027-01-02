@@ -237,6 +237,7 @@ impl Archive {
             home: dir.path().display().to_string(),
             config: dir.path().join("config"),
             data: dir.path().join("data"),
+            state: dir.path().join("state"),
         };
         let config = Config::load(&config_path, &dirs).unwrap();
         let pool = store::open(&config.archive.database, true).await.unwrap();

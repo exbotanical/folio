@@ -24,7 +24,7 @@ body {
   color: var(--text);
   font-family: var(--font-sans);
   font-size: 14px;
-  line-height: 1.45;
+  line-height: 1.4;
   font-feature-settings:
     'tnum' 1,
     'cv11' 1;
@@ -35,21 +35,22 @@ body {
 h1,
 h2,
 h3 {
-  margin: 0 0 12px;
+  margin: 0 0 10px;
   font-family: var(--font-display);
   line-height: 1.2;
 }
 
 h1 {
-  font-size: 24px;
+  font-size: 22px;
+  letter-spacing: -0.01em;
 }
 
 h2 {
-  font-size: 17px;
+  font-size: 15.5px;
 }
 
 h3 {
-  font-size: 15px;
+  font-size: 14px;
 }
 
 p {
@@ -91,8 +92,8 @@ button {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-height: 32px;
-  padding: 4px 12px;
+  min-height: 30px;
+  padding: 3px 12px;
   border: 1px solid var(--control-line);
   border-radius: var(--radius-1);
   background: var(--surface-2);
@@ -116,9 +117,77 @@ button.primary:hover {
   background: color-mix(in oklch, var(--accent) 88%, var(--text));
 }
 
+button.danger {
+  border-color: var(--danger);
+  background: var(--surface);
+  color: var(--danger);
+}
+
+button.danger:hover {
+  background: var(--danger-weak);
+}
+
 button:disabled {
   cursor: default;
   opacity: 0.55;
+}
+
+/* A control that shows only an icon: its aria-label names it, and the tooltip shows the name on
+   hover and keyboard focus. */
+.icon-button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  min-width: 24px;
+  height: 28px;
+  min-height: 24px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-1);
+  background: transparent;
+  color: var(--text-2);
+  text-decoration: none;
+}
+
+.icon-button:hover {
+  border-color: var(--line);
+  background: var(--surface-3);
+  color: var(--text);
+}
+
+.icon-button.danger {
+  border-color: transparent;
+  background: transparent;
+  color: var(--danger);
+}
+
+.icon-button.danger:hover {
+  background: var(--danger-weak);
+}
+
+.icon-button .tooltip {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  z-index: 15;
+  padding: 3px 8px;
+  border-radius: var(--radius-1);
+  background: var(--text);
+  color: var(--bg);
+  font-size: 12px;
+  line-height: 1.3;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateX(-50%);
+  transition: opacity 120ms ease;
+}
+
+.icon-button:hover .tooltip,
+.icon-button:focus-visible .tooltip {
+  opacity: 1;
 }
 
 input,
@@ -126,8 +195,8 @@ select,
 textarea {
   width: 100%;
   min-width: 0;
-  min-height: 32px;
-  padding: 4px 8px;
+  min-height: 30px;
+  padding: 3px 8px;
   border: 1px solid var(--control-line);
   border-radius: var(--radius-1);
   background: var(--bg);
@@ -166,15 +235,15 @@ legend {
 .field {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
   min-width: 0;
-  margin: 0 0 12px;
+  margin: 0 0 10px;
 }
 
 fieldset {
   min-width: 0;
-  margin: 0 0 12px;
-  padding: 8px 12px 4px;
+  margin: 0 0 10px;
+  padding: 6px 12px 2px;
   border: 1px solid var(--line);
   border-radius: var(--radius-1);
 }
@@ -295,7 +364,7 @@ fieldset[data-changed],
 .page {
   max-width: 1280px;
   margin: 0 auto;
-  padding: 20px 24px 64px;
+  padding: 16px 24px 56px;
 }
 
 .page:focus {
@@ -303,8 +372,8 @@ fieldset[data-changed],
 }
 
 .panel {
-  margin: 0 0 16px;
-  padding: 16px;
+  margin: 0 0 12px;
+  padding: 14px 16px;
   background: var(--surface);
 }
 
@@ -335,6 +404,42 @@ fieldset[data-changed],
   flex-wrap: wrap;
   gap: 8px;
   align-items: center;
+}
+
+/* A row of the actions on one thing: icon buttons and secondary actions grouped together, a
+   gap, then the destructive or primary action at the end. */
+.toolbar {
+  display: flex;
+  flex: none;
+  gap: 4px;
+  align-items: center;
+}
+
+.toolbar-gap {
+  width: 8px;
+  height: 20px;
+  margin: 0 4px;
+  border-left: 1px solid var(--line);
+}
+
+/* The actions that finish a form: a destructive action first, set apart, and the primary
+   action last on the right. */
+.action-bar {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: flex-end;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.action-bar > .danger {
+  margin-right: auto;
+}
+
+.action-bar .toolbar-gap {
+  display: none;
 }
 
 .badge {
@@ -394,6 +499,11 @@ fieldset[data-changed],
   font-weight: 700;
 }
 
+.tag[data-badge='unverified'] {
+  border-color: var(--tone-review);
+  color: var(--text);
+}
+
 .tag[data-badge='blocked'] {
   border-color: var(--tone-rejected);
   color: var(--tone-rejected);
@@ -422,7 +532,7 @@ table {
 
 th,
 td {
-  padding: 6px 12px 6px 0;
+  padding: 4px 12px 4px 0;
   text-align: left;
   vertical-align: top;
 }
@@ -498,8 +608,8 @@ dl.facts dd {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  margin: 0 0 16px;
-  padding: 8px 12px;
+  margin: 0 0 12px;
+  padding: 6px 12px;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-2);
   background: var(--surface);

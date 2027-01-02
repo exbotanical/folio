@@ -1,5 +1,5 @@
-/* Studio: a surface ladder, hairlines, one accent, chrome dimmed below content. */
-:where(:root[data-theme='studio']) {
+/* The look of both apps: a surface ladder, hairlines, one accent, chrome dimmed below content. */
+:where(:root) {
   body {
     font-size: 13.5px;
     letter-spacing: -0.003em;

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { localDate } from '../../../src/lib/library/describe'
 import { failure, FakeApi, json } from '../../support/api'
@@ -79,7 +79,7 @@ describe('WorkPageView', () => {
     const items = wrapper.findAll('[data-test="item"]')
     expect({
       heading: wrapper.get('h1').text(),
-      work: /Oswald Spengler.*Philosophy.*Treatise.*chosen by the genre rules.*1918-1922.*Read on2026-12-01/.test(
+      work: /Oswald Spengler.*Philosophy.*Treatise.*Form unverified.*1918-1922.*Read on2026-12-01/.test(
         wrapper.get('.work dl').text(),
       ),
       edition:
@@ -110,6 +110,24 @@ describe('WorkPageView', () => {
       api.received.some(request => request.path === '/api/items/b7q2/open'),
       wrapper.text().includes('The desktop reader opens the file.'),
     ]).toEqual([true, true])
+  })
+
+  it('copies the absolute path of a file and confirms it', async () => {
+    fake()
+    const writeText = vi.fn(async () => {})
+    vi.stubGlobal('isSecureContext', true)
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    })
+    const { wrapper } = await mountManager('/works/1')
+    await wrapper.get('[data-test="copy-path"]').trigger('click')
+    await settle()
+    vi.unstubAllGlobals()
+    expect([writeText.mock.calls, wrapper.get('[data-test="copied"]').text()]).toEqual([
+      [['/srv/books/Spengler, Oswald - The Decline of the West (1926) [b7q2].epub']],
+      'Copied the path /srv/books/Spengler, Oswald - The Decline of the West (1926) [b7q2].epub.',
+    ])
   })
 
   it('reports a file that does not open', async () => {

@@ -9,10 +9,12 @@ use super::apply::validate;
 use super::capture::{Capture, CaptureDetails, photo_file};
 use super::check::{self, EntryCheck};
 use super::duplicate;
+use super::evaluate::evaluate;
+use super::identify::file_name::{self, SearchTerms};
 use super::identify::isbns::isbn_candidates;
 use super::identify::lookup::{self, Lookup, authorize_people};
 use super::identify::score::rank;
-use super::proposal::{Draft, FileFacts, ItemDraft, Proposal, ScoredCandidate};
+use super::proposal::{Draft, FileFacts, ItemDraft, Proposal, RuleResults, ScoredCandidate};
 use super::{Intake, IntakeError, entry};
 use crate::core::isbn;
 use crate::core::model::edition::{Identifier, IdentifierScheme};
@@ -150,9 +152,12 @@ pub async fn edit(
             lookup_errors: Vec::new(),
             duplicate: None,
             copies: 0,
+            missing: Vec::new(),
+            rules: RuleResults::default(),
         },
     };
     duplicate::annotate(intake, &mut proposal, sha256.as_deref(), format).await?;
+    evaluate(&mut proposal, &intake.config);
     let status = match stored.entry.status {
         IntakeStatus::Pending => IntakeStatus::Review,
         status => status,
@@ -267,8 +272,8 @@ pub(super) fn encode(id: IntakeId, proposal: &Proposal) -> Result<Value, IntakeE
 
 /// The status of an identified entry: rejected for an inbox file identical to an archived file;
 /// identified for an inbox entry whose checks pass, that duplicates no archived item, whose top
-/// candidate scores at or above `intake.apply_threshold`, and whose draft can be filed as it is;
-/// else review.
+/// candidate scores at or above `intake.apply_threshold`, whose draft lacks no value that
+/// automatic intake needs, and whose draft can be filed as it is; else review.
 fn status_of(intake: &Intake, proposal: &Proposal, checks: &[EntryCheck]) -> IntakeStatus {
     if proposal
         .duplicate
@@ -281,6 +286,7 @@ fn status_of(intake: &Intake, proposal: &Proposal, checks: &[EntryCheck]) -> Int
         && proposal.duplicate.is_none()
         && check::blocking(checks).is_none()
         && proposal.top_score() >= intake.config.intake.apply_threshold
+        && proposal.missing.is_empty()
         && validate(&proposal.draft, &intake.config).is_ok();
     if confident {
         IntakeStatus::Identified
@@ -289,14 +295,22 @@ fn status_of(intake: &Intake, proposal: &Proposal, checks: &[EntryCheck]) -> Int
     }
 }
 
+/// The proposal of the entry, with what the rules decide for its draft and the values the draft
+/// lacks.
 async fn propose_entry(
     intake: &Intake,
     stored: &StoredIntakeEntry,
 ) -> Result<Proposal, IntakeError> {
-    match &stored.entry.origin {
-        IntakeOrigin::Inbox { path, sha256 } => propose_file(intake, Path::new(path), sha256).await,
-        IntakeOrigin::Capture { payload, .. } => propose_capture(intake, stored.id, payload).await,
-    }
+    let mut proposal = match &stored.entry.origin {
+        IntakeOrigin::Inbox { path, sha256 } => {
+            propose_file(intake, Path::new(path), sha256).await?
+        }
+        IntakeOrigin::Capture { payload, .. } => {
+            propose_capture(intake, stored.id, payload).await?
+        }
+    };
+    evaluate(&mut proposal, &intake.config);
+    Ok(proposal)
 }
 
 pub(super) fn ensure_open(stored: &StoredIntakeEntry) -> Result<(), IntakeError> {
@@ -334,18 +348,27 @@ async fn propose_file(intake: &Intake, path: &Path, sha256: &str) -> Result<Prop
             lookup_errors: Vec::new(),
             duplicate: Some(identical),
             copies: 0,
+            missing: Vec::new(),
+            rules: RuleResults::default(),
         });
     }
     let mut found = lookup::by_isbns(&intake.sources, &inspected.isbns).await;
+    let searched_title = match &inspected.embedded.title {
+        Some(title) => Some(SearchTerms {
+            title: title.clone(),
+            author: inspected
+                .embedded
+                .creators
+                .first()
+                .map(|creator| creator.name.clone()),
+        }),
+        None => file_name::search_terms(&stem),
+    };
     if found.candidates.is_empty()
-        && let Some(title) = &inspected.embedded.title
+        && let Some(terms) = searched_title
     {
-        let author = inspected
-            .embedded
-            .creators
-            .first()
-            .map(|creator| creator.name.as_str());
-        let searched = lookup::by_search(&intake.sources, title, author).await;
+        let searched =
+            lookup::by_search(&intake.sources, &terms.title, terms.author.as_deref()).await;
         found.candidates = searched.candidates;
         found.errors.extend(searched.errors);
     }
@@ -458,6 +481,8 @@ async fn propose(
         lookup_errors: errors,
         duplicate: None,
         copies: 0,
+        missing: Vec::new(),
+        rules: RuleResults::default(),
     }
 }
 

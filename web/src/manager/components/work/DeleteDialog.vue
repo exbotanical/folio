@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Trash } from '@lucide/vue'
 import {
   AlertDialogAction,
   AlertDialogCancel,
@@ -11,6 +12,8 @@ import {
   AlertDialogTrigger,
 } from 'reka-ui'
 
+import IconButton from '../../../components/common/IconButton.vue'
+
 defineProps<{
   /** The text of the button that opens the dialog. */
   trigger: string
@@ -22,13 +25,23 @@ defineProps<{
   /** The archive files that move to the Trash. */
   files: readonly string[]
   busy: boolean
+  /** Shows the trigger as an icon button named by `trigger` and `target`. */
+  icon?: boolean
 }>()
 const emit = defineEmits<{ confirm: [] }>()
 </script>
 
 <template>
   <AlertDialogRoot>
-    <AlertDialogTrigger as="button" type="button" class="danger" :disabled="busy">
+    <AlertDialogTrigger v-if="icon" as-child>
+      <IconButton
+        :label="target ? `${trigger} ${target}` : trigger"
+        :icon="Trash"
+        :disabled="busy"
+        danger
+      />
+    </AlertDialogTrigger>
+    <AlertDialogTrigger v-else as="button" type="button" class="danger" :disabled="busy">
       {{ trigger }}<span v-if="target" class="visually-hidden"> {{ target }}</span>
     </AlertDialogTrigger>
     <AlertDialogPortal>
@@ -92,15 +105,14 @@ const emit = defineEmits<{ confirm: [] }>()
   margin-top: 0;
 }
 
+.dialog .actions {
+  justify-content: flex-end;
+}
+
 .files {
   margin: 0 0 1rem;
   padding-left: 1.25rem;
   font-family: var(--font-readout);
   overflow-wrap: anywhere;
-}
-
-.danger {
-  border-color: var(--tone-rejected);
-  color: var(--tone-rejected);
 }
 </style>

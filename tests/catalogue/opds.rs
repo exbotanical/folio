@@ -38,6 +38,7 @@ async fn seed(
         form: Some(Form {
             key: form.into(),
             source: AssignmentSource::Manual,
+            evidence: None,
         }),
         contributions: vec![Contribution {
             agent,

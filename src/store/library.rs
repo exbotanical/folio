@@ -38,6 +38,9 @@ pub struct Filters {
     /// Whether a copy of the work is on loan.
     pub on_loan: Option<bool>,
     pub reading: Option<ReadingStatus>,
+    /// Whether the work's form is the fallback that the rules chose without a classification
+    /// behind it.
+    pub form_unverified: Option<bool>,
     /// Words that the titles or names of the work contain as word prefixes.
     pub query: Option<String>,
 }
@@ -213,6 +216,8 @@ macro_rules! filtered {
                   WHERE items.kind = 'physical' AND items.condition = ?9)) \
              AND (?10 IS NULL OR coalesce(holdings.on_loan, 0) = ?10) \
              AND (?11 IS NULL OR works.reading_status = ?11) \
+             AND (?13 IS NULL OR coalesce( \
+                  works.form_source = 'rule' AND works.form_evidence IS NULL, 0) = ?13) \
          ) "
     };
 }
@@ -233,13 +238,14 @@ macro_rules! bind_filters {
             .bind(filters.on_loan)
             .bind(filters.reading)
             .bind($bound.nothing)
+            .bind(filters.form_unverified)
     }};
 }
 
 const ROWS: &str = concat!(
     filtered!(),
     ", node_shelved (id) AS ( \
-         SELECT id FROM locations WHERE id = ?17 \
+         SELECT id FROM locations WHERE id = ?18 \
          UNION SELECT locations.id FROM locations \
          JOIN node_shelved ON locations.parent_id = node_shelved.id \
      ), \
@@ -257,13 +263,13 @@ const ROWS: &str = concat!(
          LEFT JOIN holdings ON holdings.work_id = works.id \
          LEFT JOIN agents AS author ON author.id = (SELECT agent_id FROM work_contributions \
              WHERE work_id = works.id AND role = 'aut' ORDER BY position LIMIT 1) \
-         WHERE (?13 IS NULL OR works.id IN (SELECT work_id FROM work_subjects \
-                WHERE subject_key = ?13 OR substr(subject_key, 1, length(?13) + 1) = ?13 || '/')) \
-         AND (NOT ?14 OR works.id NOT IN (SELECT work_id FROM work_subjects)) \
-         AND (?15 IS NULL OR works.id IN (SELECT work_id FROM work_contributions \
-              WHERE agent_id = ?15 AND role = 'aut')) \
-         AND (?16 IS NULL OR works.form = ?16) \
-         AND (?17 IS NULL OR works.id IN (SELECT editions.work_id FROM item_location \
+         WHERE (?14 IS NULL OR works.id IN (SELECT work_id FROM work_subjects \
+                WHERE subject_key = ?14 OR substr(subject_key, 1, length(?14) + 1) = ?14 || '/')) \
+         AND (NOT ?15 OR works.id NOT IN (SELECT work_id FROM work_subjects)) \
+         AND (?16 IS NULL OR works.id IN (SELECT work_id FROM work_contributions \
+              WHERE agent_id = ?16 AND role = 'aut')) \
+         AND (?17 IS NULL OR works.form = ?17) \
+         AND (?18 IS NULL OR works.id IN (SELECT editions.work_id FROM item_location \
               JOIN items ON items.id = item_location.item_id \
               JOIN editions ON editions.id = items.edition_id \
               WHERE item_location.location_id IN (SELECT id FROM node_shelved))) \
@@ -273,14 +279,14 @@ const ROWS: &str = concat!(
          count(*) OVER () AS total \
      FROM selected \
      ORDER BY \
-         CASE ?18 WHEN 'author' THEN author_sort IS NULL WHEN 'year' THEN year IS NULL \
+         CASE ?19 WHEN 'author' THEN author_sort IS NULL WHEN 'year' THEN year IS NULL \
              WHEN 'added' THEN added IS NULL ELSE 0 END, \
-         CASE WHEN ?19 = 'asc' THEN CASE ?18 WHEN 'author' THEN author_sort \
+         CASE WHEN ?20 = 'asc' THEN CASE ?19 WHEN 'author' THEN author_sort \
              WHEN 'year' THEN year WHEN 'added' THEN added ELSE title END END COLLATE NOCASE ASC, \
-         CASE WHEN ?19 = 'desc' THEN CASE ?18 WHEN 'author' THEN author_sort \
+         CASE WHEN ?20 = 'desc' THEN CASE ?19 WHEN 'author' THEN author_sort \
              WHEN 'year' THEN year WHEN 'added' THEN added ELSE title END END COLLATE NOCASE DESC, \
          title COLLATE NOCASE, id \
-     LIMIT ?20 OFFSET ?21"
+     LIMIT ?21 OFFSET ?22"
 );
 
 const COUNT: &str = concat!(filtered!(), "SELECT count(*) FROM filtered");
@@ -500,6 +506,7 @@ mod tests {
             label: label.into(),
             lcc: vec![],
             lcsh: vec![],
+            wikidata: vec![],
         };
         Genres::from_entry(GenresEntry {
             subjects: vec![
@@ -622,6 +629,7 @@ mod tests {
             form: Some(Form {
                 key: "treatise".into(),
                 source: AssignmentSource::Manual,
+                evidence: None,
             }),
             reading: reading(ReadingStatus::Read),
             ..Work::new("Untergang des Abendlandes", WorkType::Monograph)
@@ -656,6 +664,11 @@ mod tests {
         let work = Work {
             contributions: author(homer),
             reading: reading(ReadingStatus::Reading),
+            form: Some(Form {
+                key: "nonfiction".into(),
+                source: AssignmentSource::Rule,
+                evidence: None,
+            }),
             ..Work::new("Iliad", WorkType::Monograph)
         };
         let iliad = self::work(pool, work, Some("history")).await;
@@ -782,6 +795,11 @@ mod tests {
                 &[UNTERGANG],
             ),
             (filters(|f| f.form = Some("treatise".into())), &[UNTERGANG]),
+            (filters(|f| f.form_unverified = Some(true)), &["Iliad"]),
+            (
+                filters(|f| f.form_unverified = Some(false)),
+                &["Aeneid", "Edda", UNTERGANG],
+            ),
             (
                 filters(|f| f.contributor = Some("atkin".into())),
                 &[UNTERGANG],
@@ -1005,7 +1023,7 @@ mod tests {
                     title: "Iliad".into(),
                     author: Some("Homer".into()),
                     year: Some(1990),
-                    form: None,
+                    form: Some("nonfiction".into()),
                     cover: None,
                     badges: vec![Badge::Epub],
                 },
@@ -1124,7 +1142,10 @@ mod tests {
             .unwrap();
         let expected: Vec<(String, u32)> = forms
             .iter()
-            .map(|rule| (rule.key.clone(), u32::from(rule.key == "treatise")))
+            .map(|rule| {
+                let used = rule.key == "treatise" || rule.key == "nonfiction";
+                (rule.key.clone(), u32::from(used))
+            })
             .collect();
         let found: Vec<(String, u32)> = tree
             .nodes

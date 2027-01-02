@@ -6,7 +6,7 @@ use super::search::ListFilter;
 use super::{ContributionRow, Error, Page, Transaction, integer, search};
 use crate::core::fields::{FieldDefinitions, FieldOwner, FieldValues};
 use crate::core::model::agent::AgentId;
-use crate::core::model::edition::Identifier;
+use crate::core::model::edition::{Classification, Identifier};
 use crate::core::model::subject::AssignmentSource;
 use crate::core::model::work::{
     Form, Reading, ReadingStatus, RelationKind, Work, WorkId, WorkRelation, WorkTitle, WorkType,
@@ -17,11 +17,13 @@ const ENTITY: &str = "work";
 #[derive(FromRow)]
 struct WorkRow {
     preferred_title: String,
+    original_title: Option<String>,
     original_language: Option<String>,
     first_published: Option<String>,
     work_type: WorkType,
     form: Option<String>,
     form_source: Option<AssignmentSource>,
+    form_evidence: Option<Json<Classification>>,
     notes: Option<String>,
     fields: Json<FieldValues>,
     reading_status: ReadingStatus,
@@ -53,18 +55,21 @@ pub async fn create(
 ) -> Result<WorkId, Error> {
     definitions.validate(FieldOwner::Work, &work.fields)?;
     let mut tx = conn.begin().await?;
-    let (form, form_source) = form_columns(work.form.as_ref());
+    let (form, form_source, form_evidence) = form_columns(work.form.as_ref());
     let id = sqlx::query_scalar(
-        "INSERT INTO works (preferred_title, original_language, first_published, work_type, form, \
-         form_source, notes, fields, reading_status, reading_started, reading_finished) \
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+        "INSERT INTO works (preferred_title, original_title, original_language, first_published, \
+         work_type, form, form_source, form_evidence, notes, fields, reading_status, \
+         reading_started, reading_finished) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) \
+         RETURNING id",
     )
     .bind(&work.preferred_title)
+    .bind(&work.original_title)
     .bind(&work.original_language)
     .bind(&work.first_published)
     .bind(work.work_type)
     .bind(form)
     .bind(form_source)
+    .bind(form_evidence)
     .bind(&work.notes)
     .bind(Json(&work.fields))
     .bind(work.reading.status)
@@ -83,8 +88,9 @@ pub async fn create(
 /// Returns [`Error::Database`] when a query fails.
 pub async fn get(conn: &mut SqliteConnection, id: WorkId) -> Result<Option<Work>, Error> {
     let Some(row) = sqlx::query_as::<_, WorkRow>(
-        "SELECT preferred_title, original_language, first_published, work_type, form, form_source, \
-         notes, fields, reading_status, reading_started, reading_finished FROM works WHERE id = ?",
+        "SELECT preferred_title, original_title, original_language, first_published, work_type, \
+         form, form_source, form_evidence, notes, fields, reading_status, reading_started, \
+         reading_finished FROM works WHERE id = ?",
     )
     .bind(id)
     .fetch_optional(&mut *conn)
@@ -110,10 +116,11 @@ pub async fn get(conn: &mut SqliteConnection, id: WorkId) -> Result<Option<Work>
     .bind(id)
     .fetch_all(&mut *conn)
     .await?;
-    let form = row
-        .form
-        .zip(row.form_source)
-        .map(|(key, source)| Form { key, source });
+    let form = row.form.zip(row.form_source).map(|(key, source)| Form {
+        key,
+        source,
+        evidence: row.form_evidence.map(|evidence| evidence.0),
+    });
     let reading = Reading {
         status: row.reading_status,
         started: row.reading_started,
@@ -121,6 +128,7 @@ pub async fn get(conn: &mut SqliteConnection, id: WorkId) -> Result<Option<Work>
     };
     Ok(Some(Work {
         preferred_title: row.preferred_title,
+        original_title: row.original_title,
         original_language: row.original_language,
         first_published: row.first_published,
         work_type: row.work_type,
@@ -218,18 +226,21 @@ pub async fn update(
 ) -> Result<(), Error> {
     definitions.validate(FieldOwner::Work, &work.fields)?;
     let mut tx = conn.begin().await?;
-    let (form, form_source) = form_columns(work.form.as_ref());
+    let (form, form_source, form_evidence) = form_columns(work.form.as_ref());
     let updated = sqlx::query(
-        "UPDATE works SET preferred_title = ?, original_language = ?, first_published = ?, \
-         work_type = ?, form = ?, form_source = ?, notes = ?, fields = ?, reading_status = ?, \
-         reading_started = ?, reading_finished = ? WHERE id = ?",
+        "UPDATE works SET preferred_title = ?, original_title = ?, original_language = ?, \
+         first_published = ?, work_type = ?, form = ?, form_source = ?, form_evidence = ?, \
+         notes = ?, fields = ?, reading_status = ?, reading_started = ?, reading_finished = ? \
+         WHERE id = ?",
     )
     .bind(&work.preferred_title)
+    .bind(&work.original_title)
     .bind(&work.original_language)
     .bind(&work.first_published)
     .bind(work.work_type)
     .bind(form)
     .bind(form_source)
+    .bind(form_evidence)
     .bind(&work.notes)
     .bind(Json(&work.fields))
     .bind(work.reading.status)
@@ -264,13 +275,15 @@ pub async fn set_form<'c>(
     id: WorkId,
     form: Option<&Form>,
 ) -> Result<(), Error> {
-    let (form, form_source) = form_columns(form);
-    let updated = sqlx::query("UPDATE works SET form = ?, form_source = ? WHERE id = ?")
-        .bind(form)
-        .bind(form_source)
-        .bind(id)
-        .execute(db)
-        .await?;
+    let (form, form_source, form_evidence) = form_columns(form);
+    let updated =
+        sqlx::query("UPDATE works SET form = ?, form_source = ?, form_evidence = ? WHERE id = ?")
+            .bind(form)
+            .bind(form_source)
+            .bind(form_evidence)
+            .bind(id)
+            .execute(db)
+            .await?;
     if updated.rows_affected() == 0 {
         return Err(Error::not_found(ENTITY, &id.0));
     }
@@ -358,9 +371,19 @@ pub async fn delete(conn: &mut SqliteConnection, id: WorkId) -> Result<Vec<Strin
     Ok(paths)
 }
 
-fn form_columns(form: Option<&Form>) -> (Option<&str>, Option<AssignmentSource>) {
-    form.map_or((None, None), |form| {
-        (Some(form.key.as_str()), Some(form.source))
+fn form_columns(
+    form: Option<&Form>,
+) -> (
+    Option<&str>,
+    Option<AssignmentSource>,
+    Option<Json<&Classification>>,
+) {
+    form.map_or((None, None, None), |form| {
+        (
+            Some(form.key.as_str()),
+            Some(form.source),
+            form.evidence.as_ref().map(Json),
+        )
     })
 }
 
@@ -440,6 +463,7 @@ mod tests {
             form: Some(Form {
                 key: "treatise".into(),
                 source: AssignmentSource::Manual,
+                evidence: None,
             }),
             notes: Some("Two volumes".into()),
             fields: json!({"read": true}).as_object().unwrap().clone(),
@@ -625,6 +649,7 @@ mod tests {
         let poetry = Form {
             key: "poetry".into(),
             source: AssignmentSource::Rule,
+            evidence: None,
         };
         set_form(&pool, id, Some(&poetry)).await.unwrap();
         assert_eq!(

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ChevronRight } from '@lucide/vue'
 import {
   computed,
   nextTick,
@@ -89,15 +90,21 @@ function fit(): void {
   }
 }
 
+// The content above the tree, such as the filters once the settings load, moves the tree's top
+// after it mounts, so a change of the page's size fits the tree again.
+const resized = 'ResizeObserver' in globalThis ? new ResizeObserver(fit) : null
+
 onMounted(() => {
   fit()
   globalThis.addEventListener('scroll', fit, { passive: true })
   globalThis.addEventListener('resize', fit)
+  resized?.observe(document.body)
 })
 
 onBeforeUnmount(() => {
   globalThis.removeEventListener('scroll', fit)
   globalThis.removeEventListener('resize', fit)
+  resized?.disconnect()
 })
 
 function setAxis(event: Event): void {
@@ -124,9 +131,17 @@ function choose(item: TreeItem): void {
 }
 
 async function onKey(event: KeyboardEvent, item: TreeItem): Promise<void> {
-  if (event.key === 'Enter' || event.key === ' ') {
+  // As the WAI-ARIA tree pattern has it, Enter selects the node and Space opens or closes it;
+  // Space on a node without children selects it.
+  if (event.key === 'Enter' || (event.key === ' ' && !item.hasChildren)) {
     event.preventDefault()
     choose(item)
+    return
+  }
+  if (event.key === ' ') {
+    event.preventDefault()
+    focused.value = item.id
+    toggle(item)
     return
   }
   const move = navigate(items.value, expanded.value, item.id, event.key)
@@ -194,8 +209,8 @@ async function onKey(event: KeyboardEvent, item: TreeItem): Promise<void> {
           class="twisty"
           aria-hidden="true"
           @click.stop="toggle(item)"
-          >{{ expanded.has(item.id) ? '▾' : '▸' }}</span
-        >
+          ><ChevronRight :size="14" :stroke-width="2"
+        /></span>
         <span v-else class="twisty" aria-hidden="true"></span>
         <span class="label">{{ item.label }}</span>
         <span class="count">{{ item.count }}</span>
@@ -255,7 +270,7 @@ li {
   display: flex;
   gap: 4px;
   align-items: center;
-  min-height: 30px;
+  min-height: 26px;
   padding-inline-end: 6px;
   border-radius: var(--radius-1);
   cursor: pointer;
@@ -277,10 +292,17 @@ li:focus-visible {
 }
 
 .twisty {
-  display: inline-block;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
   width: 16px;
   color: var(--text-2);
-  text-align: center;
+  transition: transform 120ms ease;
+}
+
+[aria-expanded='true'] > .twisty {
+  transform: rotate(90deg);
 }
 
 .label {

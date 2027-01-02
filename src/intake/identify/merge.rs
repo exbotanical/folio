@@ -65,12 +65,13 @@ fn precedence(source: SourceName) -> u8 {
 
 fn merge_work(works: &[&WorkRecord]) -> WorkRecord {
     WorkRecord {
-        preferred_title: first(works, |work| &work.preferred_title),
+        original_title: first(works, |work| &work.original_title),
+        title: first(works, |work| &work.title),
+        titles: union(works.iter().flat_map(|work| &work.titles)),
         original_language: first(works, |work| &work.original_language),
         first_published: first(works, |work| &work.first_published),
         creators: people(works.iter().flat_map(|work| &work.creators)),
         classifications: union(works.iter().flat_map(|work| &work.classifications)),
-        main_subjects: union(works.iter().flat_map(|work| &work.main_subjects)),
         openlibrary_id: first(works, |work| &work.openlibrary_id),
         wikidata_id: first(works, |work| &work.wikidata_id),
     }
@@ -85,6 +86,7 @@ fn merge_edition(editions: &[&EditionRecord]) -> EditionRecord {
         place: first(editions, |edition| &edition.place),
         year: editions.iter().find_map(|edition| edition.year),
         edition_statement: first(editions, |edition| &edition.edition_statement),
+        pages: editions.iter().find_map(|edition| edition.pages),
         series: first(editions, |edition| &edition.series),
         contributors: people(editions.iter().flat_map(|edition| &edition.contributors)),
         identifiers: union::<Identifier>(editions.iter().flat_map(|edition| &edition.identifiers)),
@@ -255,7 +257,7 @@ mod tests {
             .collect();
         assert_eq!(
             (
-                candidate.work.preferred_title.as_deref(),
+                candidate.work.original_title.as_deref(),
                 candidate.work.original_language.as_deref(),
                 candidate.work.first_published.as_deref(),
                 candidate.work.openlibrary_id.as_deref(),
@@ -324,7 +326,7 @@ mod tests {
                     .filter(|i| i.scheme == IdentifierScheme::Olid)
                     .count(),
             ),
-            (3, 1)
+            (4, 1)
         );
     }
 

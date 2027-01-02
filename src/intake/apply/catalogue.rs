@@ -13,9 +13,8 @@ use crate::core::model::edition::{
 };
 use crate::core::model::item::{Item, ItemId};
 use crate::core::model::role::Role;
-use crate::core::model::subject::AssignmentSource;
 use crate::core::model::work::{Form, Work, WorkId};
-use crate::core::naming::{self, FileName, inverted, name_forms};
+use crate::core::naming::{self, inverted, name_forms};
 use crate::formats::{Creator, Metadata};
 use crate::intake::IntakeError;
 use crate::intake::proposal::{ContributorDraft, Draft, EditionDraft, WorkDraft};
@@ -109,9 +108,10 @@ pub(super) async fn file(
             Some(work) => work,
             None => create_work(conn, config, &draft.work).await?,
         };
+        let original_language = draft.work.original_language.as_deref();
         (
             work,
-            create_edition(conn, config, work, &draft.edition).await?,
+            create_edition(conn, config, work, &draft.edition, original_language).await?,
         )
     };
     assign_by_hand(conn, work, &draft.work).await?;
@@ -203,20 +203,18 @@ impl Described {
             .find(|contribution| contribution.role == Role::Author)
             .and_then(|contribution| self.agents.get(&contribution.agent))
             .map(|agent| agent.sort_name.as_str());
-        let name = FileName {
+        let volume = filed
+            .part
+            .as_ref()
+            .and_then(|part| naming::volume_number(&part.designation));
+        naming::item_file_name(
+            &self.work,
+            &self.edition,
             creator,
-            work_title: &self.work.preferred_title,
-            title: &self.edition.title_proper,
-            language: self.edition.language.as_deref(),
-            year: self.edition.year,
-            volume: filed
-                .part
-                .as_ref()
-                .and_then(|part| naming::volume_number(&part.designation)),
-            item_id: Some(&filed.item),
+            (volume, &filed.item),
             extension,
-        };
-        naming::filename(&name, config.naming)
+            config.naming,
+        )
     }
 
     /// The metadata to embed in the item's file: the edition's titles and publication, every
@@ -279,7 +277,16 @@ async fn find_work(
         },
         None => None,
     };
-    Ok(works::find_by_title(&mut *conn, &work.preferred_title, creator).await?)
+    let titles = [
+        Some(work.preferred_title.as_str()),
+        work.original_title.as_deref(),
+    ];
+    for title in titles.into_iter().flatten() {
+        if let Some(id) = works::find_by_title(&mut *conn, title, creator).await? {
+            return Ok(Some(id));
+        }
+    }
+    Ok(None)
 }
 
 async fn create_work(
@@ -288,6 +295,8 @@ async fn create_work(
     draft: &WorkDraft,
 ) -> Result<WorkId, IntakeError> {
     let work = Work {
+        original_title: draft.original_title.clone(),
+        titles: draft.titles.clone(),
         original_language: draft.original_language.clone(),
         first_published: draft.first_published.clone(),
         fields: draft.fields.clone(),
@@ -302,18 +311,22 @@ async fn create_edition(
     config: &Config,
     work: WorkId,
     draft: &EditionDraft,
+    original_language: Option<&str>,
 ) -> Result<EditionId, IntakeError> {
     let contributions = contributions(conn, &draft.contributors).await?;
-    let edition = edition_of(work, draft, contributions);
+    let edition = edition_of(work, draft, original_language, contributions);
     Ok(editions::create(&mut *conn, &config.fields, &edition).await?)
 }
 
-/// The edition of `work` that the draft describes, with each identifier once.
+/// The edition of `work` that the draft describes, with each identifier once, and a translation
+/// when the person says so or the rule finds it against the work's `original_language`.
 pub(in crate::intake) fn edition_of(
     work: WorkId,
     draft: &EditionDraft,
+    original_language: Option<&str>,
     contributions: Vec<Contribution>,
 ) -> Edition {
+    let (is_translation, translation_source) = draft.translation(original_language);
     let mut identifiers = Vec::new();
     for identifier in &draft.identifiers {
         if !identifiers.contains(identifier) {
@@ -325,10 +338,13 @@ pub(in crate::intake) fn edition_of(
         non_filing: draft.non_filing_count(),
         language: draft.language.clone(),
         translated_from: draft.translated_from.clone(),
+        is_translation,
+        translation_source,
         publisher: draft.publisher.clone(),
         place: draft.place.clone(),
         year: draft.year,
         edition_statement: draft.edition_statement.clone(),
+        pages: draft.pages,
         series_title: draft.series.as_ref().map(|series| series.title.clone()),
         series_number: draft
             .series
@@ -353,10 +369,7 @@ async fn assign_by_hand(
         subjects::assign(&mut *conn, work, key).await?;
     }
     if let Some(key) = &draft.form {
-        let form = Form {
-            key: key.clone(),
-            source: AssignmentSource::Manual,
-        };
+        let form = Form::manual(key);
         works::set_form(&mut *conn, work, Some(&form)).await?;
     }
     Ok(())

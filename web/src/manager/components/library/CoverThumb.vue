@@ -56,8 +56,8 @@ const initials = computed(() =>
 }
 
 .small {
-  width: 2.25rem;
-  height: 3.25rem;
+  width: 1.75rem;
+  height: 2.5rem;
   font-size: 0.875rem;
 }
 

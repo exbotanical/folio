@@ -11,8 +11,10 @@ use crate::core::fields::FieldValues;
 use crate::core::model::edition::{Classification, Identifier, Part, Series};
 use crate::core::model::item::{ItemFile, ItemId, ItemKind};
 use crate::core::model::role::Role;
-use crate::core::model::work::WorkType;
+use crate::core::model::subject::{AssignmentSource, WorkSubject};
+use crate::core::model::work::{Form, WorkTitle, WorkType};
 use crate::core::naming;
+use crate::core::title::{self, EditionTitle, TitleSources};
 use crate::formats::{Creator, Metadata, WriteBlock};
 use crate::sources::{Contributor, SourceName, year};
 
@@ -41,6 +43,34 @@ pub struct Proposal {
     /// The physical copies of the draft's edition that the catalogue holds.
     #[serde(default)]
     pub copies: u32,
+    /// The values that automatic intake needs and the draft lacks; an entry with any waits for
+    /// review.
+    #[serde(default)]
+    pub missing: Vec<DraftField>,
+    /// What the genre and translation rules decide for the draft as it is.
+    #[serde(default)]
+    pub rules: RuleResults,
+}
+
+/// A value of a draft that automatic intake needs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum DraftField {
+    Title,
+    /// An author or compiler of the work, or an editor of an anthology or a serial.
+    Creator,
+    Year,
+    /// A subject chosen by hand or assigned by the genre rules.
+    Subject,
+}
+
+/// What the rules decide for a draft: the form and the subjects with the classification behind
+/// each, and whether the edition is a translation.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct RuleResults {
+    pub form: Option<Form>,
+    pub subjects: Vec<WorkSubject>,
+    pub is_translation: bool,
 }
 
 /// An archived file item that an inbox file duplicates.
@@ -160,8 +190,14 @@ pub struct Draft {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 pub struct WorkDraft {
-    /// The preferred title in the original language, without its initial article.
+    /// The English title where one is known, else the original title.
     pub preferred_title: String,
+    /// The title in the original language.
+    #[serde(default)]
+    pub original_title: Option<String>,
+    /// The variant and translated titles that the sources give.
+    #[serde(default)]
+    pub titles: Vec<WorkTitle>,
     #[serde(default)]
     pub original_language: Option<String>,
     #[serde(default)]
@@ -203,6 +239,12 @@ pub struct EditionDraft {
     pub year: Option<i32>,
     #[serde(default)]
     pub edition_statement: Option<String>,
+    #[serde(default)]
+    pub pages: Option<u32>,
+    /// Whether the edition is a translation, as a person decided; without a value, the rules
+    /// decide from the edition's language, the work's original language, and the translators.
+    #[serde(default)]
+    pub is_translation: Option<bool>,
     #[serde(default)]
     pub series: Option<Series>,
     #[serde(default)]
@@ -284,8 +326,9 @@ impl ItemDraft {
 }
 
 impl Draft {
-    /// The draft of a candidate. A person without a role is an author when the work names
-    /// them; each person goes to the work or the edition by the level of their role.
+    /// The draft of a candidate, with its titles normalised and resolved by the title rules. A
+    /// person without a role is an author when the work names them; each person goes to the work
+    /// or the edition by the level of their role.
     #[must_use]
     pub fn from_candidate(candidate: &Candidate, item: ItemDraft) -> Self {
         let work = &candidate.work;
@@ -299,19 +342,41 @@ impl Draft {
             })
             .chain(edition.contributors.iter().map(ContributorDraft::from));
         let (work_people, edition_people) = by_level(people);
-        let title = edition
+        let source_title = edition
             .title
             .clone()
-            .or_else(|| work.preferred_title.clone())
+            .or_else(|| work.title.clone())
+            .or_else(|| work.original_title.clone())
             .unwrap_or_default();
+        let language = edition.language.as_deref();
+        let parts = title::normalize(&source_title, edition.subtitle.as_deref(), language);
+        let has_translator = edition_people
+            .iter()
+            .any(|person| person.role == Some(Role::Translator));
+        let editions = [EditionTitle {
+            title: &parts.title,
+            language,
+            is_translation: title::is_translation(
+                language,
+                work.original_language.as_deref(),
+                has_translator,
+            ),
+        }];
+        let titles = title::resolve(&TitleSources {
+            original_title: work.original_title.as_deref(),
+            original_language: work.original_language.as_deref(),
+            variants: &work.titles,
+            editions: &editions,
+        });
         let mut classifications = edition.classifications.clone();
         classifications.extend(work.classifications.iter().cloned());
         Self {
             work: WorkDraft {
-                preferred_title: work
-                    .preferred_title
-                    .clone()
-                    .unwrap_or_else(|| title.clone()),
+                preferred_title: titles
+                    .as_ref()
+                    .map_or_else(|| parts.title.clone(), |titles| titles.preferred.clone()),
+                original_title: titles.and_then(|titles| titles.original),
+                titles: work.titles.clone(),
                 original_language: work.original_language.clone(),
                 first_published: work.first_published.clone(),
                 work_type: WorkType::Monograph,
@@ -321,15 +386,17 @@ impl Draft {
                 fields: FieldValues::new(),
             },
             edition: EditionDraft {
-                non_filing: Some(naming::non_filing(&title, edition.language.as_deref())),
-                title_proper: title,
-                subtitle: edition.subtitle.clone(),
+                non_filing: Some(naming::non_filing(&parts.title, language)),
+                title_proper: parts.title,
+                subtitle: parts.subtitle,
                 language: edition.language.clone(),
                 translated_from: work.original_language.clone(),
                 publisher: edition.publisher.clone(),
                 place: edition.place.clone(),
                 year: edition.year,
                 edition_statement: edition.edition_statement.clone(),
+                pages: edition.pages,
+                is_translation: None,
                 series: edition.series.clone(),
                 identifiers: edition.identifiers.clone(),
                 classifications,
@@ -343,14 +410,16 @@ impl Draft {
     }
 
     /// The draft of a file that no source identified, from its embedded metadata, with
-    /// `fallback_title` as the title when the file has none. A creator without a role is an
-    /// author.
+    /// `fallback_title` as the title when the file has none, normalised by the title rules. A
+    /// creator without a role is an author.
     #[must_use]
     pub fn from_embedded(embedded: &Metadata, fallback_title: &str, item: ItemDraft) -> Self {
-        let title = embedded
-            .title
-            .clone()
-            .unwrap_or_else(|| fallback_title.to_owned());
+        let language = embedded.language.as_deref();
+        let parts = title::normalize(
+            embedded.title.as_deref().unwrap_or(fallback_title),
+            embedded.subtitle.as_deref(),
+            language,
+        );
         let people = embedded.creators.iter().map(|creator| ContributorDraft {
             role: creator.role.or(Some(Role::Author)),
             ..ContributorDraft::from(creator)
@@ -358,7 +427,9 @@ impl Draft {
         let (work_people, edition_people) = by_level(people);
         Self {
             work: WorkDraft {
-                preferred_title: title.clone(),
+                preferred_title: parts.title.clone(),
+                original_title: None,
+                titles: Vec::new(),
                 original_language: None,
                 first_published: None,
                 work_type: WorkType::Monograph,
@@ -368,15 +439,17 @@ impl Draft {
                 fields: FieldValues::new(),
             },
             edition: EditionDraft {
-                non_filing: Some(naming::non_filing(&title, embedded.language.as_deref())),
-                title_proper: title,
-                subtitle: embedded.subtitle.clone(),
+                non_filing: Some(naming::non_filing(&parts.title, language)),
+                title_proper: parts.title,
+                subtitle: parts.subtitle,
                 language: embedded.language.clone(),
                 translated_from: None,
                 publisher: embedded.publisher.clone(),
                 place: None,
                 year: embedded.date.as_deref().and_then(year),
                 edition_statement: None,
+                pages: None,
+                is_translation: None,
                 series: embedded.series.clone(),
                 identifiers: embedded.identifiers.clone(),
                 classifications: Vec::new(),
@@ -397,6 +470,25 @@ impl EditionDraft {
     pub fn non_filing_count(&self) -> u32 {
         self.non_filing
             .unwrap_or_else(|| naming::non_filing(&self.title_proper, self.language.as_deref()))
+    }
+
+    /// Whether the edition is a translation and who decided it: the person's choice, or else
+    /// the rule over the edition's language, the work's `original_language`, and the translators.
+    #[must_use]
+    pub fn translation(&self, original_language: Option<&str>) -> (bool, AssignmentSource) {
+        match self.is_translation {
+            Some(chosen) => (chosen, AssignmentSource::Manual),
+            None => (
+                title::is_translation(
+                    self.language.as_deref(),
+                    original_language,
+                    self.contributors
+                        .iter()
+                        .any(|person| person.role == Some(Role::Translator)),
+                ),
+                AssignmentSource::Rule,
+            ),
+        }
     }
 }
 
@@ -522,7 +614,7 @@ mod tests {
             ),
             (
                 details("  ", &["O. Spengler"], None),
-                ("The decline of the West", 4, Some(1926), None),
+                ("The Decline of the West", 4, Some(1926), None),
             ),
         ];
         for (given, expected) in cases {
@@ -546,7 +638,7 @@ mod tests {
     fn a_candidate_puts_each_person_at_the_level_of_their_role() {
         let candidate = Candidate {
             work: WorkRecord {
-                preferred_title: Some("Untergang des Abendlandes".into()),
+                original_title: Some("Untergang des Abendlandes".into()),
                 original_language: Some("ger".into()),
                 creators: vec![
                     Contributor::new("Spengler, Oswald", None),
@@ -581,6 +673,7 @@ mod tests {
         assert_eq!(
             (
                 draft.work.preferred_title.as_str(),
+                draft.work.original_title.as_deref(),
                 draft.edition.title_proper.as_str(),
                 draft.edition.non_filing,
                 draft.edition.cover_url.as_deref(),
@@ -590,8 +683,9 @@ mod tests {
                 names(&draft.edition.contributors),
             ),
             (
-                "Untergang des Abendlandes",
-                "The decline of the West",
+                "The Decline of the West",
+                Some("Untergang des Abendlandes"),
+                "The Decline of the West",
                 Some(4),
                 Some("https://covers.test/b/id/121686-L.jpg"),
                 Some("ger"),
@@ -619,7 +713,7 @@ mod tests {
         for (work_title, edition_title, (work, edition)) in cases {
             let candidate = Candidate {
                 work: WorkRecord {
-                    preferred_title: work_title.map(String::from),
+                    title: work_title.map(String::from),
                     ..WorkRecord::default()
                 },
                 edition: EditionRecord {
@@ -706,6 +800,20 @@ mod tests {
                 identical: false,
             }),
             copies: 2,
+            missing: vec![DraftField::Creator, DraftField::Subject],
+            rules: RuleResults {
+                form: Some(Form {
+                    key: "essay".into(),
+                    source: AssignmentSource::Rule,
+                    evidence: Some(Classification {
+                        scheme: crate::core::model::edition::ClassificationScheme::Lcgft,
+                        value: "Essays".into(),
+                        source: Some("loc".into()),
+                    }),
+                }),
+                subjects: vec![],
+                is_translation: true,
+            },
         };
         let json = serde_json::to_value(&proposal).unwrap();
         assert_eq!(

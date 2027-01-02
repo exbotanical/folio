@@ -2,6 +2,7 @@
 
 use crate::core::model::edition::{Classification, ClassificationScheme, Identifier, Series};
 use crate::core::model::role::Role;
+use crate::core::model::work::WorkTitle;
 
 /// A metadata source, named in JSON as [`SourceName::as_str`] names it.
 #[derive(
@@ -56,16 +57,19 @@ impl Contributor {
 /// The work-level values of a record.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct WorkRecord {
-    /// The uniform or original title, such as `Untergang des Abendlandes`.
-    pub preferred_title: Option<String>,
+    /// The title in the original language, such as LC's uniform title `Untergang des
+    /// Abendlandes`.
+    pub original_title: Option<String>,
+    /// The work's title as the source records it, in a language the source does not state.
+    pub title: Option<String>,
+    /// Variant and translated titles with their languages, such as `Decline of the West`.
+    pub titles: Vec<WorkTitle>,
     /// The ISO 639-2 code of the language the edition was translated from.
     pub original_language: Option<String>,
     pub first_published: Option<String>,
     pub creators: Vec<Contributor>,
-    /// Work-level classifications, such as Wikidata genres.
+    /// Work-level classifications, such as the labels of Wikidata genres and main subjects.
     pub classifications: Vec<Classification>,
-    /// The labels of Wikidata main subjects (P921).
-    pub main_subjects: Vec<String>,
     /// The Open Library work ID, such as `OL3392002W`.
     pub openlibrary_id: Option<String>,
     /// The Wikidata item, such as `Q854921`.
@@ -84,6 +88,8 @@ pub struct EditionRecord {
     pub place: Option<String>,
     pub year: Option<i32>,
     pub edition_statement: Option<String>,
+    /// The page count.
+    pub pages: Option<u32>,
     pub series: Option<Series>,
     pub contributors: Vec<Contributor>,
     pub identifiers: Vec<Identifier>,

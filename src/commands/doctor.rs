@@ -208,6 +208,7 @@ mod tests {
                 home: dir.display().to_string(),
                 config: dir.join("config"),
                 data: dir.join("data"),
+                state: dir.join("state"),
             },
             config_path,
             endpoints: crate::sources::Endpoints::default(),

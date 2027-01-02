@@ -4,10 +4,10 @@ import { inject } from 'vue'
 
 import { messageOf } from '../../api/client'
 import { fieldLabel, valueLabel } from '../../lib/fields/values'
-import { APPEARANCE, SCHEMES, THEMES } from '../../lib/theme/appearance'
+import { APPEARANCE, MODES } from '../../lib/theme/appearance'
 import { useFieldSettings, useFormSettings, useGenreSettings } from '../queries/settings'
 
-import type { AppliesTo } from '../../api/generated/types.gen'
+import type { AppliesTo, FormEntry } from '../../api/generated/types.gen'
 
 const appearance = inject(APPEARANCE)
 const fields = useFieldSettings()
@@ -25,20 +25,38 @@ function depth(key: string): number {
   return key.split('/').length - 1
 }
 
-function setChoice(event: Event): void {
+function setMode(event: Event): void {
   const value = event.target instanceof HTMLInputElement ? event.target.value : ''
-  const match = SCHEMES.find(option => option.value === value)
+  const match = MODES.find(option => option.value === value)
   if (match) {
-    appearance?.setChoice(match.value)
+    void appearance?.setMode(match.value)
   }
 }
 
 function setTheme(event: Event): void {
   const value = event.target instanceof HTMLInputElement ? event.target.value : ''
-  const match = THEMES.find(option => option.value === value)
-  if (match) {
-    appearance?.setTheme(match.value)
+  if (value !== '') {
+    void appearance?.setTheme(value)
   }
+}
+
+/** The checks that an edition passes for a Wikidata genre to give its form. */
+function wikidataChecks(form: FormEntry): string {
+  if (!form.wikidata || form.wikidata.length === 0) {
+    return '–'
+  }
+  const checks = [
+    form.wikidata_lcc && form.wikidata_lcc.length > 0
+      ? `LCC ${form.wikidata_lcc.join(', ')} or none`
+      : null,
+    form.wikidata_max_pages == null
+      ? null
+      : `at most ${String(form.wikidata_max_pages)} pages`,
+    form.wikidata_min_pages == null
+      ? null
+      : `at least ${String(form.wikidata_min_pages)} pages`,
+  ].filter(check => check !== null)
+  return checks.length === 0 ? 'Always' : checks.join('; ')
 }
 
 function list(values: null | readonly string[] | undefined): string {
@@ -49,8 +67,8 @@ function list(values: null | readonly string[] | undefined): string {
 <template>
   <h1 tabindex="-1">Settings</h1>
   <p class="muted">
-    This browser keeps the appearance. The configuration file sets the fields, subjects,
-    and forms, and the server reads it at start.
+    The server keeps the appearance for every browser. The configuration file sets the
+    fields, subjects, and forms, and the server reads it at start.
   </p>
   <TabsRoot default-value="appearance">
     <TabsList class="tabs" aria-label="Settings">
@@ -62,32 +80,59 @@ function list(values: null | readonly string[] | undefined): string {
 
     <TabsContent value="appearance">
       <h2>Appearance</h2>
-      <div v-if="appearance" class="choices">
+      <p v-if="appearance?.error" class="error" role="alert">
+        {{ messageOf(appearance.error) }}
+      </p>
+      <div v-if="appearance?.view" class="choices">
         <fieldset>
           <legend>Light or dark</legend>
-          <label v-for="option in SCHEMES" :key="option.value" class="choice">
+          <label v-for="option in MODES" :key="option.value" class="choice">
             <input
               type="radio"
               name="appearance"
               :value="option.value"
-              :checked="appearance.choice === option.value"
-              @change="setChoice"
+              :checked="appearance.view.mode === option.value"
+              @change="setMode"
             />
             {{ option.label }}
           </label>
         </fieldset>
         <fieldset>
           <legend>Theme</legend>
-          <label v-for="option in THEMES" :key="option.value" class="choice">
-            <input
-              type="radio"
-              name="theme"
-              :value="option.value"
-              :checked="appearance.theme === option.value"
-              @change="setTheme"
-            />
-            {{ option.label }}
-          </label>
+          <div
+            v-for="theme in appearance.view.themes"
+            :key="theme.id"
+            class="theme"
+            :data-test="`theme-${theme.id}`"
+          >
+            <label class="choice">
+              <input
+                type="radio"
+                name="theme"
+                :value="theme.id"
+                :checked="appearance.view.theme === theme.id"
+                :disabled="!theme.valid"
+                :aria-describedby="
+                  theme.valid && theme.warnings.length === 0
+                    ? undefined
+                    : `theme-${theme.id}-notes`
+                "
+                @change="setTheme"
+              />
+              {{ theme.name }}
+              <span class="count-text">{{ theme.appearances.join(' and ') }}</span>
+            </label>
+            <ul
+              v-if="!theme.valid || theme.warnings.length > 0"
+              :id="`theme-${theme.id}-notes`"
+              class="theme-notes"
+            >
+              <li v-if="!theme.valid" class="error">Invalid: {{ theme.error }}</li>
+              <li v-for="warning in theme.warnings" :key="warning" class="muted">
+                {{ warning }}
+              </li>
+            </ul>
+          </div>
         </fieldset>
       </div>
     </TabsContent>
@@ -136,8 +181,9 @@ function list(values: null | readonly string[] | undefined): string {
             <tr>
               <th scope="col">Subject</th>
               <th scope="col">Key</th>
-              <th scope="col">LCC ranges</th>
               <th scope="col">LCSH headings</th>
+              <th scope="col">Wikidata main subjects</th>
+              <th scope="col">LCC ranges</th>
             </tr>
           </thead>
           <tbody>
@@ -151,8 +197,9 @@ function list(values: null | readonly string[] | undefined): string {
               <td>
                 <code>{{ subject.key }}</code>
               </td>
-              <td>{{ list(subject.lcc) }}</td>
               <td>{{ list(subject.lcsh) }}</td>
+              <td>{{ list(subject.wikidata) }}</td>
+              <td>{{ list(subject.lcc) }}</td>
             </tr>
           </tbody>
         </table>
@@ -166,8 +213,8 @@ function list(values: null | readonly string[] | undefined): string {
       </p>
       <template v-else-if="forms.data.value">
         <p>
-          A monograph that no mapping matches has the form
-          <code>{{ forms.data.value.monograph_fallback }}</code>.
+          A book that no classification supports has the form
+          <code>{{ forms.data.value.monograph_fallback }}</code>, marked unverified.
         </p>
         <div class="table-scroll">
           <table data-test="forms">
@@ -178,6 +225,7 @@ function list(values: null | readonly string[] | undefined): string {
                 <th scope="col">LCGFT terms</th>
                 <th scope="col">LCSH subdivisions</th>
                 <th scope="col">Wikidata genres</th>
+                <th scope="col">Wikidata genre accepted</th>
               </tr>
             </thead>
             <tbody>
@@ -189,6 +237,7 @@ function list(values: null | readonly string[] | undefined): string {
                 <td>{{ list(form.lcgft) }}</td>
                 <td>{{ list(form.lcsh_subdivisions) }}</td>
                 <td>{{ list(form.wikidata) }}</td>
+                <td>{{ wikidataChecks(form) }}</td>
               </tr>
             </tbody>
           </table>
@@ -209,7 +258,14 @@ function list(values: null | readonly string[] | undefined): string {
   display: flex;
   gap: 8px;
   align-items: center;
-  min-height: 32px;
+  min-height: 28px;
   color: var(--text);
+}
+
+.theme-notes {
+  margin: 0 0 6px 24px;
+  padding: 0;
+  list-style: none;
+  font-size: 12.5px;
 }
 </style>

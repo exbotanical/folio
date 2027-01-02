@@ -1,6 +1,7 @@
 //! The JSON API under `/api`, with its `OpenAPI` document.
 
 mod agents;
+mod appearance;
 mod bulk;
 pub mod captures;
 mod editions;
@@ -35,7 +36,7 @@ use crate::core::model::work::ReadingStatus;
         (name = "intake", description = "The queue of files and captures to identify and apply"),
         (name = "captures", description = "The phone capture app's endpoints"),
         (name = "catalogue", description = "The works, editions, items, agents, locations, and loans, with search, reading progress, the library's shelf view and work pages, and bulk edit"),
-        (name = "settings", description = "The configured fields, subjects, and forms"),
+        (name = "settings", description = "The configured fields, subjects, and forms, and the appearance"),
     ),
     components(schemas(Axis, Holding, Order, ReadingStatus, Sort))
 )]
@@ -94,6 +95,8 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(settings::fields))
         .routes(routes!(settings::genres))
         .routes(routes!(settings::forms))
+        .routes(routes!(appearance::get, appearance::set))
+        .routes(routes!(appearance::css))
 }
 
 /// The `OpenAPI` document of the API.

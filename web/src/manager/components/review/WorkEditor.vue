@@ -4,6 +4,7 @@ import { computed } from 'vue'
 import { useChange } from '../../../components/common/changes'
 import TextField from '../../../components/common/TextField.vue'
 import FieldList from '../../../components/fields/FieldList.vue'
+import { WORK_TYPES } from '../../../lib/catalogue/types'
 import { fieldsOf } from '../../../lib/fields/owners'
 
 import ContributorsEditor from './ContributorsEditor.vue'
@@ -13,7 +14,6 @@ import type {
   FieldEntry,
   FormEntry,
   SubjectEntry,
-  WorkType,
 } from '../../../api/generated/types.gen'
 import type { WorkForm } from './draft'
 
@@ -23,15 +23,6 @@ const props = defineProps<{
   forms: readonly FormEntry[]
 }>()
 const form = defineModel<WorkForm>({ required: true })
-
-const WORK_TYPES: readonly { value: WorkType; label: string }[] = [
-  { value: 'monograph', label: 'Monograph' },
-  { value: 'serial', label: 'Serial' },
-  { value: 'article', label: 'Article' },
-  { value: 'anthology', label: 'Anthology' },
-  { value: 'comic', label: 'Comic' },
-  { value: 'audio', label: 'Audio' },
-]
 
 const workFields = computed(() => fieldsOf(props.fieldEntries, 'work'))
 const workType = useChange(() => 'work.work_type')
@@ -66,6 +57,12 @@ function setForm(event: Event): void {
         required
       />
       <TextField
+        id="work-original-title"
+        v-model="form.draft.original_title"
+        label="Original title"
+        change="work.original_title"
+      />
+      <TextField
         id="work-language"
         v-model="form.draft.original_language"
         label="Original language"
@@ -96,7 +93,7 @@ function setForm(event: Event): void {
           ></label
         >
         <select id="work-form" :value="form.draft.form ?? ''" @change="setForm">
-          <option value="">Chosen by the genre rules</option>
+          <option value="">Chosen by the form rules</option>
           <option v-for="entry in forms" :key="entry.key" :value="entry.key">
             {{ entry.label }}
           </option>

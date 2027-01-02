@@ -9,6 +9,7 @@ use super::{Contributor, Source, SourceError, SourceName, SourceRecord, non_empt
 use crate::core::isbn;
 use crate::core::model::edition::{ClassificationScheme, Identifier, IdentifierScheme, Series};
 use crate::core::model::role::Role;
+use crate::core::model::work::WorkTitle;
 
 /// Open Library's published limits: 1 request per second without a contact in the User-Agent,
 /// and 3 per second with one.
@@ -40,6 +41,7 @@ struct EditionJson {
     publish_places: Vec<String>,
     publish_date: Option<String>,
     edition_name: Option<String>,
+    number_of_pages: Option<u32>,
     series: Vec<String>,
     isbn_13: Vec<String>,
     isbn_10: Vec<String>,
@@ -48,6 +50,9 @@ struct EditionJson {
     lc_classifications: Vec<String>,
     dewey_decimal_class: Vec<String>,
     covers: Vec<i64>,
+    /// The title of the original-language work of a translation.
+    translation_of: Option<String>,
+    translated_from: Vec<KeyJson>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -56,6 +61,15 @@ struct WorkJson {
     title: Option<String>,
     first_publish_date: Option<String>,
     authors: Vec<WorkAuthorJson>,
+    translated_titles: Vec<TranslatedTitleJson>,
+    original_languages: Vec<KeyJson>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct TranslatedTitleJson {
+    text: Option<String>,
+    language: Option<KeyJson>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -172,7 +186,26 @@ impl OpenLibrary {
             .collect();
         let work = work.unwrap_or_default();
         record.work = super::WorkRecord {
-            preferred_title: work.title.as_deref().and_then(non_empty),
+            original_title: edition.translation_of.as_deref().and_then(non_empty),
+            title: work.title.as_deref().and_then(non_empty),
+            titles: work
+                .translated_titles
+                .iter()
+                .filter_map(|translated| {
+                    Some(WorkTitle {
+                        title: non_empty(translated.text.as_deref()?)?,
+                        language: translated
+                            .language
+                            .as_ref()
+                            .map(|language| key_id(&language.key)),
+                    })
+                })
+                .collect(),
+            original_language: work
+                .original_languages
+                .first()
+                .or(edition.translated_from.first())
+                .map(|language| key_id(&language.key)),
             first_published: work.first_publish_date.as_deref().and_then(non_empty),
             creators: authors,
             openlibrary_id: edition.works.first().map(|work| key_id(&work.key)),
@@ -192,6 +225,7 @@ impl OpenLibrary {
                 .and_then(|text| non_empty(text)),
             year: edition.publish_date.as_deref().and_then(year),
             edition_statement: edition.edition_name.as_deref().and_then(non_empty),
+            pages: edition.number_of_pages.filter(|pages| *pages > 0),
             series: edition.series.first().and_then(|text| series(text)),
             contributors: contributors(edition),
             identifiers: identifiers(edition),
@@ -262,7 +296,7 @@ impl Source for OpenLibrary {
             .map(|doc| {
                 let mut record = SourceRecord::new(SourceName::OpenLibrary);
                 record.work = super::WorkRecord {
-                    preferred_title: doc.title.as_deref().and_then(non_empty),
+                    title: doc.title.as_deref().and_then(non_empty),
                     first_published: doc.first_publish_year.map(|year| year.to_string()),
                     creators: doc
                         .author_name
@@ -468,7 +502,7 @@ mod tests {
         let expected = SourceRecord {
             source: SourceName::OpenLibrary,
             work: super::super::WorkRecord {
-                preferred_title: Some("Der Untergang des Abendlandes".into()),
+                title: Some("Der Untergang des Abendlandes".into()),
                 first_published: Some("1920".into()),
                 creators: vec![Contributor {
                     lc_uri: Some("http://id.loc.gov/authorities/names/n50021162".into()),
@@ -486,6 +520,7 @@ mod tests {
                 place: Some("New York, USA".into()),
                 year: Some(1991),
                 edition_statement: Some("An Abridged Edition".into()),
+                pages: Some(486),
                 series: Some(Series {
                     title: "Oxford Paperbacks".into(),
                     number: None,
@@ -537,7 +572,7 @@ mod tests {
                     .iter()
                     .map(|record| {
                         (
-                            record.work.preferred_title.clone(),
+                            record.work.title.clone(),
                             record
                                 .work
                                 .creators
@@ -639,6 +674,53 @@ mod tests {
                 ]
             )
         );
+    }
+
+    #[test]
+    fn translations_carry_their_original_title_language_and_translated_titles() {
+        let source = OpenLibrary::new(
+            client(None).unwrap(),
+            "https://openlibrary.test",
+            "https://covers.test",
+            false,
+        );
+        let key = |key: &str| KeyJson { key: key.into() };
+        let edition = EditionJson {
+            translation_of: Some("Der Untergang des Abendlandes".into()),
+            translated_from: vec![key("/languages/ger")],
+            ..EditionJson::default()
+        };
+        let work = WorkJson {
+            translated_titles: vec![
+                TranslatedTitleJson {
+                    text: Some("The Decline of the West".into()),
+                    language: Some(key("/languages/eng")),
+                },
+                TranslatedTitleJson {
+                    text: Some(" ".into()),
+                    language: None,
+                },
+            ],
+            original_languages: vec![key("/languages/ger")],
+            ..WorkJson::default()
+        };
+        let cases = [(Some(work), Some("ger")), (None, Some("ger"))];
+        for (work, language) in cases {
+            let translated = work.is_some();
+            let record = source.record(&edition, work, Vec::new());
+            assert_eq!(
+                (
+                    record.work.original_title.as_deref(),
+                    record.work.original_language.as_deref(),
+                    record.work.titles.len(),
+                ),
+                (
+                    Some("Der Untergang des Abendlandes"),
+                    language,
+                    usize::from(translated)
+                )
+            );
+        }
     }
 
     #[test]

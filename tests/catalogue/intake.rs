@@ -40,7 +40,9 @@ fn person(name: &str, role: Role) -> ContributorDraft {
 fn decline(isbn: &str, kind: ItemKind) -> Draft {
     Draft {
         work: WorkDraft {
-            preferred_title: "Untergang des Abendlandes".into(),
+            preferred_title: "The Decline of the West".into(),
+            original_title: Some("Untergang des Abendlandes".into()),
+            titles: vec![],
             original_language: Some("ger".into()),
             first_published: None,
             work_type: WorkType::Monograph,
@@ -63,6 +65,8 @@ fn decline(isbn: &str, kind: ItemKind) -> Draft {
             place: Some("New York".into()),
             year: Some(1991),
             edition_statement: None,
+            pages: Some(414),
+            is_translation: None,
             series: None,
             identifiers: vec![Identifier {
                 scheme: IdentifierScheme::Isbn13,
@@ -142,9 +146,9 @@ async fn a_new_work_is_identified_filed_with_its_metadata_and_sorted() {
             draft.edition.title_proper.as_str(),
         ),
         (
-            "Untergang des Abendlandes",
+            "The Decline of the West",
             Some(SPENGLER),
-            "The decline of the West"
+            "The Decline of the West"
         )
     );
     draft
@@ -197,17 +201,13 @@ async fn a_new_work_is_identified_filed_with_its_metadata_and_sorted() {
         (
             false,
             true,
-            Some("The decline of the West"),
+            Some("The Decline of the West"),
             Some("Spengler, Oswald"),
-            "Untergang des Abendlandes",
+            "The Decline of the West",
             Some(SPENGLER_URI),
             "Spengler, Oswald",
-            vec![
-                "philosophy/history-culture".to_owned(),
-                "history".to_owned(),
-                "history/civilizations".to_owned(),
-            ],
-            Some("essay".to_owned()),
+            vec!["philosophy/history-culture".to_owned()],
+            Some("nonfiction".to_owned()),
             IntakeStatus::Applied,
         )
     );

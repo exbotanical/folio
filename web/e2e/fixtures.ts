@@ -8,6 +8,7 @@ import { entry, FIELDS, FORMS, GENRES } from '../test/support/data'
 import { LibraryApi } from './library'
 
 import type {
+  AppearanceView,
   ApplyOutcome,
   CaptureAck,
   Draft,
@@ -49,6 +50,20 @@ export class ManagerApi {
   readonly library = new LibraryApi()
   /** The path prefix that a reverse proxy serves the app under, which the API's paths carry. */
   prefix = ''
+  appearance: AppearanceView = {
+    theme: 'default',
+    mode: 'system',
+    themes: [
+      {
+        id: 'default',
+        name: 'Default',
+        appearances: ['light', 'dark'],
+        valid: true,
+        error: null,
+        warnings: [],
+      },
+    ],
+  }
 
   async install(page: Page): Promise<void> {
     await page.route('**/api/**', async route => this.answer(route))
@@ -141,6 +156,22 @@ export class ManagerApi {
         await route.fulfill({ json: FORMS })
         return
       }
+      case 'GET /api/appearance': {
+        await route.fulfill({ json: this.appearance })
+        return
+      }
+      case 'PUT /api/appearance': {
+        this.appearance = { ...this.appearance, ...selectionOf(body) }
+        await route.fulfill({ json: this.appearance })
+        return
+      }
+      case 'GET /api/appearance/theme.css': {
+        await route.fulfill({
+          body: ':root {}',
+          headers: { 'content-type': 'text/css', 'etag': '"default"' },
+        })
+        return
+      }
       default: {
         await route.fulfill({ status: 404, json: { error: 'not found' } })
       }
@@ -180,6 +211,18 @@ function draftOf(kind: 'file' | 'physical' = 'file'): Draft {
     throw new Error('the fixture entry has no draft')
   }
   return { ...base, item: { ...base.item, kind } }
+}
+
+/** The theme and mode that a request body names. */
+function selectionOf(body: unknown): Partial<Pick<AppearanceView, 'mode' | 'theme'>> {
+  if (typeof body !== 'object' || body === null) {
+    return {}
+  }
+  const mode = 'mode' in body ? body.mode : undefined
+  return {
+    ...('theme' in body && typeof body.theme === 'string' ? { theme: body.theme } : {}),
+    ...(mode === 'system' || mode === 'light' || mode === 'dark' ? { mode } : {}),
+  }
 }
 
 function isDraft(value: unknown): value is Draft {

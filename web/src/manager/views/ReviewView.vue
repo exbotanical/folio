@@ -25,6 +25,7 @@ import {
 } from '../components/review/draft'
 import DraftEditor from '../components/review/DraftEditor.vue'
 import FileFactsList from '../components/review/FileFactsList.vue'
+import RuleSummary from '../components/review/RuleSummary.vue'
 import { useIntakeEntry, useReject, useSaveDraft } from '../queries/intake'
 import { useFieldSettings, useFormSettings, useGenreSettings } from '../queries/settings'
 
@@ -208,6 +209,11 @@ async function rejectEntry(): Promise<void> {
         v-if="entry.data.value.proposal?.file"
         :facts="entry.data.value.proposal.file"
       />
+      <RuleSummary
+        v-if="entry.data.value.proposal"
+        :proposal="entry.data.value.proposal"
+        :forms="formSettings.data.value?.vocabulary ?? []"
+      />
       <EntryNotes :entry="entry.data.value" />
       <EntryChecks :entry="entry.data.value" />
       <p v-if="copies > 0" data-test="copies">
@@ -318,14 +324,17 @@ async function rejectEntry(): Promise<void> {
           {{ messageOf(reject.error.value) }}
         </p>
         <p v-if="saved" role="status">The draft is saved.</p>
-        <div class="actions">
-          <button type="submit" class="primary" :disabled="busy || blocked !== null">
-            Apply
+        <div class="action-bar">
+          <button type="button" class="danger" :disabled="busy" @click="rejectEntry">
+            Reject
           </button>
+          <span class="toolbar-gap" aria-hidden="true"></span>
           <button type="button" :disabled="busy" @click="submit(false)">
             Save draft
           </button>
-          <button type="button" :disabled="busy" @click="rejectEntry">Reject</button>
+          <button type="submit" class="primary" :disabled="busy || blocked !== null">
+            Apply
+          </button>
         </div>
       </form>
     </template>

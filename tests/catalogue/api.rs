@@ -296,8 +296,8 @@ async fn settings_health_the_manager_app_and_the_openapi_document_are_served() {
         ),
         (
             Some(10),
-            Some(21),
-            json!("treatise"),
+            Some(23),
+            json!("nonfiction"),
             json!(["captures"]),
             StatusCode::OK,
             b"ok".to_vec(),

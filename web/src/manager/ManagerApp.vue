@@ -2,7 +2,7 @@
 import { nextTick, provide } from 'vue'
 import { RouterLink, RouterView, useRouter } from 'vue-router'
 
-import { APPEARANCE, browserStorage, systemDarkPreference } from '../lib/theme/appearance'
+import { apiAppearance, APPEARANCE, systemDarkPreference } from '../lib/theme/appearance'
 import { useAppearance } from '../lib/theme/useAppearance'
 
 const NAVIGATION = [
@@ -14,7 +14,11 @@ const NAVIGATION = [
 
 provide(
   APPEARANCE,
-  useAppearance(systemDarkPreference(), browserStorage(), document.documentElement),
+  useAppearance(systemDarkPreference(), apiAppearance(), {
+    root: document.documentElement,
+    head: document.head,
+    window: globalThis,
+  }),
 )
 
 // After a navigation to another view, its heading takes the focus, so that a screen reader

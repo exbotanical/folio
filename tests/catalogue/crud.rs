@@ -851,19 +851,16 @@ async fn manual_subjects_are_set_beside_the_subjects_that_the_rules_assign() {
             StatusCode::OK,
             vec![
                 pair("philosophy/history-culture", "rule"),
-                pair("history", "rule"),
                 pair("history/civilizations", "rule"),
                 pair("religion-myth", "manual"),
             ],
             json!("Philosophy of History & Culture"),
             vec![
                 pair("philosophy/history-culture", "manual"),
-                pair("history", "rule"),
                 pair("history/civilizations", "rule"),
             ],
             vec![
                 pair("philosophy/history-culture", "rule"),
-                pair("history", "rule"),
                 pair("history/civilizations", "rule"),
             ],
             StatusCode::UNPROCESSABLE_ENTITY,

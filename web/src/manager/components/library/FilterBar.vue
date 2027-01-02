@@ -100,6 +100,14 @@ function setReading(event: Event): void {
   })
 }
 
+function setFormEvidence(event: Event): void {
+  const value = valueOf(event)
+  change({
+    ...props.filters,
+    form_unverified: value === '' ? undefined : value === 'true',
+  })
+}
+
 function setLoan(event: Event): void {
   const value = valueOf(event)
   change({ ...props.filters, on_loan: value === '' ? undefined : value === 'true' })
@@ -133,6 +141,20 @@ function setLoan(event: Event): void {
         <option v-for="entry in forms" :key="entry.key" :value="entry.key">
           {{ entry.label }}
         </option>
+      </select>
+    </div>
+    <div class="field">
+      <label for="filter-form-evidence">Form evidence</label>
+      <select
+        id="filter-form-evidence"
+        :value="
+          filters.form_unverified === undefined ? '' : String(filters.form_unverified)
+        "
+        @change="setFormEvidence"
+      >
+        <option value="">Any</option>
+        <option value="true">Form unverified</option>
+        <option value="false">Verified or chosen by hand</option>
       </select>
     </div>
     <div class="field">

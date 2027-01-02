@@ -109,6 +109,8 @@ describe('assembleDraft', () => {
   it.each<[string, (value: DraftForm) => void]>([
     ['a year that is not a number', value => (value.edition.year = 'nineteen')],
     ['a negative non-filing count', value => (value.edition.nonFiling = '-1')],
+    ['a page count of 0', value => (value.edition.pages = '0')],
+    ['a page count that is not a number', value => (value.edition.pages = 'xii')],
     ['a series number without a series', value => (value.edition.seriesNumber = '3')],
     [
       'a part title without a designation',

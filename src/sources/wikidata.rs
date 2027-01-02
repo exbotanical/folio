@@ -123,8 +123,8 @@ fn is_openlibrary_work(id: &str) -> bool {
         .is_some_and(|digits| !digits.is_empty() && digits.chars().all(|c| c.is_ascii_digit()))
 }
 
-/// The record of the first work in the bindings, with its genre labels as classifications and
-/// its main subject labels.
+/// The record of the first work in the bindings, with the labels of its genres and main subjects
+/// as classifications.
 fn record(bindings: &[BindingJson]) -> Option<SourceRecord> {
     let work = bindings
         .iter()
@@ -144,18 +144,14 @@ fn record(bindings: &[BindingJson]) -> Option<SourceRecord> {
         if !same_work {
             continue;
         }
-        match property.value.as_str() {
-            GENRE => {
-                let genre =
-                    record.classification(ClassificationScheme::WikidataGenre, &label.value);
-                if !record.work.classifications.contains(&genre) {
-                    record.work.classifications.push(genre);
-                }
-            }
-            MAIN_SUBJECT if !record.work.main_subjects.contains(&label.value) => {
-                record.work.main_subjects.push(label.value.clone());
-            }
-            _ => {}
+        let scheme = match property.value.as_str() {
+            GENRE => ClassificationScheme::WikidataGenre,
+            MAIN_SUBJECT => ClassificationScheme::WikidataSubject,
+            _ => continue,
+        };
+        let classification = record.classification(scheme, &label.value);
+        if !record.work.classifications.contains(&classification) {
+            record.work.classifications.push(classification);
         }
     }
     record.work.wikidata_id = Some(work);
@@ -194,25 +190,27 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        let genre = |value: &str| Classification {
-            scheme: ClassificationScheme::WikidataGenre,
+        let classification = |scheme, value: &str| Classification {
+            scheme,
             value: value.into(),
             source: Some("wikidata".into()),
         };
+        let genre = |value| classification(ClassificationScheme::WikidataGenre, value);
+        let mut classifications = record.work.classifications;
+        classifications.sort_by_key(|classification| classification.scheme as u8);
         assert_eq!(
-            (
-                record.work.wikidata_id.as_deref(),
-                record.work.classifications,
-                record.work.main_subjects,
-            ),
+            (record.work.wikidata_id.as_deref(), classifications),
             (
                 Some("Q854921"),
                 vec![
                     genre("essay"),
                     genre("philosophy of history"),
-                    genre("non-fiction")
+                    genre("non-fiction"),
+                    classification(
+                        ClassificationScheme::WikidataSubject,
+                        "philosophy of history"
+                    ),
                 ],
-                vec!["philosophy of history".to_owned()],
             )
         );
     }

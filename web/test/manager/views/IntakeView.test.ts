@@ -94,7 +94,10 @@ describe('IntakeView', () => {
       identified: api.received
         .filter(request => request.path.endsWith('/identify'))
         .map(request => request.path),
-      reloads: api.received.filter(request => request.method === 'GET').length,
+      reloads: api.received.filter(
+        request =>
+          request.method === 'GET' && !request.path.startsWith('/api/appearance'),
+      ).length,
     }).toEqual({
       status: 'The scan recorded 2 new entries.',
       identified: ['/api/intake/2/identify'],

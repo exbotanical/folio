@@ -1,6 +1,8 @@
-//! Genre rules. Subject nodes match LCC ranges and LCSH headings; a work's form comes from its
-//! first mapped LCGFT term, then an LCSH form subdivision, then a Wikidata genre, and otherwise
-//! the fallback form for monographs.
+//! Genre rules. Subject nodes match LCSH headings, Wikidata main subjects, and LCC ranges, in
+//! that order of precedence; a work's form comes from its first mapped LCGFT term, then an LCSH
+//! form subdivision, then a Wikidata genre that the edition makes plausible, and otherwise the
+//! fallback form for monographs, which is unverified. Each rule assignment keeps the
+//! classification that chose it.
 
 use std::collections::HashSet;
 use std::fmt;
@@ -14,6 +16,8 @@ use crate::core::model::work::WorkType;
 /// Class numbers are compared as integers scaled by 10^4, which keeps four decimal places.
 const CLASS_NUMBER_SCALE: u64 = 10_000;
 const MAX_CLASS_LETTERS: usize = 3;
+/// The most subjects that the rules assign to one work.
+pub const MAX_RULE_SUBJECTS: usize = 2;
 
 /// The `[genres]` table of the configuration file.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -34,6 +38,9 @@ pub struct SubjectEntry {
     pub lcc: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub lcsh: Vec<String>,
+    /// The labels of Wikidata main subjects (P921).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub wikidata: Vec<String>,
 }
 
 /// The `[forms]` table of the configuration file.
@@ -57,6 +64,18 @@ pub struct FormEntry {
     pub lcsh_subdivisions: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub wikidata: Vec<String>,
+    /// The LCC classes, such as `P`, within which a Wikidata genre maps to this form; a work
+    /// without an LCC number passes, and an empty list passes every work.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub wikidata_lcc: Vec<String>,
+    /// The most pages an edition can have for a Wikidata genre to map to this form; the page
+    /// count must be known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wikidata_max_pages: Option<u32>,
+    /// The fewest pages an edition can have for a Wikidata genre to map to this form; the page
+    /// count must be known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wikidata_min_pages: Option<u32>,
 }
 
 /// A `[genres]` or `[forms]` entry that does not define a rule.
@@ -249,6 +268,7 @@ pub struct SubjectRule {
     pub label: String,
     pub lcc: Vec<LccRange>,
     pub lcsh: Vec<String>,
+    pub wikidata: Vec<String>,
 }
 
 impl SubjectRule {
@@ -258,16 +278,70 @@ impl SubjectRule {
         self.key.rsplit_once('/').map(|(parent, _)| parent)
     }
 
-    fn matches(&self, calls: &[CallNumber], headings: &[Heading]) -> bool {
-        self.lcc
-            .iter()
-            .any(|range| calls.iter().any(|call| range.contains(call)))
-            || self
-                .lcsh
-                .iter()
-                .map(|rule| Heading::parse(rule))
-                .any(|rule| headings.iter().any(|heading| heading.starts_with(&rule)))
+    fn depth(&self) -> usize {
+        self.key.split('/').count()
     }
+
+    fn is_ancestor_of(&self, other: &Self) -> bool {
+        other
+            .key
+            .strip_prefix(self.key.as_str())
+            .is_some_and(|rest| rest.starts_with('/'))
+    }
+
+    /// The first LCSH heading of `classifications` that one of this node's headings starts.
+    fn heading_match<'a>(
+        &self,
+        classifications: &'a [Classification],
+    ) -> Option<&'a Classification> {
+        let rules: Vec<Heading> = self.lcsh.iter().map(|rule| Heading::parse(rule)).collect();
+        of_scheme(classifications, ClassificationScheme::Lcsh).find(|classification| {
+            let heading = Heading::parse(&classification.value);
+            rules.iter().any(|rule| heading.starts_with(rule))
+        })
+    }
+
+    /// The first Wikidata main subject of `classifications` that this node names.
+    fn subject_match<'a>(
+        &self,
+        classifications: &'a [Classification],
+    ) -> Option<&'a Classification> {
+        of_scheme(classifications, ClassificationScheme::WikidataSubject).find(|classification| {
+            let label = normalize_term(&classification.value);
+            self.wikidata
+                .iter()
+                .any(|rule| normalize_term(rule) == label)
+        })
+    }
+
+    /// The first LCC number of `classifications` that one of this node's ranges contains.
+    fn class_match<'a>(&self, classifications: &'a [Classification]) -> Option<&'a Classification> {
+        of_scheme(classifications, ClassificationScheme::Lcc).find(|classification| {
+            CallNumber::parse(&classification.value)
+                .is_some_and(|call| self.lcc.iter().any(|range| range.contains(&call)))
+        })
+    }
+}
+
+/// A subject node that the rules assign, with the classification that matched it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AssignedSubject<'a> {
+    pub key: &'a str,
+    pub evidence: Classification,
+}
+
+/// A form that the rules choose, with the classification that chose it; `None` evidence marks
+/// the monograph fallback, which no classification supports.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChosenForm<'a> {
+    pub key: &'a str,
+    pub evidence: Option<Classification>,
+}
+
+/// What the form rules read about an edition beside its classifications.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct EditionFacts {
+    pub pages: Option<u32>,
 }
 
 /// The configured subject tree, with each parent before its children.
@@ -305,6 +379,7 @@ impl Genres {
                     label: rule.label.clone(),
                     lcc: rule.lcc.iter().map(ToString::to_string).collect(),
                     lcsh: rule.lcsh.clone(),
+                    wikidata: rule.wikidata.clone(),
                 })
                 .collect(),
         }
@@ -314,18 +389,42 @@ impl Genres {
         self.0.iter()
     }
 
-    /// The keys of every node whose rules match the classifications, in tree order.
-    pub fn assign(&self, classifications: &[Classification]) -> Vec<&str> {
-        let calls: Vec<CallNumber> = values(classifications, ClassificationScheme::Lcc)
-            .filter_map(CallNumber::parse)
-            .collect();
-        let headings: Vec<Heading> = values(classifications, ClassificationScheme::Lcsh)
-            .map(Heading::parse)
-            .collect();
-        self.0
-            .iter()
-            .filter(|rule| rule.matches(&calls, &headings))
-            .map(|rule| rule.key.as_str())
+    /// The subjects that the classifications place the work under, at most
+    /// [`MAX_RULE_SUBJECTS`], the most specific first. The nodes that an LCSH heading matches
+    /// come first, then those that a Wikidata main subject matches; the nodes that an LCC number
+    /// matches count only when neither matches any. A node whose descendant also matches is left
+    /// out, and nodes of equal depth keep the order of their group and then of the tree.
+    pub fn assign(&self, classifications: &[Classification]) -> Vec<AssignedSubject<'_>> {
+        let matched =
+            |find: for<'c> fn(&SubjectRule, &'c [Classification]) -> Option<&'c Classification>| {
+                let mut found: Vec<(&SubjectRule, &Classification)> = self
+                    .0
+                    .iter()
+                    .filter_map(|rule| Some((rule, find(rule, classifications)?)))
+                    .collect();
+                found.sort_by_key(|(rule, _)| std::cmp::Reverse(rule.depth()));
+                found
+            };
+        let mut found = matched(SubjectRule::heading_match);
+        found.extend(matched(SubjectRule::subject_match));
+        if found.is_empty() {
+            found = matched(SubjectRule::class_match);
+        }
+        let mut assigned: Vec<(&SubjectRule, &Classification)> = Vec::new();
+        for (rule, evidence) in &found {
+            let covered = assigned.iter().any(|(chosen, _)| chosen.key == rule.key)
+                || found.iter().any(|(other, _)| rule.is_ancestor_of(other));
+            if !covered {
+                assigned.push((rule, evidence));
+            }
+        }
+        assigned
+            .into_iter()
+            .take(MAX_RULE_SUBJECTS)
+            .map(|(rule, evidence)| AssignedSubject {
+                key: rule.key.as_str(),
+                evidence: evidence.clone(),
+            })
             .collect()
     }
 }
@@ -338,6 +437,32 @@ pub struct FormRule {
     pub lcgft: Vec<String>,
     pub lcsh_subdivisions: Vec<String>,
     pub wikidata: Vec<String>,
+    pub wikidata_lcc: Vec<String>,
+    pub wikidata_max_pages: Option<u32>,
+    pub wikidata_min_pages: Option<u32>,
+}
+
+impl FormRule {
+    /// Whether the edition makes a Wikidata genre that maps to this form plausible: its LCC
+    /// numbers fall in one of the form's classes, and its page count meets the form's bounds.
+    fn plausible(&self, classifications: &[Classification], facts: EditionFacts) -> bool {
+        let classes: Vec<CallNumber> = values(classifications, ClassificationScheme::Lcc)
+            .filter_map(CallNumber::parse)
+            .collect();
+        let in_class = self.wikidata_lcc.is_empty()
+            || classes.is_empty()
+            || classes.iter().any(|call| {
+                self.wikidata_lcc
+                    .iter()
+                    .any(|class| call.letters.starts_with(&class.to_ascii_uppercase()))
+            });
+        let bounded = |bound: Option<u32>, within: fn(u32, u32) -> bool| {
+            bound.is_none_or(|bound| facts.pages.is_some_and(|pages| within(pages, bound)))
+        };
+        in_class
+            && bounded(self.wikidata_max_pages, |pages, max| pages <= max)
+            && bounded(self.wikidata_min_pages, |pages, min| pages >= min)
+    }
 }
 
 /// The configured form vocabulary.
@@ -379,6 +504,9 @@ impl Forms {
                 lcgft: form.lcgft,
                 lcsh_subdivisions: form.lcsh_subdivisions,
                 wikidata: form.wikidata,
+                wikidata_lcc: form.wikidata_lcc,
+                wikidata_max_pages: form.wikidata_max_pages,
+                wikidata_min_pages: form.wikidata_min_pages,
             })
             .collect();
         Ok(Self {
@@ -400,6 +528,9 @@ impl Forms {
                     lcgft: rule.lcgft.clone(),
                     lcsh_subdivisions: rule.lcsh_subdivisions.clone(),
                     wikidata: rule.wikidata.clone(),
+                    wikidata_lcc: rule.wikidata_lcc.clone(),
+                    wikidata_max_pages: rule.wikidata_max_pages,
+                    wikidata_min_pages: rule.wikidata_min_pages,
                 })
                 .collect(),
         }
@@ -409,41 +540,63 @@ impl Forms {
         self.rules.iter()
     }
 
-    /// The key of the form that the classifications map to, in the fallback order.
+    /// The form that the classifications map to, with the classification that chose it: the
+    /// first LCGFT term that maps to a form, else the first LCSH form subdivision that does,
+    /// else the first Wikidata genre that maps to a form the edition makes plausible, else the
+    /// monograph fallback of a monograph, without evidence.
     #[must_use]
-    pub fn choose(&self, work_type: WorkType, classifications: &[Classification]) -> Option<&str> {
-        let lcgft = values(classifications, ClassificationScheme::Lcgft)
-            .find_map(|term| self.find(term, |rule| &rule.lcgft));
+    pub fn choose(
+        &self,
+        work_type: WorkType,
+        classifications: &[Classification],
+        facts: EditionFacts,
+    ) -> Option<ChosenForm<'_>> {
+        let lcgft = of_scheme(classifications, ClassificationScheme::Lcgft).find_map(|term| {
+            self.find(&term.value, |rule| &rule.lcgft)
+                .map(|rule| chosen(rule, term))
+        });
         let subdivision = || {
-            values(classifications, ClassificationScheme::Lcsh).find_map(|heading| {
-                Heading::parse(heading)
+            of_scheme(classifications, ClassificationScheme::Lcsh).find_map(|heading| {
+                Heading::parse(&heading.value)
                     .subdivisions()
                     .iter()
                     .find_map(|part| self.find(part, |rule| &rule.lcsh_subdivisions))
+                    .map(|rule| chosen(rule, heading))
             })
         };
         let wikidata = || {
-            values(classifications, ClassificationScheme::WikidataGenre)
-                .find_map(|genre| self.find(genre, |rule| &rule.wikidata))
+            of_scheme(classifications, ClassificationScheme::WikidataGenre).find_map(|genre| {
+                self.find(&genre.value, |rule| &rule.wikidata)
+                    .filter(|rule| rule.plausible(classifications, facts))
+                    .map(|rule| chosen(rule, genre))
+            })
         };
-        let fallback =
-            || (work_type == WorkType::Monograph).then_some(self.monograph_fallback.as_str());
+        let fallback = || {
+            (work_type == WorkType::Monograph).then_some(ChosenForm {
+                key: self.monograph_fallback.as_str(),
+                evidence: None,
+            })
+        };
         lcgft
             .or_else(subdivision)
             .or_else(wikidata)
             .or_else(fallback)
     }
 
-    fn find(&self, term: &str, terms: impl Fn(&FormRule) -> &[String]) -> Option<&str> {
+    fn find(&self, term: &str, terms: impl Fn(&FormRule) -> &[String]) -> Option<&FormRule> {
         let term = normalize_term(term);
-        self.rules
-            .iter()
-            .find(|rule| {
-                terms(rule)
-                    .iter()
-                    .any(|mapped| normalize_term(mapped) == term)
-            })
-            .map(|rule| rule.key.as_str())
+        self.rules.iter().find(|rule| {
+            terms(rule)
+                .iter()
+                .any(|mapped| normalize_term(mapped) == term)
+        })
+    }
+}
+
+fn chosen<'a>(rule: &'a FormRule, classification: &Classification) -> ChosenForm<'a> {
+    ChosenForm {
+        key: rule.key.as_str(),
+        evidence: Some(classification.clone()),
     }
 }
 
@@ -475,17 +628,24 @@ fn subject_rule(entry: SubjectEntry) -> Result<SubjectRule, GenreError> {
         label: entry.label,
         lcc,
         lcsh: entry.lcsh,
+        wikidata: entry.wikidata,
     })
+}
+
+fn of_scheme(
+    classifications: &[Classification],
+    scheme: ClassificationScheme,
+) -> impl Iterator<Item = &Classification> {
+    classifications
+        .iter()
+        .filter(move |classification| classification.scheme == scheme)
 }
 
 fn values(
     classifications: &[Classification],
     scheme: ClassificationScheme,
 ) -> impl Iterator<Item = &str> {
-    classifications
-        .iter()
-        .filter(move |classification| classification.scheme == scheme)
-        .map(|classification| classification.value.as_str())
+    of_scheme(classifications, scheme).map(|classification| classification.value.as_str())
 }
 
 /// Splits one to three leading class letters, in upper case, from the rest of `text`.
@@ -524,12 +684,16 @@ mod tests {
         }
     }
 
+    /// The keys of the subjects that `assign` returns, each with its evidence.
+    type Assigned = Vec<(&'static str, Classification)>;
+
     fn subject(key: &str, lcc: &[&str], lcsh: &[&str]) -> SubjectEntry {
         SubjectEntry {
             key: key.into(),
             label: key.into(),
             lcc: lcc.iter().map(ToString::to_string).collect(),
             lcsh: lcsh.iter().map(ToString::to_string).collect(),
+            wikidata: Vec::new(),
         }
     }
 
@@ -541,6 +705,9 @@ mod tests {
             lcgft: strings(lcgft),
             lcsh_subdivisions: strings(subdivisions),
             wikidata: strings(wikidata),
+            wikidata_lcc: Vec::new(),
+            wikidata_max_pages: None,
+            wikidata_min_pages: None,
         }
     }
 
@@ -632,7 +799,7 @@ mod tests {
     }
 
     #[test]
-    fn assign_returns_every_matching_node_in_tree_order() {
+    fn assign_prefers_headings_then_main_subjects_then_classes_and_keeps_two() {
         let genres = Genres::from_entry(GenresEntry {
             subjects: vec![
                 subject("history", &["C", "D-F"], &[]),
@@ -643,36 +810,65 @@ mod tests {
                     &["CB3-482"],
                     &["History--Philosophy", "Civilization--History"],
                 ),
-                subject("politics", &["JA", "JC"], &[]),
+                SubjectEntry {
+                    wikidata: vec!["Traditionalist School".into()],
+                    ..subject("philosophy/tradition", &[], &["Tradition (Philosophy)"])
+                },
+                subject("politics", &["JA", "JC"], &["Political science"]),
                 subject("politics/anarchism", &["HX"], &["Anarchism"]),
+                subject("politics/libertarianism", &["HB95-95"], &["Libertarianism"]),
             ],
         })
         .unwrap();
         let lcc = |value| classification(ClassificationScheme::Lcc, value);
         let lcsh = |value| classification(ClassificationScheme::Lcsh, value);
-        let cases: [(Vec<Classification>, &[&str]); 5] = [
+        let subject = |value| classification(ClassificationScheme::WikidataSubject, value);
+        let cases: [(Vec<Classification>, Assigned); 8] = [
             (
                 vec![lcc("CB83 .S63"), lcsh("Civilization--History")],
-                &[
-                    "history",
-                    "history/civilizations",
-                    "philosophy/history-culture",
+                vec![("philosophy/history-culture", lcsh("Civilization--History"))],
+            ),
+            (
+                vec![lcc("D16.8 .E8513 1995"), lcsh("History--Philosophy")],
+                vec![("philosophy/history-culture", lcsh("History--Philosophy"))],
+            ),
+            (
+                vec![lcc("D16.8 .E8513 1995"), subject("traditionalist school")],
+                vec![("philosophy/tradition", subject("traditionalist school"))],
+            ),
+            (
+                vec![
+                    lcsh("Political science"),
+                    lcsh("Anarchism"),
+                    lcsh("Libertarianism"),
+                    lcsh("Tradition (Philosophy)"),
+                ],
+                vec![
+                    ("philosophy/tradition", lcsh("Tradition (Philosophy)")),
+                    ("politics/anarchism", lcsh("Anarchism")),
                 ],
             ),
             (
-                vec![lcsh("Anarchism--History--19th century")],
-                &["politics/anarchism"],
+                vec![lcc("CB83 .S63")],
+                vec![
+                    ("history/civilizations", lcc("CB83 .S63")),
+                    ("philosophy/history-culture", lcc("CB83 .S63")),
+                ],
             ),
-            (vec![lcc("HX828 .A33 2002z")], &["politics/anarchism"]),
-            (vec![lcc("not a call number"), lcsh("Cooking")], &[]),
-            (vec![], &[]),
+            (
+                vec![lcc("HB95 .R68")],
+                vec![("politics/libertarianism", lcc("HB95 .R68"))],
+            ),
+            (vec![lcc("not a call number"), lcsh("Cooking")], vec![]),
+            (vec![], vec![]),
         ];
         for (classifications, expected) in cases {
-            assert_eq!(
-                genres.assign(&classifications),
-                expected,
-                "{classifications:?}"
-            );
+            let assigned: Vec<(&str, Classification)> = genres
+                .assign(&classifications)
+                .into_iter()
+                .map(|subject| (subject.key, subject.evidence))
+                .collect();
+            assert_eq!(assigned, expected, "{classifications:?}");
         }
     }
 
@@ -722,63 +918,120 @@ mod tests {
         }
     }
 
-    #[test]
-    fn choose_follows_the_fallback_order() {
-        let forms = Forms::from_entry(FormsEntry {
-            monograph_fallback: "treatise".into(),
+    /// A vocabulary whose treatise, essay, and novel check the Wikidata genres that map to them.
+    fn checked_forms() -> Forms {
+        Forms::from_entry(FormsEntry {
+            monograph_fallback: "nonfiction".into(),
             vocabulary: vec![
-                form("treatise", &[], &[], &[]),
-                form("essay", &["Essays"], &[], &["essay"]),
-                form("novel", &["Novels", "Fiction"], &["Fiction"], &["novel"]),
+                form("nonfiction", &[], &[], &[]),
+                FormEntry {
+                    wikidata_min_pages: Some(50),
+                    ..form("treatise", &["Treatises"], &[], &["treatise"])
+                },
+                FormEntry {
+                    wikidata_max_pages: Some(150),
+                    ..form("essay", &["Essays"], &[], &["essay"])
+                },
+                FormEntry {
+                    wikidata_lcc: vec!["P".into()],
+                    ..form("novel", &["Novels", "Fiction"], &["Fiction"], &["novel"])
+                },
                 form("poetry", &["Poetry"], &["Poetry"], &[]),
                 form("zine", &["Zines"], &[], &[]),
             ],
         })
-        .unwrap();
+        .unwrap()
+    }
+
+    #[test]
+    fn choose_follows_the_evidence_order_and_checks_wikidata_genres() {
+        let forms = checked_forms();
         let lcgft = |value| classification(ClassificationScheme::Lcgft, value);
         let lcsh = |value| classification(ClassificationScheme::Lcsh, value);
+        let lcc = |value| classification(ClassificationScheme::Lcc, value);
         let wikidata = |value| classification(ClassificationScheme::WikidataGenre, value);
+        let pages = |pages| EditionFacts { pages };
         let cases = [
-            (WorkType::Monograph, vec![lcgft("Zines")], Some("zine")),
+            (
+                WorkType::Monograph,
+                vec![lcgft("Zines")],
+                None,
+                Some(("zine", Some(lcgft("Zines")))),
+            ),
             (
                 WorkType::Monograph,
                 vec![lcgft("Festschriften"), lcgft("poetry."), lcgft("Zines")],
-                Some("poetry"),
+                None,
+                Some(("poetry", Some(lcgft("poetry.")))),
             ),
             (
                 WorkType::Monograph,
                 vec![lcsh("Brothers--Fiction"), lcgft("Essays")],
-                Some("essay"),
+                None,
+                Some(("essay", Some(lcgft("Essays")))),
             ),
             (
                 WorkType::Monograph,
                 vec![lcsh("Fathers and sons--Fiction"), wikidata("essay")],
-                Some("novel"),
+                Some(40),
+                Some(("novel", Some(lcsh("Fathers and sons--Fiction")))),
             ),
-            (WorkType::Monograph, vec![lcsh("Fiction")], Some("treatise")),
             (
                 WorkType::Monograph,
-                vec![lcsh("Mythology, Norse--Poetry")],
-                Some("poetry"),
+                vec![wikidata("essay")],
+                Some(40),
+                Some(("essay", Some(wikidata("essay")))),
             ),
-            (WorkType::Serial, vec![wikidata("Novel")], Some("novel")),
             (
                 WorkType::Monograph,
-                vec![lcsh("Civilization--History")],
-                Some("treatise"),
+                vec![wikidata("essay")],
+                Some(900),
+                Some(("nonfiction", None)),
             ),
-            (WorkType::Article, vec![], None),
+            (
+                WorkType::Monograph,
+                vec![wikidata("essay")],
+                None,
+                Some(("nonfiction", None)),
+            ),
+            (
+                WorkType::Monograph,
+                vec![wikidata("essay"), wikidata("treatise")],
+                Some(400),
+                Some(("treatise", Some(wikidata("treatise")))),
+            ),
+            (
+                WorkType::Monograph,
+                vec![lcc("B2430 .N4"), wikidata("novel")],
+                None,
+                Some(("nonfiction", None)),
+            ),
+            (
+                WorkType::Serial,
+                vec![lcc("PG3326 .B7"), wikidata("Novel")],
+                None,
+                Some(("novel", Some(wikidata("Novel")))),
+            ),
+            (
+                WorkType::Monograph,
+                vec![lcsh("Fiction")],
+                None,
+                Some(("nonfiction", None)),
+            ),
+            (WorkType::Article, vec![], None, None),
             (
                 WorkType::Serial,
                 vec![wikidata("philosophical fiction")],
                 None,
+                None,
             ),
         ];
-        for (work_type, classifications, expected) in cases {
+        for (work_type, classifications, count, expected) in cases {
+            let chosen = forms.choose(work_type, &classifications, pages(count));
             assert_eq!(
-                forms.choose(work_type, &classifications),
+                chosen.map(|form| (form.key, form.evidence)),
                 expected,
-                "{classifications:?}"
+                "{classifications:?} {count:?}"
             );
         }
     }

@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 use super::contribution::Contribution;
+use super::subject::AssignmentSource;
 use super::work::WorkId;
 use crate::core::fields::FieldValues;
 
@@ -71,6 +72,8 @@ pub enum ClassificationScheme {
     Lcgft,
     Ddc,
     WikidataGenre,
+    /// The label of a Wikidata main subject (P921).
+    WikidataSubject,
 }
 
 /// A classification value that a source assigned, which the genre rules read.
@@ -108,10 +111,20 @@ pub struct Edition {
     pub non_filing: u32,
     pub language: Option<String>,
     pub translated_from: Option<String>,
+    /// Whether the edition is a translation.
+    #[serde(default)]
+    pub is_translation: bool,
+    /// Whether the rules or a person decided `is_translation`; re-evaluating the rules replaces
+    /// only a rule's decision.
+    #[serde(default)]
+    pub translation_source: AssignmentSource,
     pub publisher: Option<String>,
     pub place: Option<String>,
     pub year: Option<i32>,
     pub edition_statement: Option<String>,
+    /// The page count, which the form rules read.
+    #[serde(default)]
+    pub pages: Option<u32>,
     pub series_title: Option<String>,
     pub series_number: Option<String>,
     pub notes: Option<String>,
@@ -141,10 +154,13 @@ impl Edition {
             non_filing: 0,
             language: None,
             translated_from: None,
+            is_translation: false,
+            translation_source: AssignmentSource::Rule,
             publisher: None,
             place: None,
             year: None,
             edition_statement: None,
+            pages: None,
             series_title: None,
             series_number: None,
             notes: None,

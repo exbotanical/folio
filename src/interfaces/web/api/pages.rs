@@ -2,6 +2,7 @@
 //! parts, and items, each item with its shelf and its latest `KOReader` position.
 
 use std::collections::HashMap;
+use std::path::Path;
 
 use serde::Serialize;
 use sqlx::SqliteConnection;
@@ -72,7 +73,11 @@ pub struct LatestProgress {
 }
 
 /// The page of the work `id`, or 404 Not Found.
-pub(super) async fn page(conn: &mut SqliteConnection, id: WorkId) -> Result<WorkPage, ApiError> {
+pub(super) async fn page(
+    conn: &mut SqliteConnection,
+    root: &Path,
+    id: WorkId,
+) -> Result<WorkPage, ApiError> {
     let work = view(&mut *conn, id).await?;
     let stored_editions = editions::of_work(&mut *conn, id).await?;
     let edition_ids: Vec<EditionId> = stored_editions.iter().map(|(id, _)| *id).collect();
@@ -128,7 +133,7 @@ pub(super) async fn page(conn: &mut SqliteConnection, id: WorkId) -> Result<Work
         let item_loans = loans.remove(&stored.id).unwrap_or_default();
         if let Some(edition) = pages.iter_mut().find(|page| page.id == stored.item.edition) {
             edition.items.push(ItemPage {
-                item: view_of(stored, item_loans),
+                item: view_of(root, stored, item_loans),
                 shelf,
                 progress: latest,
             });

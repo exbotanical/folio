@@ -7,6 +7,7 @@ pub mod automate;
 pub mod capture;
 pub mod check;
 pub mod duplicate;
+pub mod evaluate;
 pub mod identify;
 pub mod inbox;
 pub mod proposal;

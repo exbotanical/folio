@@ -38,6 +38,9 @@ pub struct LibraryFilters {
     /// Whether a copy of the work is on loan.
     on_loan: Option<bool>,
     reading: Option<ReadingStatus>,
+    /// Whether the work's form is the fallback that the rules chose without a classification
+    /// behind it.
+    form_unverified: Option<bool>,
     /// Words that the work's titles, its editions' titles, or its contributors' names contain as
     /// word prefixes.
     q: Option<String>,
@@ -136,6 +139,16 @@ pub async fn works(
     }))
 }
 
+/// Whether the tree lists the nodes without works.
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct TreeQuery {
+    /// Lists every node, also those under which the filters select no work; `false` when
+    /// absent, which lists the nodes with works and their ancestors.
+    #[serde(default)]
+    include_empty: bool,
+}
+
 /// Lists the nodes of an axis with the count of the works under each that the filters and the
 /// search select.
 #[utoipa::path(
@@ -143,16 +156,22 @@ pub async fn works(
     operation_id = "getLibraryTree",
     path = "/api/library/tree/{axis}",
     tag = "catalogue",
-    params(("axis" = Axis, Path, description = "The axis"), LibraryFilters),
+    params(("axis" = Axis, Path, description = "The axis"), LibraryFilters, TreeQuery),
     responses((status = OK, body = LibraryTree))
 )]
 pub async fn tree(
     State(state): State<AppState>,
     Path(axis): Path<Axis>,
     Query(filters): Query<LibraryFilters>,
+    Query(query): Query<TreeQuery>,
 ) -> Result<Json<LibraryTree>, ApiError> {
     let intake = &state.intake;
-    let tree = library::tree(&intake.pool, &filters.into(), axis, &intake.config.forms).await?;
+    let mut tree = library::tree(&intake.pool, &filters.into(), axis, &intake.config.forms).await?;
+    if !query.include_empty {
+        // A node's count includes its descendants' works, so an ancestor of a node with works
+        // has works too.
+        tree.nodes.retain(|node| node.count > 0);
+    }
     Ok(Json(tree.into()))
 }
 
@@ -186,6 +205,7 @@ impl From<LibraryFilters> for Filters {
             condition: query.condition,
             on_loan: query.on_loan,
             reading: query.reading,
+            form_unverified: query.form_unverified,
             query: query.q,
         }
     }

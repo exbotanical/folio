@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 
-import { THEMES } from '../../src/lib/theme/appearance'
 import tokens from '../../src/styles/tokens.css?raw'
 import {
   CONTRAST_PAIRS,
@@ -29,10 +28,11 @@ describe('tokens', () => {
     expect(contrastRatio(parseOklch('1 0 0'), parseOklch('0 0 0'))).toBeCloseTo(21, 2)
   })
 
-  it('defines every theme in a light and a dark appearance', () => {
-    expect(BLOCKS.map(block => `${block.theme} ${block.appearance}`).sort()).toEqual(
-      THEMES.flatMap(theme => [`${theme.value} dark`, `${theme.value} light`]).sort(),
-    )
+  it('defines the default theme in a light and a dark appearance', () => {
+    expect(BLOCKS.map(block => `${block.theme} ${block.appearance}`).sort()).toEqual([
+      'default dark',
+      'default light',
+    ])
   })
 
   it.each(BLOCKS)('$theme $appearance defines every token', block => {

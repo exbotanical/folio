@@ -1,3 +1,4 @@
+use std::path::Path as FilePath;
 use std::sync::Arc;
 
 use axum::extract::{Path, Query, State};
@@ -27,6 +28,8 @@ pub struct ItemView {
     pub item: Item,
     /// The archive file of a file item.
     pub file: Option<ItemFile>,
+    /// The absolute path of the archive file of a file item.
+    pub absolute_path: Option<String>,
     pub location: Option<LocationId>,
     /// The loans, oldest first.
     pub loans: Vec<LoanView>,
@@ -85,7 +88,7 @@ pub async fn list(
         .into_iter()
         .map(|stored| {
             let loans = loans.remove(&stored.id).unwrap_or_default();
-            view_of(stored, loans)
+            view_of(&state.intake.config.archive.root, stored, loans)
         })
         .collect();
     Ok(Json(PageView {
@@ -110,7 +113,9 @@ pub async fn get(
     Path(item): Path<ItemId>,
 ) -> Result<Json<ItemView>, ApiError> {
     let mut conn = store::acquire(&state.intake.pool).await?;
-    Ok(Json(view(&mut conn, &item).await?))
+    Ok(Json(
+        view(&mut conn, &state.intake.config.archive.root, &item).await?,
+    ))
 }
 
 /// Stores an item of an edition under a new short ID, with the user fields of its kind.
@@ -137,7 +142,10 @@ pub async fn create(
         items::set_location(&mut *tx, &id, input.location).await?;
     }
     tx.commit().await.map_err(store::Error::from)?;
-    Ok((StatusCode::CREATED, Json(view(&mut conn, &id).await?)))
+    Ok((
+        StatusCode::CREATED,
+        Json(view(&mut conn, &intake.config.archive.root, &id).await?),
+    ))
 }
 
 /// Replaces an item's values and its location.
@@ -165,7 +173,9 @@ pub async fn update(
     items::update(&mut tx, &intake.config.fields, &id, &input.item).await?;
     items::set_location(&mut *tx, &id, input.location).await?;
     tx.commit().await.map_err(store::Error::from)?;
-    Ok(Json(view(&mut conn, &id).await?))
+    Ok(Json(
+        view(&mut conn, &intake.config.archive.root, &id).await?,
+    ))
 }
 
 /// Deletes a file item or a physical copy with its file record, location, and loans, then moves
@@ -259,18 +269,27 @@ pub async fn open(
 }
 
 /// The view of the stored item `id`, or 404 Not Found.
-pub(super) async fn view(conn: &mut SqliteConnection, id: &ItemId) -> Result<ItemView, ApiError> {
+pub(super) async fn view(
+    conn: &mut SqliteConnection,
+    root: &FilePath,
+    id: &ItemId,
+) -> Result<ItemView, ApiError> {
     let stored = items::get(&mut *conn, id)
         .await?
         .ok_or_else(|| ApiError::not_found("the item"))?;
     let loans = items::loans(conn, &stored.id).await?;
-    Ok(view_of(stored, loans))
+    Ok(view_of(root, stored, loans))
 }
 
-pub(super) fn view_of(stored: StoredItem, loans: Vec<(LoanId, Loan)>) -> ItemView {
+/// The view of a stored item, whose file's absolute path is under the archive `root`.
+pub(super) fn view_of(root: &FilePath, stored: StoredItem, loans: Vec<(LoanId, Loan)>) -> ItemView {
     ItemView {
         id: stored.id,
         item: stored.item,
+        absolute_path: stored
+            .file
+            .as_ref()
+            .map(|file| root.join(&file.path).to_string_lossy().into_owned()),
         file: stored.file,
         location: stored.location,
         loans: loans

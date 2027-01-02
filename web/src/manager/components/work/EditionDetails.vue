@@ -57,9 +57,20 @@ const fields = computed(() =>
             <dt>Language</dt>
             <dd>{{ edition.language }}</dd>
           </template>
+          <dt>Translation</dt>
+          <dd data-test="translation">
+            {{ edition.is_translation ? 'Yes' : 'No' }}
+            <span v-if="edition.translation_source === 'manual'" class="muted"
+              >· set by hand</span
+            >
+          </dd>
           <template v-if="edition.translated_from">
             <dt>Translated from</dt>
             <dd>{{ edition.translated_from }}</dd>
+          </template>
+          <template v-if="edition.pages">
+            <dt>Pages</dt>
+            <dd>{{ edition.pages }}</dd>
           </template>
           <template
             v-for="person in edition.contributors"
@@ -119,9 +130,9 @@ const fields = computed(() =>
 
 dl {
   display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: 0.25rem 1rem;
-  margin: 0 0 0.5rem;
+  grid-template-columns: 9rem minmax(0, 1fr);
+  gap: 2px 16px;
+  margin: 0 0 8px;
 }
 
 dt {

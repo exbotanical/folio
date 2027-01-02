@@ -46,6 +46,8 @@ const ORDERS: readonly Order[] = ['asc', 'desc']
 export interface Filters {
   subject?: string
   form?: string
+  /** Whether the form is the fallback that the rules chose without a classification behind it. */
+  form_unverified?: boolean
   contributor?: string
   language?: string
   year_from?: number
@@ -86,6 +88,7 @@ export function parseShelf(query: LocationQuery): ShelfState {
   const filters: Filters = {
     subject: text(query.subject),
     form: text(query.form),
+    form_unverified: flag(query.form_unverified),
     contributor: text(query.contributor),
     language: text(query.language),
     year_from: integer(query.year_from),

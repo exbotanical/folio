@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 
+import { useChange } from '../../../components/common/changes'
 import TextField from '../../../components/common/TextField.vue'
 import FieldList from '../../../components/fields/FieldList.vue'
 import { fieldsOf } from '../../../lib/fields/owners'
@@ -47,10 +48,33 @@ const CLASSIFICATION_SCHEMES: readonly { scheme: ClassificationScheme; label: st
     { scheme: 'lcgft', label: 'LCGFT' },
     { scheme: 'ddc', label: 'DDC' },
     { scheme: 'wikidata_genre', label: 'Wikidata genre' },
+    { scheme: 'wikidata_subject', label: 'Wikidata main subject' },
   ]
+
+const TRANSLATION: readonly { value: string; label: string }[] = [
+  { value: '', label: 'Decided by the rule' },
+  { value: 'yes', label: 'A translation' },
+  { value: 'no', label: 'Not a translation' },
+]
 
 const editionFields = computed(() => fieldsOf(props.fieldEntries, 'edition'))
 const id = (name: string) => `${props.idPrefix}-${name}`
+const translation = useChange(() => 'edition.is_translation')
+const translationValue = computed(() => {
+  const chosen = form.value.draft.is_translation
+  if (chosen == null) {
+    return ''
+  }
+  return chosen ? 'yes' : 'no'
+})
+
+function setTranslation(event: Event): void {
+  if (event.target instanceof HTMLSelectElement) {
+    const { value } = event.target
+    form.value.draft.is_translation = value === '' ? null : value === 'yes'
+    translation.edited()
+  }
+}
 
 function blankIdentifier(): Identifier {
   return { scheme: 'isbn13', value: '' }
@@ -104,6 +128,22 @@ function recountNonFiling(): void {
         change="edition.translated_from"
         label="Translated from"
       />
+      <div class="field" :data-changed="translation.changed.value ? '' : undefined">
+        <label :for="id('translation')"
+          >Translation<span v-if="translation.changed.value" class="changed-mark">
+            · changed</span
+          ></label
+        >
+        <select
+          :id="id('translation')"
+          :value="translationValue"
+          @change="setTranslation"
+        >
+          <option v-for="option in TRANSLATION" :key="option.value" :value="option.value">
+            {{ option.label }}
+          </option>
+        </select>
+      </div>
       <TextField
         :id="id('publisher')"
         v-model="form.draft.publisher"
@@ -121,6 +161,13 @@ function recountNonFiling(): void {
         v-model="form.year"
         change="edition.year"
         label="Year"
+        inputmode="numeric"
+      />
+      <TextField
+        :id="id('pages')"
+        v-model="form.pages"
+        change="edition.pages"
+        label="Pages"
         inputmode="numeric"
       />
       <TextField

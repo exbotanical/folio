@@ -87,12 +87,56 @@ file that `--config PATH` names. Each path is absolute or starts with `~/`.
 | `[sources]` | `user_agent_contact`, the email address that Open Library and Wikidata ask automated clients for (none); `openlibrary.enabled`, `loc.enabled`, `locnames.enabled`, `wikidata.enabled` (`true`) |
 | `[naming]` | `title_case`, Chicago title case for English titles in file names (`true`); `item_id`, the item ID at the end of each file name (`true`) |
 | `[[fields]]` | User fields, each with `name`, `applies_to` (`work`, `edition`, `item`, or `physical`), `type` (`text`, `integer`, `decimal`, `money`, `boolean`, `date`, or `enum` with `values`), and optional `label` and `enabled`; the defaults are the copy fields of a physical book, such as condition, binding, and price |
-| `[genres]` | `subjects`, the subject tree: each node has a `key` path such as `philosophy/ethics`, a `label`, and the `lcc` ranges and `lcsh` headings that place a work under it |
-| `[forms]` | `vocabulary`, the forms with the `lcgft` terms, `lcsh_subdivisions`, and `wikidata` genres that map to each; `monograph_fallback`, the form of a monograph that no mapping matches (`treatise`) |
+| `[appearance]` | `theme`, the theme used while no selection names one (`default`); `themes_dir`, the folder of the custom themes (`$XDG_CONFIG_HOME/folio/themes`; see [Appearance and themes](#appearance-and-themes)) |
+| `[genres]` | `subjects`, the subject tree: each node has a `key` path such as `philosophy/ethics`, a `label`, and the `lcsh` headings, `wikidata` main subjects, and `lcc` ranges that place a work under it |
+| `[forms]` | `vocabulary`, the forms with the `lcgft` terms, `lcsh_subdivisions`, and `wikidata` genres that map to each, and for a Wikidata genre the checks `wikidata_lcc` (the LCC classes it is accepted in), `wikidata_max_pages`, and `wikidata_min_pages`; `monograph_fallback`, the form of a book that no classification supports, which is marked unverified (`nonfiction`) |
 
 A `[[fields]]`, `[genres]`, or `[forms]` section in the file replaces the default list as a
 whole. After a change to the subject tree or the forms, `folio genres apply` sorts the stored
 works again without any lookup.
+
+## Titles, forms, and subjects
+
+A work's preferred title is the title that the catalogue displays, searches, serves over OPDS,
+and names files by. It is the title proper of an English edition, else an English title that
+the sources give (Open Library's translated titles, the Library of Congress's alternative and
+translated titles), else the original title. The original title, such as the Library of
+Congress uniform title `Untergang des Abendlandes`, is kept beside it and is searchable. An
+edition is a translation when its language differs from the work's original language or it
+names a translator; the review and the work page show the translators and let a person set the
+translation status by hand.
+
+Titles from the sources follow one standard: the Library of Congress's `--` becomes an em dash,
+the ISBD punctuation that ends a transcribed title (` /`, ` :`, ` ;`, ` =`, ` ,`, a final
+period) is removed, the part after ` : ` is the subtitle, and a title is never cut at a dash.
+English titles and subtitles are stored in Chicago title case, and titles in other languages as
+the source gives them: `Democracy--the god that failed :` is stored as `Democracy—The God That
+Failed`.
+
+A work's form comes from the first of these that gives one, and records the classification
+that chose it:
+
+1. An LCGFT term that the vocabulary maps, such as `Essays` or `Treatises`.
+2. An LCSH form subdivision, such as `--Fiction` or `--Poetry`.
+3. A Wikidata genre that the vocabulary maps, when the edition makes it plausible: by default a
+   novel, short stories, poetry, or drama only for a work classed in LCC `P` or without an LCC
+   number, an essay only for an edition of at most 150 pages, and a treatise only for one of at
+   least 50 pages. Wikidata calls Marx's Capital and Spengler's The Decline of the West essays,
+   which their page counts refuse.
+4. For a book, `nonfiction`, marked "form unverified" on the entry and the work page; the
+   library filters these works.
+
+A work gets at most two rule subjects, the most specific first, each with the heading, main
+subject, or class that chose it. The subjects that an LCSH heading places it under come first,
+then those of a Wikidata main subject; an LCC range counts only when neither places it under any
+subject, and a subject whose child subject also matches is left out. Subjects and forms set by
+hand never change by rule.
+
+`folio retitle` applies the title, translation, form, and subject rules to every archived work
+from its stored values and classifications, and prints each change; `--apply` makes them and
+renames each changed work's files to their standard names, one work at a time in one
+transaction with its renames, so that a failure leaves that work's rows and files as they
+were.
 
 ## Usage
 
@@ -118,6 +162,10 @@ folio openapi         Prints the OpenAPI document of the API
 folio fields          Prints the configured user fields
 folio genres apply    Re-evaluates the genre rules for every work from its stored
                       classifications
+folio retitle [--apply]
+                      Prints the changes that the title, translation, form, and
+                      subject rules make to every archived work; --apply makes them
+                      and renames the changed works' files
 ```
 
 Errors exit with status 1, and usage errors with status 2.
@@ -142,13 +190,15 @@ node for the works without one, by author, by form, or by shelf location, and co
 under each node that the filters select. The filters narrow the works by subject, form,
 contributor in any role, edition language, publication year, format and copy, shelf location,
 condition, loan, and reading status, and the search box matches titles and names within them.
-The page's URL carries the node, the filters, the search, the sort, and the page, so that a
-view can be bookmarked. The tree takes the arrow keys, Home, End, and Enter; the rows take
-Shift with a click, Space, or an arrow key to select a range.
+The tree lists only the nodes with works under the current filters, and their parents; the
+subject picker of the editors offers the whole subject tree. The page's URL carries the node,
+the filters, the search, the sort, and the page, so that a view can be bookmarked. The tree
+takes the arrow keys, Home, End, Enter to select a node, and Space to expand or collapse it;
+the rows take Shift with a click, Space, or an arrow key to select a range.
 
 A work's page shows the work, each edition, and each item. Open starts the default desktop
 reader on a file through `xdg-open`, on the machine that folio runs on, so it serves a browser
-on that machine only; Download saves the file. A physical copy is lent and returned from its
+on that machine only; Download saves the file; Copy path copies the file's absolute path. A physical copy is lent and returned from its
 item, and the reading status (not read, reading, read, or abandoned; not read until set) and its
 dates are set per work. KOReader's latest position shows
 beside a file that a sync account has read. Edit turns the page into the review screen's
@@ -201,11 +251,14 @@ folder below them, without these patterns and without the wait.
 
 ## Intake
 
-An entry's draft starts from its top candidate. An inbox file whose checks pass, that
-duplicates no archived file, and whose top candidate reaches `intake.apply_threshold` is filed
-without review while `intake.auto_apply` is on, and the
+An entry's draft starts from its top candidate. A file with no ISBN and no embedded title is
+searched for by the title, and the author of an `<author> - <title>` name, that its file name
+gives. An inbox file whose checks pass, that duplicates no archived file, whose top candidate
+reaches `intake.apply_threshold`, and whose draft has a title, a creator (an author or a
+compiler, or an editor of an anthology or a serial), a year, and a subject is filed without
+review while `intake.auto_apply` is on, and the
 intake queue lists it as applied automatically, with a link to its work's editor. Another
-entry waits in the queue for review, where Use candidate puts a candidate's values in the
+entry waits in the queue for review, with the values it lacks listed on it, where Use candidate puts a candidate's values in the
 draft, marks that candidate, and marks each value it changed until that value is edited. An
 entry without a proposal, such as one whose lookups failed, is entered by hand from its
 review page.
@@ -244,11 +297,128 @@ With the check enabled, ClamAV is a runtime requirement: the `clamav` package pr
 `clamscan` and `freshclam`, which downloads the signatures (`sudo freshclam`, or its service),
 and clamd, ClamAV's optional daemon, keeps the signatures loaded between scans.
 
-## Appearance
+## Appearance and themes
 
-The apps follow the system's light or dark appearance. Settings in the manager app chooses
-light, dark, or the system's, and one of three themes: Studio, Liner notes, and Instrument
-panel. The browser keeps the choice.
+The manager app follows the system's light or dark appearance, or the one that Settings →
+Appearance chooses, in one theme: the built-in `default` theme or a custom one. The capture app
+uses the `default` theme.
+
+### Theme files
+
+A custom theme is a TOML file `<id>.toml` in the themes folder, whose id is the file name
+without `.toml`: a lowercase letter or digit, then lowercase letters, digits, `-`, and `_`. The
+file has a `name`, at least one of the tables `[light]` and `[dark]`, and an optional `[style]`
+table:
+
+- `name`: the name that Settings shows.
+- `[light]` and `[dark]`: the colour tokens of that appearance. A theme with one of the tables
+  uses it in both appearances; a theme with both follows the appearance.
+- `[style]`: the fonts, radii, and label shape; each key that the table leaves out keeps the
+  `default` theme's value.
+
+Each token is a CSS custom property, `--` and the key with `_` as `-`, and each value a CSS
+colour: a hex colour (`#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`) or an `rgb()`, `rgba()`, `hsl()`,
+`hsla()`, or `oklch()` function. Each appearance table sets every required token:
+
+| Token | Colours |
+| --- | --- |
+| `bg` | the page background |
+| `surface`, `surface_2`, `surface_3` | panels, rows, and controls, from the lowest to the most raised |
+| `line`, `line_strong` | hairlines and dividers, and the borders that stand out |
+| `text`, `text_2`, `text_3` | body text, secondary text, and hints and labels |
+| `accent` | primary buttons and the selected tab |
+| `accent_text` | text on `accent` |
+| `accent_ink` | links and accented text on surfaces |
+| `accent_weak` | the background of a selected row or node |
+| `ok`, `ok_weak` | success text and its background |
+| `warn`, `warn_weak` | warning text and its background |
+| `danger`, `danger_weak` | errors and destructive actions, and their background |
+| `focus` | the keyboard focus ring |
+| `shadow` | the shadow of menus, dialogs, and toasts |
+| `control_line` | the borders of inputs and buttons |
+
+The optional tokens take the value of the token in parentheses when a table leaves them out:
+`add_bg` (`ok_weak`), `add_ink` (`ok`), `del_bg` (`danger_weak`), `del_ink` (`danger`), `chg_bg`
+(`warn_weak`), and `chg_ink` (`warn`), which colour the values that a change adds, removes, and
+alters in a preview or a candidate; and `tone_pending` (`text_3`), `tone_identified` (`ok`),
+`tone_review` (`warn`), `tone_applied` (`accent`), and `tone_rejected` (`danger`), the marks of
+the intake statuses.
+
+The `[style]` keys are `font_sans` (body text), `font_mono` (identifiers and paths),
+`font_display` (headings), `font_readout` (counts and scores), each a CSS `font-family` list;
+`radius_1` and `radius_2`, the corner radii of controls and of panels, each a CSS length;
+`label_case`, a CSS `text-transform` value for labels; and `label_tracking`, a CSS
+`letter-spacing` value for labels.
+
+A key of `[light]` or `[dark]` that is not a token of this list is ignored, and Settings lists
+it as a warning on the theme, so a theme that sets another program's tokens also works here. A
+theme is invalid when its file is not TOML, has a key or table other than `name`, `[light]`,
+`[dark]`, and `[style]`, has an unknown `[style]` key, lacks a required token, or has a value
+that is not a CSS colour or a style value with `;`, `{`, `}`, `<`, `>`, or `\`. Settings lists
+an invalid theme with the reason and never applies it.
+
+This theme recreates a dark, high-contrast instrument look in one appearance:
+
+```toml
+name = "Instrument"
+
+[dark]
+bg = "oklch(0.12 0.004 250)"
+surface = "oklch(0.165 0.005 250)"
+surface_2 = "oklch(0.2 0.005 250)"
+surface_3 = "oklch(0.24 0.006 250)"
+line = "oklch(0.34 0.006 250)"
+line_strong = "oklch(0.52 0.006 250)"
+text = "oklch(0.97 0.003 250)"
+text_2 = "oklch(0.81 0.005 250)"
+text_3 = "oklch(0.7 0.005 250)"
+accent = "oklch(0.74 0.17 55)"
+accent_text = "oklch(0.15 0.02 55)"
+accent_ink = "oklch(0.78 0.16 58)"
+accent_weak = "oklch(0.27 0.06 55)"
+ok = "oklch(0.9 0.004 250)"
+ok_weak = "oklch(0.24 0.006 250)"
+warn = "oklch(0.78 0.16 58)"
+warn_weak = "oklch(0.27 0.06 55)"
+danger = "oklch(0.78 0.16 58)"
+danger_weak = "oklch(0.27 0.06 55)"
+focus = "oklch(0.78 0.16 58)"
+shadow = "oklch(0 0 0 / 0.6)"
+control_line = "oklch(0.58 0.006 250)"
+
+[style]
+font_display = "'Geist Mono', ui-monospace, monospace"
+radius_1 = "3px"
+radius_2 = "4px"
+label_case = "uppercase"
+label_tracking = "0.12em"
+```
+
+### Configuration and selection
+
+`[appearance] themes_dir` names the themes folder (`$XDG_CONFIG_HOME/folio/themes`, with a
+leading `~/` expanded); a missing folder offers no custom themes. `[appearance] theme` names the
+theme used while no selection names one (`default`).
+
+The selection is `$XDG_STATE_HOME/folio/appearance.toml` (`~/.local/state/folio/appearance.toml`),
+with `theme = "<id>"` and `mode = "system"`, `"light"`, or `"dark"`. Its theme wins over
+`[appearance] theme`, and a selected theme that is missing or invalid falls back to `default`;
+without a mode the apps follow the system. Settings writes the file, and so may any other
+program, such as a system theme switch; each write replaces the file through a temporary file
+and keeps the keys it does not set.
+
+### API
+
+| Route | Response |
+| --- | --- |
+| `GET /api/appearance` | `{"theme", "mode", "themes": [{"id", "name", "appearances", "valid", "error", "warnings"}]}`: the theme and mode in effect, and every theme, `default` first |
+| `PUT /api/appearance` | stores `{"theme"?, "mode"?}` in the selection and returns the body of `GET`; an unknown or invalid theme is refused with 422 |
+| `GET /api/appearance/theme.css` | the theme in effect as CSS: the `[style]` properties on `:root`, and the tokens in `:root[data-appearance='light']` and `:root[data-appearance='dark']`, with `Cache-Control: no-cache` and an `ETag` |
+
+The manager app links `theme.css`, sets `data-appearance` on the root element from the mode and
+the system preference, and reads `GET /api/appearance` again when its window gains focus and
+every 30 seconds, so that a change of the selection file reaches an open page. These routes are
+on the manager app's listener only.
 
 ## The capture app on a phone
 

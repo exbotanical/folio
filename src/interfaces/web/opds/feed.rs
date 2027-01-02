@@ -123,13 +123,19 @@ pub struct SeriesObject {
 }
 
 impl PublicationEntry {
-    /// The entry of `publication`, whose acquisition links are under `files`.
+    /// The entry of `publication`, whose acquisition links are under `files`. Its title is the
+    /// work's preferred title, with the edition's subtitle when that title is the edition's.
     pub fn new(publication: &Publication, files: &str) -> Self {
         let edition = &publication.edition;
+        let preferred = &publication.work.preferred_title;
         let title = match &publication.part {
-            Some(part) => format!("{} ({})", edition.title_proper, part.designation),
-            None => edition.title_proper.clone(),
+            Some(part) => format!("{preferred} ({})", part.designation),
+            None => preferred.clone(),
         };
+        let subtitle = edition
+            .subtitle
+            .clone()
+            .filter(|_| *preferred == edition.title_proper);
         let identifier = edition
             .identifiers
             .iter()
@@ -172,7 +178,7 @@ impl PublicationEntry {
             metadata: PublicationMetadata {
                 kind: BOOK,
                 title,
-                subtitle: edition.subtitle.clone(),
+                subtitle,
                 identifier,
                 language: edition.language.clone(),
                 publisher: edition.publisher.clone(),

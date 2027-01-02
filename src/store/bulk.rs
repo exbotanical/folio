@@ -10,7 +10,7 @@ use time::OffsetDateTime;
 
 use super::{Error, integer};
 use crate::core::fields::FieldValues;
-use crate::core::model::edition::EditionId;
+use crate::core::model::edition::{Classification, EditionId};
 use crate::core::model::item::{ItemId, ItemKind};
 use crate::core::model::location::LocationId;
 use crate::core::model::subject::AssignmentSource;
@@ -21,6 +21,9 @@ use crate::core::model::work::{Form, WorkId};
 pub struct Assignment {
     pub key: String,
     pub source: AssignmentSource,
+    /// The classification that made the rules assign the subject.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evidence: Option<Classification>,
 }
 
 /// The values of a work that a bulk change sets; the subjects are in order of key.
@@ -73,6 +76,7 @@ struct WorkRow {
     preferred_title: String,
     form: Option<String>,
     form_source: Option<AssignmentSource>,
+    form_evidence: Option<Json<Classification>>,
     fields: Json<FieldValues>,
 }
 
@@ -81,6 +85,7 @@ struct SubjectRow {
     work_id: WorkId,
     subject_key: String,
     source: AssignmentSource,
+    evidence: Option<Json<Classification>>,
 }
 
 #[derive(FromRow)]
@@ -118,14 +123,14 @@ pub async fn works(
     ids: &[WorkId],
 ) -> Result<HashMap<WorkId, (String, WorkValues)>, Error> {
     let rows = sqlx::query_as::<_, WorkRow>(
-        "SELECT id, preferred_title, form, form_source, fields FROM works \
+        "SELECT id, preferred_title, form, form_source, form_evidence, fields FROM works \
          WHERE id IN (SELECT value FROM json_each(?))",
     )
     .bind(Json(ids))
     .fetch_all(&mut *conn)
     .await?;
     let assigned = sqlx::query_as::<_, SubjectRow>(
-        "SELECT work_id, subject_key, source FROM work_subjects \
+        "SELECT work_id, subject_key, source, evidence FROM work_subjects \
          WHERE work_id IN (SELECT value FROM json_each(?)) ORDER BY subject_key",
     )
     .bind(Json(ids))
@@ -136,16 +141,18 @@ pub async fn works(
         subjects.entry(row.work_id).or_default().push(Assignment {
             key: row.subject_key,
             source: row.source,
+            evidence: row.evidence.map(|evidence| evidence.0),
         });
     }
     Ok(rows
         .into_iter()
         .map(|row| {
             let values = WorkValues {
-                form: row
-                    .form
-                    .zip(row.form_source)
-                    .map(|(key, source)| Form { key, source }),
+                form: row.form.zip(row.form_source).map(|(key, source)| Form {
+                    key,
+                    source,
+                    evidence: row.form_evidence.map(|evidence| evidence.0),
+                }),
                 fields: row.fields.0,
                 subjects: subjects.remove(&row.id).unwrap_or_default(),
             };
@@ -362,28 +369,33 @@ async fn write_work(
     id: WorkId,
     values: &WorkValues,
 ) -> Result<(), Error> {
-    let (form, source) = values.form.as_ref().map_or((None, None), |form| {
-        (Some(form.key.as_str()), Some(form.source))
-    });
-    sqlx::query("UPDATE works SET form = ?, form_source = ?, fields = ? WHERE id = ?")
-        .bind(form)
-        .bind(source)
-        .bind(Json(&values.fields))
-        .bind(id)
-        .execute(&mut *conn)
-        .await?;
+    let form = values.form.as_ref();
+    sqlx::query(
+        "UPDATE works SET form = ?, form_source = ?, form_evidence = ?, fields = ? WHERE id = ?",
+    )
+    .bind(form.map(|form| form.key.as_str()))
+    .bind(form.map(|form| form.source))
+    .bind(form.and_then(|form| form.evidence.as_ref()).map(Json))
+    .bind(Json(&values.fields))
+    .bind(id)
+    .execute(&mut *conn)
+    .await?;
     sqlx::query("DELETE FROM work_subjects WHERE work_id = ?")
         .bind(id)
         .execute(&mut *conn)
         .await?;
     for subject in &values.subjects {
-        sqlx::query("INSERT INTO work_subjects (work_id, subject_key, source) VALUES (?, ?, ?)")
-            .bind(id)
-            .bind(&subject.key)
-            .bind(subject.source)
-            .execute(&mut *conn)
-            .await
-            .map_err(Error::constraint("subject"))?;
+        sqlx::query(
+            "INSERT INTO work_subjects (work_id, subject_key, source, evidence) \
+             VALUES (?, ?, ?, ?)",
+        )
+        .bind(id)
+        .bind(&subject.key)
+        .bind(subject.source)
+        .bind(subject.evidence.as_ref().map(Json))
+        .execute(&mut *conn)
+        .await
+        .map_err(Error::constraint("subject"))?;
     }
     Ok(())
 }

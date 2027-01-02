@@ -54,6 +54,13 @@ enum Command {
     Openapi,
     /// Prints the configured user fields
     Fields,
+    /// Re-evaluates every archived work's titles, original title, translation status, form,
+    /// and rule subjects from its stored values and classifications, and prints each change
+    Retitle {
+        /// Applies the changes and renames each changed work's files to their standard names
+        #[arg(long)]
+        apply: bool,
+    },
     /// Works with the subject tree and the form vocabulary
     Genres {
         #[command(subcommand)]
@@ -105,6 +112,7 @@ async fn execute(cli: Cli) -> Result<(), Error> {
         } => commands::kosync::add_user(&context, &name, &mut out).await,
         Command::Openapi => commands::openapi::run(&mut out),
         Command::Fields => commands::fields::run(&context, &mut out),
+        Command::Retitle { apply } => commands::retitle::run(&context, apply, &mut out).await,
         Command::Genres {
             command: GenresCommand::Apply,
         } => commands::genres::apply(&context, &mut out).await,

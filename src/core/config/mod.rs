@@ -16,12 +16,15 @@ use crate::core::genre::{Forms, FormsEntry, GenreError, Genres, GenresEntry};
 use crate::core::naming::NamingOptions;
 use crate::core::paths::Dirs;
 use crate::core::pattern::PathPattern;
+use crate::core::theme;
 
 const DEFAULT_UI_PORT: u16 = 8350;
 const DEFAULT_CAPTURE_PORT: u16 = 8351;
 const DEFAULT_ROOT: &str = "folio/books";
 const DEFAULT_CAPTURES: &str = "folio/captures";
 const DEFAULT_COVERS: &str = "folio/covers";
+const DEFAULT_THEMES: &str = "folio/themes";
+const SELECTION_FILE: &str = "folio/appearance.toml";
 const DATABASE_NAME: &str = "catalog.db";
 const DEFAULT_INBOX: &str = "~/Downloads";
 /// The time a file's size and modification time stay unchanged before an inbox scan records it:
@@ -44,9 +47,22 @@ pub struct Config {
     pub sources: Sources,
     pub checks: Checks,
     pub naming: NamingOptions,
+    pub appearance: Appearance,
     pub fields: FieldDefinitions,
     pub genres: Genres,
     pub forms: Forms,
+}
+
+/// Where the themes and the appearance selection are.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Appearance {
+    /// The theme used when no selection names one.
+    pub theme: String,
+    /// The folder of the custom themes, one `<id>.toml` each.
+    pub themes_dir: PathBuf,
+    /// The file that the selection of a theme and a mode is stored in, under the state
+    /// directory.
+    pub selection: PathBuf,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -155,6 +171,11 @@ pub enum ConfigError {
     #[error("checks.malware.parallel_scans is 0; it must be at least 1")]
     ParallelScans,
 
+    #[error(
+        "appearance.theme is {id:?}, which is not a theme id of lowercase letters, digits, - and _"
+    )]
+    ThemeId { id: String },
+
     #[error("the path {path} is not valid UTF-8")]
     NonUtf8Path { path: PathBuf },
 
@@ -236,6 +257,10 @@ impl Config {
                 title_case: Some(self.naming.title_case),
                 item_id: Some(self.naming.item_id),
             },
+            appearance: AppearanceFile {
+                theme: Some(self.appearance.theme.clone()),
+                themes_dir: Some(path_text(&self.appearance.themes_dir)?),
+            },
             fields: Some(self.fields.to_entries()),
             genres: Some(self.genres.to_entry()),
             forms: Some(self.forms.to_entry()),
@@ -252,6 +277,7 @@ struct ConfigFile {
     sources: SourcesFile,
     checks: ChecksFile,
     naming: NamingFile,
+    appearance: AppearanceFile,
     #[serde(skip_serializing_if = "Option::is_none")]
     fields: Option<Vec<FieldEntry>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -336,6 +362,15 @@ struct NamingFile {
     item_id: Option<bool>,
 }
 
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct AppearanceFile {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    theme: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    themes_dir: Option<String>,
+}
+
 fn resolve(file: ConfigFile, dirs: &Dirs) -> Result<Config, ConfigError> {
     let root = match file.archive.root {
         Some(root) => absolute("archive.root", dirs, &root)?,
@@ -376,6 +411,7 @@ fn resolve(file: ConfigFile, dirs: &Dirs) -> Result<Config, ConfigError> {
     if parallel_scans == 0 {
         return Err(ConfigError::ParallelScans);
     }
+    let appearance = resolve_appearance(file.appearance, dirs)?;
     let loopback = |port| SocketAddr::from((Ipv4Addr::LOCALHOST, port));
     Ok(Config {
         archive: Archive {
@@ -424,9 +460,26 @@ fn resolve(file: ConfigFile, dirs: &Dirs) -> Result<Config, ConfigError> {
             title_case: file.naming.title_case.unwrap_or(true),
             item_id: file.naming.item_id.unwrap_or(true),
         },
+        appearance,
         fields: FieldDefinitions::from_entries(file.fields.unwrap_or_else(defaults::fields))?,
         genres: Genres::from_entry(file.genres.unwrap_or_else(defaults::genres))?,
         forms: Forms::from_entry(file.forms.unwrap_or_else(defaults::forms))?,
+    })
+}
+
+fn resolve_appearance(file: AppearanceFile, dirs: &Dirs) -> Result<Appearance, ConfigError> {
+    let themes_dir = match file.themes_dir {
+        Some(themes_dir) => absolute("appearance.themes_dir", dirs, &themes_dir)?,
+        None => dirs.config.join(DEFAULT_THEMES),
+    };
+    let theme = file.theme.unwrap_or_else(|| theme::DEFAULT_ID.to_owned());
+    if !theme::is_id(&theme) {
+        return Err(ConfigError::ThemeId { id: theme });
+    }
+    Ok(Appearance {
+        theme,
+        themes_dir,
+        selection: dirs.state.join(SELECTION_FILE),
     })
 }
 
@@ -581,10 +634,18 @@ mod tests {
                 parallel_scans: 8,
             }
         );
+        assert_eq!(
+            config.appearance,
+            Appearance {
+                theme: "default".into(),
+                themes_dir: "/home/u/.config/folio/themes".into(),
+                selection: "/home/u/.local/state/folio/appearance.toml".into(),
+            }
+        );
         assert_eq!(config.fields.iter().count(), 10);
-        assert_eq!(config.genres.iter().count(), 21);
-        assert_eq!(config.forms.iter().count(), 10);
-        assert_eq!(config.forms.monograph_fallback, "treatise");
+        assert_eq!(config.genres.iter().count(), 23);
+        assert_eq!(config.forms.iter().count(), 12);
+        assert_eq!(config.forms.monograph_fallback, "nonfiction");
     }
 
     #[test]
@@ -621,6 +682,10 @@ mod tests {
             [naming]
             title_case = false
             item_id = false
+
+            [appearance]
+            theme = "dracula"
+            themes_dir = "~/themes"
 
             [[fields]]
             name = "shelfmark"
@@ -687,6 +752,13 @@ mod tests {
                 parallel_scans: 2,
             }
         );
+        assert_eq!(
+            (
+                config.appearance.theme.as_str(),
+                config.appearance.themes_dir
+            ),
+            ("dracula", PathBuf::from("/home/u/themes"))
+        );
         let shelfmark = serde_json::json!({"shelfmark": "A1"});
         let owner = FieldOwner::Item { physical: false };
         assert_eq!(
@@ -726,6 +798,9 @@ mod tests {
             ("[checks.malware]\nparallel_scans = 0", "parallel"),
             ("[checks.malware]\nsignature_max_age_days = -1", "parse"),
             ("[checks.malware]\nscanner = \"clamscan\"", "parse"),
+            ("[appearance]\ntheme = \"Dracula\"", "theme"),
+            ("[appearance]\nthemes_dir = \"themes\"", "relative"),
+            ("[appearance]\nmode = \"dark\"", "parse"),
             (
                 "[[fields]]\nname = \"binding\"\napplies_to = \"item\"\ntype = \"enum\"",
                 "fields",
@@ -752,6 +827,7 @@ mod tests {
                 Err(ConfigError::Genres(_)) => "genres",
                 Err(ConfigError::Threshold { .. }) => "threshold",
                 Err(ConfigError::ParallelScans) => "parallel",
+                Err(ConfigError::ThemeId { .. }) => "theme",
                 other => panic!("{text}: {other:?}"),
             };
             assert_eq!(kind, expected, "{text}");

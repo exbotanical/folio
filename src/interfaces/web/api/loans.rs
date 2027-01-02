@@ -74,7 +74,10 @@ pub async fn lend(
             error => error.into(),
         })?;
     let mut conn = store::acquire(pool).await?;
-    Ok((StatusCode::CREATED, Json(view(&mut conn, &item).await?)))
+    Ok((
+        StatusCode::CREATED,
+        Json(view(&mut conn, &state.intake.config.archive.root, &item).await?),
+    ))
 }
 
 /// Closes an open loan.

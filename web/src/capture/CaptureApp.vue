@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 
-import { browserStorage, systemDarkPreference } from '../lib/theme/appearance'
-import { useAppearance } from '../lib/theme/useAppearance'
+import { systemDarkPreference } from '../lib/theme/appearance'
+import { useSystemAppearance } from '../lib/theme/useAppearance'
 
 import CaptureForm from './components/CaptureForm.vue'
 import PersistenceWarning from './components/PersistenceWarning.vue'
@@ -17,7 +17,7 @@ defineProps<{
 }>()
 
 const store = useCaptureStore()
-useAppearance(systemDarkPreference(), browserStorage(), document.documentElement)
+useSystemAppearance(systemDarkPreference(), document.documentElement)
 
 const pendingText = computed(() => {
   if (store.pending === 0) {

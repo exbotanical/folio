@@ -179,7 +179,7 @@ async fn the_shelf_lists_the_works_of_a_node_under_the_filters() {
             "title": decline,
             "author": "Oswald Spengler",
             "year": 1991,
-            "form": "treatise",
+            "form": "nonfiction",
             "cover": null,
             "badges": ["epub", "physical", "on_loan"],
         }]})
@@ -199,6 +199,13 @@ async fn each_axis_tree_counts_the_filtered_works_under_its_nodes() {
             .map(|node| (node["count"].as_u64().unwrap(), node["parent"].clone()))
     };
     let (_, subjects) = call(&shelf.archive, "GET", "/api/library/tree/subject", None).await;
+    let (_, every) = call(
+        &shelf.archive,
+        "GET",
+        "/api/library/tree/subject?include_empty=true",
+        None,
+    )
+    .await;
     let (_, physical) = call(
         &shelf.archive,
         "GET",
@@ -214,16 +221,18 @@ async fn each_axis_tree_counts_the_filtered_works_under_its_nodes() {
         (
             count(&subjects, "philosophy"),
             count(&subjects, "history"),
+            count(&every, "history"),
             subjects["unsorted"].clone(),
             physical["unsorted"].clone(),
             authors["nodes"].clone(),
-            count(&forms, "treatise"),
+            count(&forms, "nonfiction"),
             count(&locations, &study),
             count(&locations, &shelf.upper.to_string()),
             missing,
         ),
         (
             Some((1, Value::Null)),
+            None,
             Some((0, Value::Null)),
             json!(1),
             json!(0),
@@ -634,7 +643,7 @@ async fn a_bulk_change_is_previewed_applied_and_undone() {
             (
                 json!("work"),
                 json!("form"),
-                json!("treatise"),
+                json!("nonfiction"),
                 json!("poetry")
             ),
             (

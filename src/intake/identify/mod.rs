@@ -1,6 +1,7 @@
 //! Identification of a file: its ISBN candidates, the merge of every source's records into one
 //! candidate, and the score of a candidate against the file's embedded metadata.
 
+pub mod file_name;
 pub mod isbns;
 pub mod lookup;
 pub mod merge;

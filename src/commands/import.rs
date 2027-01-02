@@ -147,6 +147,7 @@ mod tests {
                 home: dir.path().display().to_string(),
                 config: dir.path().join("config"),
                 data: dir.path().join("data"),
+                state: dir.path().join("state"),
             },
             config_path,
             endpoints: Endpoints {

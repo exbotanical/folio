@@ -94,7 +94,8 @@ fn title_score(candidate: &Candidate, embedded: &Metadata) -> f64 {
             Some(embedded_full.as_str()),
             edition.map(|edition| full(edition, &candidate.edition.subtitle)),
         ),
-        (Some(title.as_str()), candidate.work.preferred_title.clone()),
+        (Some(title.as_str()), candidate.work.title.clone()),
+        (Some(title.as_str()), candidate.work.original_title.clone()),
     ];
     pairs
         .iter()
@@ -264,7 +265,7 @@ mod tests {
     #[test]
     fn the_work_title_and_the_subtitle_count_toward_the_title() {
         let mut work_titled = Candidate::default();
-        work_titled.work.preferred_title = Some("Decline of the West".into());
+        work_titled.work.title = Some("Decline of the West".into());
         let mut subtitled = candidate("The decline of the West", &[], None, None);
         subtitled.edition.subtitle = Some("an abridged edition".into());
         assert_eq!(

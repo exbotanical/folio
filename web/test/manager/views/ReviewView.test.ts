@@ -103,7 +103,7 @@ describe('ReviewView', () => {
     if (typed !== '') {
       await wrapper.get('#edition-non-filing').setValue(typed)
     }
-    const buttons = wrapper.findAll('form .actions button')
+    const buttons = wrapper.findAll('form .action-bar button')
     await buttons.find(button => button.text() === 'Save draft')?.trigger('click')
     await settle()
     expect({ prefilled, cleared, sent: sentDrafts(api), shown: count() }).toMatchObject({
@@ -117,7 +117,7 @@ describe('ReviewView', () => {
   it('chooses a candidate as the draft and saves it without applying', async () => {
     const { wrapper, api } = await open(fake())
     await wrapper.findAll('[data-test="candidate"] button')[1]?.trigger('click')
-    const buttons = wrapper.findAll('form .actions button')
+    const buttons = wrapper.findAll('form .action-bar button')
     await buttons.find(button => button.text() === 'Save draft')?.trigger('click')
     await settle()
     expect({
@@ -178,7 +178,7 @@ describe('ReviewView', () => {
       .findAll('button')
       .find(button => button.text() === 'Enter the details by hand')
       ?.trigger('click')
-    const buttons = wrapper.findAll('form .actions button')
+    const buttons = wrapper.findAll('form .action-bar button')
     await buttons.find(button => button.text() === 'Save draft')?.trigger('click')
     await settle()
     expect({ offered, sent: sentDrafts(api) }).toMatchObject({
@@ -222,7 +222,7 @@ describe('ReviewView', () => {
 
   it('rejects the entry and returns to the queue', async () => {
     const { wrapper, router } = await open(fake())
-    const buttons = wrapper.findAll('form .actions button')
+    const buttons = wrapper.findAll('form .action-bar button')
     await buttons.find(button => button.text() === 'Reject')?.trigger('click')
     await settle()
     expect(router.currentRoute.value.path).toBe('/intake')

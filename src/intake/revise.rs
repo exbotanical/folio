@@ -115,6 +115,14 @@ pub async fn save(intake: &Intake, id: WorkId, revision: &WorkRevision) -> Resul
     let stored = stored_items(&mut tx, id, revision).await?;
     let revised = Work {
         preferred_title: revision.work.preferred_title.trim().to_owned(),
+        original_title: revision
+            .work
+            .original_title
+            .as_deref()
+            .map(str::trim)
+            .filter(|title| !title.is_empty())
+            .map(str::to_owned),
+        titles: revision.work.titles.clone(),
         original_language: revision.work.original_language.clone(),
         first_published: revision.work.first_published.clone(),
         work_type: revision.work.work_type,
@@ -127,7 +135,8 @@ pub async fn save(intake: &Intake, id: WorkId, revision: &WorkRevision) -> Resul
     subjects::replace_manual_assignments(&mut tx, id, &revision.work.subjects).await?;
     for entry in &revision.editions {
         let people = contributions(&mut tx, &entry.edition.contributors).await?;
-        let edition = edition_of(id, &entry.edition, people);
+        let original_language = revision.work.original_language.as_deref();
+        let edition = edition_of(id, &entry.edition, original_language, people);
         editions::update(&mut tx, &config.fields, entry.id, &edition).await?;
         for revised in &entry.items {
             let Some(item) = stored.get(&revised.id) else {
@@ -202,10 +211,7 @@ async fn stored_items(
 /// again after the save.
 fn revised_form(chosen: Option<&String>, stored: Option<Form>) -> Option<Form> {
     match chosen {
-        Some(key) => Some(Form {
-            key: key.clone(),
-            source: AssignmentSource::Manual,
-        }),
+        Some(key) => Some(Form::manual(key)),
         None => stored.filter(|form| form.source == AssignmentSource::Rule),
     }
 }
@@ -213,6 +219,8 @@ fn revised_form(chosen: Option<&String>, stored: Option<Form>) -> Option<Form> {
 fn work_draft(work: &Work, subjects: Vec<String>, people: &HashMap<AgentId, Agent>) -> WorkDraft {
     WorkDraft {
         preferred_title: work.preferred_title.clone(),
+        original_title: work.original_title.clone(),
+        titles: work.titles.clone(),
         original_language: work.original_language.clone(),
         first_published: work.first_published.clone(),
         work_type: work.work_type,
@@ -238,6 +246,9 @@ fn edition_draft(edition: &Edition, people: &HashMap<AgentId, Agent>) -> Edition
         place: edition.place.clone(),
         year: edition.year,
         edition_statement: edition.edition_statement.clone(),
+        pages: edition.pages,
+        is_translation: (edition.translation_source == AssignmentSource::Manual)
+            .then_some(edition.is_translation),
         series: edition.series_title.clone().map(|title| Series {
             title,
             number: edition.series_number.clone(),

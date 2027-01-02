@@ -8,6 +8,7 @@ pub mod import;
 pub mod init;
 pub mod kosync;
 pub mod openapi;
+pub mod retitle;
 pub mod serve;
 
 use std::path::{Path, PathBuf};

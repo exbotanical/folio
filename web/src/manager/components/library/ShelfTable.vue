@@ -168,7 +168,7 @@ function selectAll(event: Event): void {
 
 .shelf th,
 .shelf td {
-  padding: 6px 8px;
+  padding: 3px 8px;
   border-bottom: 1px solid var(--line);
   vertical-align: middle;
 }
@@ -189,7 +189,7 @@ function selectAll(event: Event): void {
 }
 
 .cover {
-  width: 3rem;
+  width: 2.5rem;
 }
 
 .sort {

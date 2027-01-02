@@ -18,6 +18,7 @@ describe('parseShelf', () => {
       node: '2',
       subject: 'philosophy',
       form: 'treatise',
+      form_unverified: 'true',
       contributor: 'spengler',
       language: 'ger',
       year_from: '1900',
@@ -40,6 +41,7 @@ describe('parseShelf', () => {
         filters: {
           subject: 'philosophy',
           form: 'treatise',
+          form_unverified: true,
           contributor: 'spengler',
           language: 'ger',
           year_from: 1900,

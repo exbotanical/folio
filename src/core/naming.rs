@@ -1,7 +1,10 @@
 //! The archive's filename standard: `<creator> - <title> (<year>)[ - v. NN] [<item id>].<ext>`,
 //! restricted to names that exFAT and FAT32 accept.
 
+use crate::core::model::edition::Edition;
 use crate::core::model::item::ItemId;
+use crate::core::model::work::Work;
+use crate::core::title;
 
 /// The longest filename, in bytes of UTF-8, that exFAT, FAT32, and ext4 all accept.
 pub const MAX_FILENAME_BYTES: usize = 255;
@@ -11,6 +14,7 @@ const ITEM_ID_ALPHABET: &[u8; 32] = b"0123456789abcdefghjkmnpqrstvwxyz";
 const ITEM_ID_LENGTH: usize = 6;
 
 const SEPARATOR: &str = " - ";
+const EM_DASH: char = '\u{2014}';
 
 /// Articles, coordinating conjunctions, and prepositions of four or fewer letters, which Chicago
 /// title case lowercases unless they start or end the title or a subtitle.
@@ -54,11 +58,12 @@ const ARTICLES: [(&[&str], &[&str]); 5] = [
 pub struct FileName<'a> {
     /// The sort form without dates of the first author; a work without one passes `None`.
     pub creator: Option<&'a str>,
-    /// The work's preferred title, which takes the creator's place when there is none.
+    /// The work's original title, or its preferred title without one, which takes the
+    /// creator's place when there is none.
     pub work_title: &'a str,
-    /// The edition's title proper as stored.
+    /// The work's preferred title as stored.
     pub title: &'a str,
-    /// The edition's language as an ISO 639 code.
+    /// The language of `title` as an ISO 639 code.
     pub language: Option<&'a str>,
     pub year: Option<i32>,
     pub volume: Option<u32>,
@@ -108,6 +113,34 @@ pub fn filename(name: &FileName, options: NamingOptions) -> String {
     format!("{stem}{suffix}")
 }
 
+/// The standard filename of an item of `edition` of `work`: the creator slot holds `creator`, the
+/// sort form of the first author, or else the work's original title or preferred title; the title
+/// is the work's preferred title in its language.
+#[must_use]
+pub fn item_file_name(
+    work: &Work,
+    edition: &Edition,
+    creator: Option<&str>,
+    (volume, item_id): (Option<u32>, &ItemId),
+    extension: &str,
+    options: NamingOptions,
+) -> String {
+    let name = FileName {
+        creator,
+        work_title: work
+            .original_title
+            .as_deref()
+            .unwrap_or(&work.preferred_title),
+        title: &work.preferred_title,
+        language: title::preferred_language(work, edition.language.as_deref()),
+        year: edition.year,
+        volume,
+        item_id: Some(item_id),
+        extension,
+    };
+    filename(&name, options)
+}
+
 /// Replaces `:` with ` - `, deletes `" * / < > ? \ |` and control characters, collapses runs
 /// of whitespace to one space, and removes leading spaces and trailing spaces and periods.
 #[must_use]
@@ -129,7 +162,7 @@ pub fn sanitize(text: &str) -> String {
 
 /// Applies Chicago title case: every word is capitalized except articles, coordinating
 /// conjunctions, and prepositions of four or fewer letters, which are lowercased unless they
-/// start or end the title or follow a colon. A word with a capital letter after its first
+/// start or end the title or follow a colon or an em dash. A word with a capital letter after its first
 /// character, such as `iPhone` or `USSR`, is kept as written.
 #[must_use]
 pub fn title_case(title: &str) -> String {
@@ -139,14 +172,22 @@ pub fn title_case(title: &str) -> String {
     let mut cased = Vec::with_capacity(words.len());
     for (index, word) in words.iter().enumerate() {
         let edge = starts_phrase || Some(index) == last;
-        let parts: Vec<String> = word
-            .split('-')
+        let segments: Vec<String> = word
+            .split(EM_DASH)
             .enumerate()
-            .map(|(part_index, part)| case_word(part, edge && part_index == 0))
+            .map(|(segment_index, segment)| {
+                let starts = edge || segment_index > 0;
+                segment
+                    .split('-')
+                    .enumerate()
+                    .map(|(part_index, part)| case_word(part, starts && part_index == 0))
+                    .collect::<Vec<_>>()
+                    .join("-")
+            })
             .collect();
-        cased.push(parts.join("-"));
+        cased.push(segments.join(&EM_DASH.to_string()));
         if !word.is_empty() {
-            starts_phrase = word.ends_with(':');
+            starts_phrase = word.ends_with(':') || word.ends_with(EM_DASH);
         }
     }
     cased.join(" ")
@@ -474,6 +515,11 @@ mod tests {
             ),
             ("(notes) from underground", "(Notes) from Underground"),
             ("l'étranger", "L'étranger"),
+            (
+                "democracy\u{2014}the god that failed",
+                "Democracy\u{2014}The God That Failed",
+            ),
+            ("war\u{2014} and peace", "War\u{2014} And Peace"),
             ("", ""),
         ];
         for (input, expected) in cases {

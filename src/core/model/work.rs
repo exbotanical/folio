@@ -3,6 +3,7 @@ use time::Date;
 use utoipa::ToSchema;
 
 use super::contribution::Contribution;
+use super::edition::Classification;
 use super::loan::calendar_date;
 use super::subject::AssignmentSource;
 use crate::core::fields::FieldValues;
@@ -26,6 +27,8 @@ use crate::core::fields::FieldValues;
 #[serde(transparent)]
 pub struct WorkId(pub i64);
 
+/// The kind of a work: `monograph` is a book, complete in one volume or a set number of
+/// volumes; `serial`, `article`, `anthology`, `comic`, and `audio` are the others.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, sqlx::Type, Serialize, Deserialize, ToSchema)]
 #[sqlx(rename_all = "snake_case")]
 #[serde(rename_all = "snake_case")]
@@ -44,6 +47,28 @@ pub enum WorkType {
 pub struct Form {
     pub key: String,
     pub source: AssignmentSource,
+    /// The classification that made the rules choose the form. A rule form without one is the
+    /// fallback of a monograph that no classification supports, which is unverified.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evidence: Option<Classification>,
+}
+
+impl Form {
+    /// A form that a person chose.
+    #[must_use]
+    pub fn manual(key: &str) -> Self {
+        Self {
+            key: key.to_owned(),
+            source: AssignmentSource::Manual,
+            evidence: None,
+        }
+    }
+
+    /// Whether the rules chose the form without a classification that supports it.
+    #[must_use]
+    pub fn unverified(&self) -> bool {
+        self.source == AssignmentSource::Rule && self.evidence.is_none()
+    }
 }
 
 /// A variant or translated title of a work.
@@ -100,8 +125,12 @@ pub struct Reading {
 /// The intellectual content common to every edition of it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 pub struct Work {
-    /// The preferred title in the original language, without its initial article.
+    /// The title the catalogue displays, files, and names files by: the English title where one
+    /// is known, else the original title.
     pub preferred_title: String,
+    /// The title in the original language, such as `Untergang des Abendlandes`.
+    #[serde(default)]
+    pub original_title: Option<String>,
     pub original_language: Option<String>,
     /// The first publication as the source states it, such as `1918-1922`.
     pub first_published: Option<String>,
@@ -130,6 +159,7 @@ impl Work {
     pub fn new(preferred_title: &str, work_type: WorkType) -> Self {
         Self {
             preferred_title: preferred_title.to_owned(),
+            original_title: None,
             original_language: None,
             first_published: None,
             work_type,

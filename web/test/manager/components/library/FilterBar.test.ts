@@ -30,6 +30,8 @@ describe('FilterBar', () => {
     ['#filter-location', '2', { q: 'x', location: 2 }],
     ['#filter-condition', 'good', { q: 'x', condition: 'good' }],
     ['#filter-loan', 'false', { q: 'x', on_loan: false }],
+    ['#filter-form-evidence', 'true', { q: 'x', form_unverified: true }],
+    ['#filter-form-evidence', '', { q: 'x' }],
     ['#filter-reading', 'not_read', { q: 'x', reading: 'not_read' }],
     ['#filter-reading', '', { q: 'x' }],
   ])('sets %s to %j', async (control, value, expected) => {

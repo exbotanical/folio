@@ -47,6 +47,23 @@ export type AgentView = Agent & {
 };
 
 /**
+ * An appearance: light or dark.
+ */
+export type Appearance = 'light' | 'dark';
+
+/**
+ * The theme and mode in effect, and every theme.
+ */
+export type AppearanceView = {
+    mode: Mode;
+    theme: string;
+    /**
+     * The built-in theme first, then the custom themes in order of id.
+     */
+    themes: Array<ThemeListing>;
+};
+
+/**
  * What an apply filed.
  */
 export type Applied = {
@@ -222,7 +239,7 @@ export type Classification = {
     value: string;
 };
 
-export type ClassificationScheme = 'lcc' | 'lcsh' | 'lcgft' | 'ddc' | 'wikidata_genre';
+export type ClassificationScheme = 'lcc' | 'lcsh' | 'lcgft' | 'ddc' | 'wikidata_genre' | 'wikidata_subject';
 
 /**
  * An agent's part in a work or an edition.
@@ -274,6 +291,11 @@ export type Draft = {
 };
 
 /**
+ * A value of a draft that automatic intake needs.
+ */
+export type DraftField = 'title' | 'creator' | 'year' | 'subject';
+
+/**
  * An archived file item that an inbox file duplicates.
  */
 export type Duplicate = {
@@ -321,12 +343,20 @@ export type Edition = {
         [key: string]: unknown;
     };
     identifiers?: Array<Identifier>;
+    /**
+     * Whether the edition is a translation.
+     */
+    is_translation?: boolean;
     language?: string | null;
     /**
      * The count of leading characters that sorting skips, such as 4 for `The `.
      */
     non_filing?: number;
     notes?: string | null;
+    /**
+     * The page count, which the form rules read.
+     */
+    pages?: number | null;
     place?: string | null;
     publisher?: string | null;
     series_number?: string | null;
@@ -334,6 +364,11 @@ export type Edition = {
     subtitle?: string | null;
     title_proper: string;
     translated_from?: string | null;
+    /**
+     * Whether the rules or a person decided `is_translation`; re-evaluating the rules replaces
+     * only a rule's decision.
+     */
+    translation_source?: AssignmentSource;
     work: WorkId;
     year?: number | null;
 };
@@ -353,12 +388,18 @@ export type EditionDraft = {
         [key: string]: unknown;
     };
     identifiers?: Array<Identifier>;
+    /**
+     * Whether the edition is a translation, as a person decided; without a value, the rules
+     * decide from the edition's language, the work's original language, and the translators.
+     */
+    is_translation?: boolean | null;
     language?: string | null;
     /**
      * The count of leading characters that sorting skips. Without one, saving the draft counts
      * the leading article of the title proper in the edition's language.
      */
     non_filing?: number | null;
+    pages?: number | null;
     part?: Part | null;
     place?: string | null;
     publisher?: string | null;
@@ -498,6 +539,7 @@ export type FileFacts = {
  * person chose it.
  */
 export type Form = {
+    evidence?: Classification | null;
     key: string;
     source: AssignmentSource;
 };
@@ -511,6 +553,21 @@ export type FormEntry = {
     lcgft?: Array<string>;
     lcsh_subdivisions?: Array<string>;
     wikidata?: Array<string>;
+    /**
+     * The LCC classes, such as `P`, within which a Wikidata genre maps to this form; a work
+     * without an LCC number passes, and an empty list passes every work.
+     */
+    wikidata_lcc?: Array<string>;
+    /**
+     * The most pages an edition can have for a Wikidata genre to map to this form; the page
+     * count must be known.
+     */
+    wikidata_max_pages?: number | null;
+    /**
+     * The fewest pages an edition can have for a Wikidata genre to map to this form; the page
+     * count must be known.
+     */
+    wikidata_min_pages?: number | null;
 };
 
 /**
@@ -686,6 +743,10 @@ export type ItemRevision = {
  * A stored item with its file, its location, and its loans.
  */
 export type ItemView = Item & {
+    /**
+     * The absolute path of the archive file of a file item.
+     */
+    absolute_path?: string | null;
     created_at: string;
     file?: ItemFile | null;
     id: ItemId;
@@ -835,6 +896,11 @@ export type ManualSubjects = {
     keys: Array<string>;
 };
 
+/**
+ * Whether the apps follow the system's light or dark appearance or use one of them.
+ */
+export type Mode = 'system' | 'light' | 'dark';
+
 export type Order = 'asc' | 'desc';
 
 export type OwnedEntry = {
@@ -902,6 +968,10 @@ export type PageViewItemView = {
      * A stored item with its file, its location, and its loans.
      */
     entries: Array<Item & {
+        /**
+         * The absolute path of the archive file of a file item.
+         */
+        absolute_path?: string | null;
         created_at: string;
         file?: ItemFile | null;
         id: ItemId;
@@ -1031,6 +1101,15 @@ export type Proposal = {
      * The lookups that failed, each as the error and its causes.
      */
     lookup_errors?: Array<string>;
+    /**
+     * The values that automatic intake needs and the draft lacks; an entry with any waits for
+     * review.
+     */
+    missing?: Array<DraftField>;
+    /**
+     * What the genre and translation rules decide for the draft as it is.
+     */
+    rules?: RuleResults;
     write_block?: WriteBlock | null;
 };
 
@@ -1081,6 +1160,16 @@ export type ReturnRequest = {
 export type Role = 'aut' | 'att' | 'dub' | 'com' | 'edc' | 'edt' | 'trl' | 'abr' | 'win' | 'wpr' | 'wfw' | 'waw' | 'ill' | 'pnc' | 'ink' | 'clr' | 'ltr' | 'nrt' | 'fmo';
 
 /**
+ * What the rules decide for a draft: the form and the subjects with the classification behind
+ * each, and whether the edition is a translation.
+ */
+export type RuleResults = {
+    form?: Form | null;
+    is_translation: boolean;
+    subjects: Array<WorkSubject>;
+};
+
+/**
  * The entries that a scan recorded.
  */
 export type Scanned = {
@@ -1108,6 +1197,14 @@ export type SearchHit = {
     preferred_title: string;
     work: WorkId;
     work_type: WorkType;
+};
+
+/**
+ * A change of the selection; each value that is present replaces the stored one.
+ */
+export type SelectionChange = {
+    mode?: Mode | null;
+    theme?: string | null;
 };
 
 /**
@@ -1154,12 +1251,34 @@ export type SubjectEntry = {
     label: string;
     lcc?: Array<string>;
     lcsh?: Array<string>;
+    /**
+     * The labels of Wikidata main subjects (P921).
+     */
+    wikidata?: Array<string>;
 };
 
 /**
  * The row that a listed change sets.
  */
 export type TargetKind = 'work' | 'edition' | 'item';
+
+/**
+ * A theme as Settings lists it.
+ */
+export type ThemeListing = {
+    appearances: Array<Appearance>;
+    /**
+     * Why the theme is invalid.
+     */
+    error?: string | null;
+    id: string;
+    name: string;
+    valid: boolean;
+    /**
+     * The keys of the theme's appearance tables that are ignored.
+     */
+    warnings: Array<string>;
+};
 
 /**
  * What an undo restored.
@@ -1215,7 +1334,12 @@ export type Work = {
     notes?: string | null;
     original_language?: string | null;
     /**
-     * The preferred title in the original language, without its initial article.
+     * The title in the original language, such as `Untergang des Abendlandes`.
+     */
+    original_title?: string | null;
+    /**
+     * The title the catalogue displays, files, and names files by: the English title where one
+     * is known, else the original title.
      */
     preferred_title: string;
     /**
@@ -1245,13 +1369,21 @@ export type WorkDraft = {
     form?: string | null;
     original_language?: string | null;
     /**
-     * The preferred title in the original language, without its initial article.
+     * The title in the original language.
+     */
+    original_title?: string | null;
+    /**
+     * The English title where one is known, else the original title.
      */
     preferred_title: string;
     /**
      * Subject keys assigned by hand, beside those that the genre rules assign.
      */
     subjects?: Array<string>;
+    /**
+     * The variant and translated titles that the sources give.
+     */
+    titles?: Array<WorkTitle>;
     work_type: WorkType;
 };
 
@@ -1295,6 +1427,7 @@ export type WorkRevision = {
  * A node of the configured subject tree assigned to a work.
  */
 export type WorkSubject = {
+    evidence?: Classification | null;
     key: string;
     label: string;
     source: AssignmentSource;
@@ -1308,6 +1441,10 @@ export type WorkTitle = {
     title: string;
 };
 
+/**
+ * The kind of a work: `monograph` is a book, complete in one volume or a set number of
+ * volumes; `serial`, `article`, `anthology`, `comic`, and `audio` are the others.
+ */
 export type WorkType = 'monograph' | 'serial' | 'article' | 'anthology' | 'comic' | 'audio';
 
 /**
@@ -1517,6 +1654,54 @@ export type LinkAgentsResponses = {
 };
 
 export type LinkAgentsResponse = LinkAgentsResponses[keyof LinkAgentsResponses];
+
+export type GetAppearanceData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/appearance';
+};
+
+export type GetAppearanceResponses = {
+    200: AppearanceView;
+};
+
+export type GetAppearanceResponse = GetAppearanceResponses[keyof GetAppearanceResponses];
+
+export type SetAppearanceData = {
+    body: SelectionChange;
+    path?: never;
+    query?: never;
+    url: '/api/appearance';
+};
+
+export type SetAppearanceErrors = {
+    /**
+     * No valid theme has the id
+     */
+    422: ErrorBody;
+};
+
+export type SetAppearanceError = SetAppearanceErrors[keyof SetAppearanceErrors];
+
+export type SetAppearanceResponses = {
+    200: AppearanceView;
+};
+
+export type SetAppearanceResponse = SetAppearanceResponses[keyof SetAppearanceResponses];
+
+export type GetThemeCssData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/appearance/theme.css';
+};
+
+export type GetThemeCssResponses = {
+    200: Blob | File;
+};
+
+export type GetThemeCssResponse = GetThemeCssResponses[keyof GetThemeCssResponses];
 
 export type ApplyBulkChangeData = {
     body: BulkChange;
@@ -2462,10 +2647,20 @@ export type GetLibraryTreeData = {
         on_loan?: boolean;
         reading?: ReadingStatus;
         /**
+         * Whether the work's form is the fallback that the rules chose without a classification
+         * behind it.
+         */
+        form_unverified?: boolean;
+        /**
          * Words that the work's titles, its editions' titles, or its contributors' names contain as
          * word prefixes.
          */
         q?: string;
+        /**
+         * Lists every node, also those under which the filters select no work; `false` when
+         * absent, which lists the nodes with works and their ancestors.
+         */
+        include_empty?: boolean;
     };
     url: '/api/library/tree/{axis}';
 };
@@ -2519,6 +2714,11 @@ export type ListLibraryWorksData = {
          */
         on_loan?: boolean;
         reading?: ReadingStatus;
+        /**
+         * Whether the work's form is the fallback that the rules chose without a classification
+         * behind it.
+         */
+        form_unverified?: boolean;
         /**
          * Words that the work's titles, its editions' titles, or its contributors' names contain as
          * word prefixes.

@@ -1,7 +1,10 @@
 <script setup lang="ts">
+import { Copy, Download, ExternalLink } from '@lucide/vue'
 import { computed, ref } from 'vue'
 
 import { messageOf } from '../../../api/client'
+import IconButton from '../../../components/common/IconButton.vue'
+import { copyText, pageClipboard } from '../../../lib/clipboard'
 import { fieldsOf } from '../../../lib/fields/owners'
 import { byteSize, fieldRows, localDate, utcTime } from '../../../lib/library/describe'
 import { useDeleteItem, useLend, useOpenItem, useReturn } from '../../queries/library'
@@ -49,6 +52,18 @@ const error = computed(
     open.error.value ?? lend.error.value ?? giveBack.error.value ?? remove.error.value,
 )
 const files = computed(() => (props.item.file ? [props.item.file.path] : []))
+const copied = ref<null | string>(null)
+
+async function copyPath(): Promise<void> {
+  const path = props.item.absolute_path
+  if (path == null) {
+    return
+  }
+  const done = await copyText(path, pageClipboard())
+  copied.value = done
+    ? `Copied the path ${path}.`
+    : `The browser did not copy the path; select it to copy it: ${path}`
+}
 
 async function openFile(): Promise<void> {
   opened.value = false
@@ -101,16 +116,62 @@ async function returnCopy(): Promise<void> {
 
 <template>
   <article class="item" :aria-labelledby="`item-${item.id}-heading`" data-test="item">
-    <h3 :id="`item-${item.id}-heading`">
-      {{ heading }}
-      <span v-if="loan" class="tag" data-badge="on_loan">On loan</span>
-    </h3>
+    <header class="item-head">
+      <h3 :id="`item-${item.id}-heading`">
+        {{ heading }}
+        <span v-if="loan" class="tag" data-badge="on_loan">On loan</span>
+      </h3>
+      <div class="toolbar" role="group" :aria-label="`Actions on ${heading}`">
+        <template v-if="item.file">
+          <IconButton
+            :label="`Open ${heading} in the desktop reader`"
+            :icon="ExternalLink"
+            :disabled="open.isLoading.value"
+            @click="openFile"
+          />
+          <IconButton
+            :label="`Download ${heading}`"
+            :icon="Download"
+            :href="`files/${item.id}?download=1`"
+            download
+          />
+          <IconButton
+            v-if="item.absolute_path"
+            :label="`Copy the path of ${heading}`"
+            :icon="Copy"
+            data-test="copy-path"
+            @click="copyPath"
+          />
+        </template>
+        <span class="toolbar-gap" aria-hidden="true"></span>
+        <DeleteDialog
+          icon
+          trigger="Delete"
+          :target="heading"
+          :title="
+            physical
+              ? 'Delete this physical copy?'
+              : `Delete the ${(item.file?.format ?? 'file').toUpperCase()} file?`
+          "
+          effect="The catalogue loses the item with its loans; the edition, its other items, and the work stay."
+          :files="files"
+          :busy="remove.isLoading.value"
+          @confirm="deleteItem"
+        />
+      </div>
+    </header>
+    <p v-if="copied" class="toast" role="status" data-test="copied">{{ copied }}</p>
+    <p v-if="opened" class="toast" role="status">The desktop reader opens the file.</p>
     <dl>
       <template v-if="item.file">
         <dt>Size</dt>
         <dd>{{ byteSize(item.file.byte_size) }}</dd>
         <dt>File name</dt>
         <dd class="path">{{ item.file.path }}</dd>
+        <template v-if="item.absolute_path">
+          <dt>Path</dt>
+          <dd class="path mono" data-test="absolute-path">{{ item.absolute_path }}</dd>
+        </template>
       </template>
       <template v-if="physical">
         <dt>Shelf location</dt>
@@ -132,15 +193,6 @@ async function returnCopy(): Promise<void> {
         <dd>{{ item.notes }}</dd>
       </template>
     </dl>
-    <div v-if="item.file" class="actions">
-      <button type="button" :disabled="open.isLoading.value" @click="openFile">
-        Open<span class="visually-hidden"> {{ heading }} in the desktop reader</span>
-      </button>
-      <a :href="`files/${item.id}?download=1`" download>
-        Download<span class="visually-hidden"> {{ heading }}</span>
-      </a>
-      <p v-if="opened" role="status">The desktop reader opens the file.</p>
-    </div>
     <div v-if="physical">
       <div v-if="loan" class="actions">
         <p>
@@ -178,42 +230,36 @@ async function returnCopy(): Promise<void> {
       </form>
       <p v-if="attempted && lendProblem" class="error" role="alert">{{ lendProblem }}</p>
     </div>
-    <div class="actions">
-      <DeleteDialog
-        trigger="Delete"
-        :target="heading"
-        :title="
-          physical
-            ? 'Delete this physical copy?'
-            : `Delete the ${(item.file?.format ?? 'file').toUpperCase()} file?`
-        "
-        effect="The catalogue loses the item with its loans; the edition, its other items, and the work stay."
-        :files="files"
-        :busy="remove.isLoading.value"
-        @confirm="deleteItem"
-      />
-    </div>
     <p v-if="error" class="error" role="alert">{{ messageOf(error) }}</p>
   </article>
 </template>
 
 <style scoped>
 .item {
-  padding: 0.75rem 0;
+  padding: 10px 0;
   border-top: 1px solid var(--line);
+}
+
+.item-head {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
 }
 
 .item h3 {
   display: flex;
-  gap: 0.5rem;
+  gap: 8px;
   align-items: center;
+  margin: 0;
 }
 
 dl {
   display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: 0.25rem 1rem;
-  margin: 0 0 0.5rem;
+  grid-template-columns: 9rem minmax(0, 1fr);
+  gap: 2px 16px;
+  margin: 0 0 8px;
 }
 
 dt {

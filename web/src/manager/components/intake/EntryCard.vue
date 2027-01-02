@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 
 import { messageOf } from '../../../api/client'
+import { isUnverified, missingText } from '../../../lib/catalogue/evidence'
 import { useIdentify } from '../../queries/intake'
 
 import { entryTitle, isOpen, originText, percent, statusLabel } from './describe'
@@ -18,6 +19,10 @@ const identify = useIdentify()
 const title = computed(() => entryTitle(props.entry))
 const topScore = computed(() => props.entry.proposal?.candidates?.[0]?.score.total)
 const pending = computed(() => props.entry.status === 'pending')
+const missing = computed(() => props.entry.proposal?.missing ?? [])
+const unverified = computed(
+  () => isOpen(props.entry) && isUnverified(props.entry.proposal?.rules?.form),
+)
 </script>
 
 <template>
@@ -47,6 +52,10 @@ const pending = computed(() => props.entry.status === 'pending')
         · top candidate {{ percent(topScore) }}</template
       >
     </p>
+    <p v-if="isOpen(entry) && missing.length > 0" class="muted" data-test="missing">
+      {{ missingText(missing) }}
+    </p>
+    <p v-if="unverified" class="muted" data-test="form-unverified">Form unverified</p>
     <EntryNotes :entry="entry" />
     <EntryChecks :entry="entry" />
     <EntryPhotos :entry="entry" />

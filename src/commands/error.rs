@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use crate::core::config::ConfigError;
 use crate::core::paths::NoHome;
 use crate::intake::IntakeError;
+use crate::retitle::RetitleError;
 use crate::sources::SourceError;
 use crate::store;
 
@@ -55,4 +56,7 @@ pub enum Error {
 
     #[error("serializing the OpenAPI document")]
     OpenApi(#[source] serde_json::Error),
+
+    #[error(transparent)]
+    Retitle(#[from] RetitleError),
 }

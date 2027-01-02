@@ -3,7 +3,9 @@ import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 
 import { messageOf } from '../../api/client'
+import { evidenceText, formReason, isUnverified } from '../../lib/catalogue/evidence'
 import { roleLabel } from '../../lib/catalogue/roles'
+import { workTypeLabel } from '../../lib/catalogue/types'
 import { fieldsOf } from '../../lib/fields/owners'
 import { fieldRows } from '../../lib/library/describe'
 import EditionEditor from '../components/review/EditionEditor.vue'
@@ -163,17 +165,16 @@ function cancel(): void {
     <p v-if="save.error.value" class="error" role="alert">
       {{ messageOf(save.error.value) }}
     </p>
-    <div class="actions">
-      <button type="submit" class="primary" :disabled="busy">Save</button>
+    <div class="action-bar">
       <button type="button" :disabled="busy" @click="cancel">Cancel</button>
+      <button type="submit" class="primary" :disabled="busy">Save</button>
     </div>
   </form>
   <template v-else>
     <section class="panel work" aria-labelledby="work-heading">
       <div class="heading">
         <h2 id="work-heading">Work</h2>
-        <div class="actions">
-          <button type="button" :disabled="busy" @click="edit">Edit</button>
+        <div class="toolbar">
           <DeleteDialog
             trigger="Delete work"
             :title="`Delete ${work.preferred_title}?`"
@@ -182,6 +183,10 @@ function cancel(): void {
             :busy="busy"
             @confirm="deleteWork"
           />
+          <span class="toolbar-gap" aria-hidden="true"></span>
+          <button type="button" class="primary" :disabled="busy" @click="edit">
+            Edit
+          </button>
         </div>
       </div>
       <p v-if="load.error.value" class="error" role="alert">
@@ -193,6 +198,14 @@ function cancel(): void {
       <dl>
         <dt>Preferred title</dt>
         <dd>{{ work.preferred_title }}</dd>
+        <template
+          v-if="work.original_title && work.original_title !== work.preferred_title"
+        >
+          <dt>Original title</dt>
+          <dd data-test="original-title">{{ work.original_title }}</dd>
+        </template>
+        <dt>Type</dt>
+        <dd>{{ workTypeLabel(work.work_type) }}</dd>
         <template v-if="work.original_language">
           <dt>Original language</dt>
           <dd>{{ work.original_language }}</dd>
@@ -205,23 +218,29 @@ function cancel(): void {
           <dd>{{ person.display_name }}</dd>
         </template>
         <dt>Subjects</dt>
-        <dd>
-          {{
-            work.subjects.length === 0
-              ? 'None'
-              : work.subjects.map(subject => subject.label).join(', ')
-          }}
+        <dd data-test="subjects">
+          <span v-if="work.subjects.length === 0">None</span>
+          <ul v-else class="plain">
+            <li v-for="subject in work.subjects" :key="subject.key">
+              {{ subject.label }}
+              <span class="muted">
+                ·
+                {{
+                  subject.evidence
+                    ? `from the ${evidenceText(subject.evidence)}`
+                    : 'chosen by hand'
+                }}
+              </span>
+            </li>
+          </ul>
         </dd>
         <dt>Form</dt>
-        <dd>
+        <dd data-test="form">
           {{ formLabel ?? 'None' }}
-          <span v-if="work.form" class="muted">
-            ({{
-              work.form.source === 'manual'
-                ? 'chosen by hand'
-                : 'chosen by the genre rules'
-            }})
-          </span>
+          <span v-if="isUnverified(work.form)" class="tag" data-badge="unverified"
+            >Form unverified</span
+          >
+          <span v-else-if="work.form" class="muted">· {{ formReason(work.form) }}</span>
         </dd>
         <template v-if="work.first_published">
           <dt>First published</dt>
@@ -255,15 +274,20 @@ function cancel(): void {
 
 .heading {
   display: flex;
-  gap: 1rem;
-  align-items: baseline;
+  gap: 16px;
+  align-items: center;
   justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.heading h2 {
+  margin: 0;
 }
 
 dl {
   display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: 0.25rem 1rem;
+  grid-template-columns: 10rem minmax(0, 1fr);
+  gap: 4px 16px;
   margin: 0;
 }
 
@@ -275,7 +299,9 @@ dd {
   margin: 0;
 }
 
-form .actions {
-  margin-top: 1rem;
+.plain {
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 </style>

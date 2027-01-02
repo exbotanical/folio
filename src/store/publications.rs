@@ -113,7 +113,8 @@ pub async fn page(
                 (SELECT rowid FROM work_search WHERE work_search MATCH ?4)) \
          GROUP BY items.edition_id, items.part_id \
          ORDER BY CASE WHEN ?5 THEN max(items.updated_at) END DESC, \
-                  substr(editions.title_proper, editions.non_filing + 1) COLLATE NOCASE, \
+                  (SELECT preferred_title FROM works WHERE works.id = editions.work_id) \
+                  COLLATE NOCASE, \
                   editions.id, edition_parts.position \
          LIMIT ?6 OFFSET ?7",
     )

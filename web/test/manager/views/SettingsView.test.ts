@@ -28,6 +28,17 @@ async function tab(
   await settle()
 }
 
+/** The theme and mode that a request body names. */
+function selection(body: unknown): { theme?: string; mode?: string } {
+  if (typeof body !== 'object' || body === null) {
+    return {}
+  }
+  return {
+    ...('theme' in body && typeof body.theme === 'string' ? { theme: body.theme } : {}),
+    ...('mode' in body && typeof body.mode === 'string' ? { mode: body.mode } : {}),
+  }
+}
+
 describe('SettingsView', () => {
   it('shows the fields, the subject tree with its rules, and the form vocabulary', async () => {
     new FakeApi()
@@ -60,37 +71,85 @@ describe('SettingsView', () => {
       genres: [
         'Philosophy of History & Culture',
         'philosophy/history-culture',
-        'CB3-482',
         'History--Philosophy',
+        '–',
+        'CB3-482',
       ],
-      forms: ['Novel', 'novel', 'Novels', 'Fiction', '–'],
+      forms: ['Novel', 'novel', 'Novels', 'Fiction', 'novel', 'LCC P or none'],
     })
   })
 
-  it('stores the appearance and the theme in the browser and applies them', async () => {
-    localStorage.clear()
-    new FakeApi().install()
-    const { wrapper } = await mountManager('/settings')
-    const before = [
-      document.documentElement.dataset.theme,
-      document.documentElement.dataset.appearance,
-    ]
-    await wrapper.get('input[name="appearance"][value="dark"]').setValue(true)
-    await wrapper.get('input[name="theme"][value="liner_notes"]').setValue(true)
-    expect({
-      before: before[0],
-      after: [
-        document.documentElement.dataset.theme,
-        document.documentElement.dataset.appearance,
+  it('lists the themes, saves the mode and the theme, and applies them', async () => {
+    let view = {
+      theme: 'default',
+      mode: 'system',
+      themes: [
+        {
+          id: 'default',
+          name: 'Default',
+          appearances: ['light', 'dark'],
+          valid: true,
+          error: null,
+          warnings: [],
+        },
+        {
+          id: 'night',
+          name: 'Night',
+          appearances: ['dark'],
+          valid: true,
+          error: null,
+          warnings: [
+            'badge_bg in the dark table is not a token folio knows and is ignored',
+          ],
+        },
+        {
+          id: 'broken',
+          name: 'broken',
+          appearances: [],
+          valid: false,
+          error: 'the dark table has no bg',
+          warnings: [],
+        },
       ],
-      stored: [
-        localStorage.getItem('folio.theme'),
-        localStorage.getItem('folio.appearance'),
+    }
+    const api = new FakeApi()
+      .on('GET', '/api/appearance', () => json(view))
+      .on('PUT', '/api/appearance', (_, body) => {
+        view = { ...view, ...selection(body) }
+        return json(view)
+      })
+      .on(
+        'GET',
+        '/api/appearance/theme.css',
+        () => new Response(':root {}', { headers: { etag: '"1"' } }),
+      )
+      .install()
+    const { wrapper } = await mountManager('/settings')
+    await wrapper.get('input[name="appearance"][value="dark"]').setValue(true)
+    await settle()
+    await wrapper.get('input[name="theme"][value="night"]').setValue(true)
+    await settle()
+    expect({
+      appearance: document.documentElement.dataset.appearance,
+      saved: api.bodies('PUT', '/api/appearance'),
+      broken: wrapper.get('input[name="theme"][value="broken"]').attributes('disabled'),
+      notes: [
+        wrapper
+          .get('[data-test="theme-broken"]')
+          .text()
+          .includes('Invalid: the dark table has no bg'),
+        wrapper
+          .get('[data-test="theme-night"]')
+          .text()
+          .includes(
+            'badge_bg in the dark table is not a token folio knows and is ignored',
+          ),
       ],
     }).toEqual({
-      before: 'studio',
-      after: ['liner_notes', 'dark'],
-      stored: ['liner_notes', 'dark'],
+      appearance: 'dark',
+      saved: [{ mode: 'dark' }, { theme: 'night' }],
+      broken: '',
+      notes: [true, true],
     })
   })
 

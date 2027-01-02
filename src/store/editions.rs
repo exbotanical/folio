@@ -10,6 +10,7 @@ use crate::core::model::edition::{
     Classification, ClassificationScheme, Edition, EditionId, Identifier, IdentifierScheme, Part,
     PartId,
 };
+use crate::core::model::subject::AssignmentSource;
 use crate::core::model::work::WorkId;
 
 const ENTITY: &str = "edition";
@@ -22,10 +23,13 @@ struct EditionRow {
     non_filing: u32,
     language: Option<String>,
     translated_from: Option<String>,
+    is_translation: bool,
+    translation_source: AssignmentSource,
     publisher: Option<String>,
     place: Option<String>,
     year: Option<i32>,
     edition_statement: Option<String>,
+    pages: Option<u32>,
     series_title: Option<String>,
     series_number: Option<String>,
     notes: Option<String>,
@@ -78,9 +82,9 @@ pub async fn create(
     let mut tx = conn.begin().await?;
     let id = sqlx::query_scalar(
         "INSERT INTO editions (work_id, title_proper, subtitle, non_filing, language, \
-         translated_from, publisher, place, year, edition_statement, series_title, series_number, \
-         notes, cover_url, fields) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) \
-         RETURNING id",
+         translated_from, is_translation, translation_source, publisher, place, year, \
+         edition_statement, pages, series_title, series_number, notes, cover_url, fields) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
     )
     .bind(edition.work)
     .bind(&edition.title_proper)
@@ -88,10 +92,13 @@ pub async fn create(
     .bind(edition.non_filing)
     .bind(&edition.language)
     .bind(&edition.translated_from)
+    .bind(edition.is_translation)
+    .bind(edition.translation_source)
     .bind(&edition.publisher)
     .bind(&edition.place)
     .bind(edition.year)
     .bind(&edition.edition_statement)
+    .bind(edition.pages)
     .bind(&edition.series_title)
     .bind(&edition.series_number)
     .bind(&edition.notes)
@@ -110,9 +117,9 @@ pub async fn create(
 /// Returns [`Error::Database`] when a query fails.
 pub async fn get(conn: &mut SqliteConnection, id: EditionId) -> Result<Option<Edition>, Error> {
     let Some(row) = sqlx::query_as::<_, EditionRow>(
-        "SELECT work_id, title_proper, subtitle, non_filing, language, translated_from, publisher, \
-         place, year, edition_statement, series_title, series_number, notes, cover_url, fields \
-         FROM editions WHERE id = ?",
+        "SELECT work_id, title_proper, subtitle, non_filing, language, translated_from, \
+         is_translation, translation_source, publisher, place, year, edition_statement, pages, \
+         series_title, series_number, notes, cover_url, fields FROM editions WHERE id = ?",
     )
     .bind(id)
     .fetch_optional(&mut *conn)
@@ -146,10 +153,13 @@ pub async fn get(conn: &mut SqliteConnection, id: EditionId) -> Result<Option<Ed
         non_filing: row.non_filing,
         language: row.language,
         translated_from: row.translated_from,
+        is_translation: row.is_translation,
+        translation_source: row.translation_source,
         publisher: row.publisher,
         place: row.place,
         year: row.year,
         edition_statement: row.edition_statement,
+        pages: row.pages,
         series_title: row.series_title,
         series_number: row.series_number,
         notes: row.notes,
@@ -276,9 +286,9 @@ pub async fn update(
     let mut tx = conn.begin().await?;
     let updated = sqlx::query(
         "UPDATE editions SET work_id = ?, title_proper = ?, subtitle = ?, non_filing = ?, \
-         language = ?, translated_from = ?, publisher = ?, place = ?, year = ?, \
-         edition_statement = ?, series_title = ?, series_number = ?, notes = ?, cover_url = ?, \
-         fields = ? WHERE id = ?",
+         language = ?, translated_from = ?, is_translation = ?, translation_source = ?, \
+         publisher = ?, place = ?, year = ?, edition_statement = ?, pages = ?, \
+         series_title = ?, series_number = ?, notes = ?, cover_url = ?, fields = ? WHERE id = ?",
     )
     .bind(edition.work)
     .bind(&edition.title_proper)
@@ -286,10 +296,13 @@ pub async fn update(
     .bind(edition.non_filing)
     .bind(&edition.language)
     .bind(&edition.translated_from)
+    .bind(edition.is_translation)
+    .bind(edition.translation_source)
     .bind(&edition.publisher)
     .bind(&edition.place)
     .bind(edition.year)
     .bind(&edition.edition_statement)
+    .bind(edition.pages)
     .bind(&edition.series_title)
     .bind(&edition.series_number)
     .bind(&edition.notes)
@@ -438,6 +451,23 @@ pub async fn classifications_of_work<'c>(
     .fetch_all(db)
     .await?;
     Ok(rows.into_iter().map(Into::into).collect())
+}
+
+/// The page count of the first edition of the work that has one.
+///
+/// # Errors
+///
+/// Returns [`Error::Database`] when a query fails.
+pub async fn pages_of_work<'c>(
+    db: impl Executor<'c, Database = Sqlite>,
+    work: WorkId,
+) -> Result<Option<u32>, Error> {
+    Ok(sqlx::query_scalar(
+        "SELECT pages FROM editions WHERE work_id = ? AND pages IS NOT NULL ORDER BY id LIMIT 1",
+    )
+    .bind(work)
+    .fetch_optional(db)
+    .await?)
 }
 
 async fn insert_children(
